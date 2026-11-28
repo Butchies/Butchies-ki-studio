@@ -296,7 +296,28 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
   Set-ItemProperty $k -Name NoModify -Value 1 -Type DWord
   Set-ItemProperty $k -Name NoRepair -Value 1 -Type DWord
   Row unin ok "Eintrag in »Apps & Features«" "zum sauberen Deinstallieren"; Pct 92
-  if (-not $sync.Choice.WindowsOnly) {
+  # Neues Windows-Programm (Fenster + Taskleisten-Symbol) von GitHub holen und still installieren.
+  # Klappt das nicht (offline), bleibt das bisherige Taskleisten-Programm aktiv.
+  Row app spin "Windows-Programm »Butchies KI Studio«" "Fenster, Chat und Symbol unten rechts"
+  $appExe = Join-Path $env:LOCALAPPDATA "Programs\Butchies KI Studio\Butchies-KI-Studio.exe"
+  $appOk = $false
+  try {
+    $appSetup = Join-Path $sync.Cache "Butchies-KI-Studio-Setup.exe"
+    Invoke-WebRequest -UseBasicParsing "https://github.com/Butchies/Butchies-ki-studio/releases/latest/download/Butchies-KI-Studio-Setup.exe" -OutFile $appSetup -TimeoutSec 300
+    $p = Start-Process -FilePath $appSetup -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="desktopicon,autostart"' -PassThru -Wait
+    $appOk = ($p.ExitCode -eq 0) -and (Test-Path $appExe)
+  } catch { $appOk = $false }
+  $sync.AppExe = if ($appOk) { $appExe } else { "" }
+  if ($appOk) { Row app ok "Windows-Programm »Butchies KI Studio«" "installiert – Symbol unten rechts" }
+  else { Row app info "Windows-Programm »Butchies KI Studio«" "gerade nicht ladbar – bisheriges Taskleisten-Programm bleibt" }
+  Pct 97
+  if ($appOk) {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+      Where-Object { $_.CommandLine -match 'Butchies-KI\.ps1' } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Remove-Item (Join-Path ([Environment]::GetFolderPath("Startup")) "Butchies KI.lnk") -Force -ErrorAction SilentlyContinue
+    if (-not $sync.Choice.WindowsOnly) { Start-Process -FilePath $appExe -ArgumentList "--tray" }
+  } elseif (-not $sync.Choice.WindowsOnly) {
     Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ps1`" -MiniPC $host2"
   } else { $sync.StartTrayOnClose = $true }
   Pct 100 "Windows-Teil fertig"
@@ -1171,7 +1192,8 @@ $ui.BtnNext.Add_Click({
     8 {
       $sync.StopFollow = $true
       $lnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "Butchies KI.lnk"
-      if (Test-Path $lnk) { Start-Process $lnk } else { Start-Process "http://localhost:8765/" }
+      if ($sync.AppExe -and (Test-Path $sync.AppExe)) { Start-Process $sync.AppExe }
+      elseif (Test-Path $lnk) { Start-Process $lnk } else { Start-Process "http://localhost:8765/" }
       $w.Close()
     }
   }

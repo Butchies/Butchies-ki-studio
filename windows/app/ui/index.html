@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Butchies KI Studio</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-theme="himmel" data-skin="tag">
+
+
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+ <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+ <symbol id="i-restart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+ <symbol id="i-power" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></symbol>
+ <symbol id="i-palette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.3" fill="currentColor"/><circle cx="12" cy="7.5" r="1.3" fill="currentColor"/><circle cx="16" cy="10" r="1.3" fill="currentColor"/><path d="M12 21a3 3 0 0 1 0-6h2"/></symbol>
+ <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></symbol>
+ <symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 13l4-4"/></symbol>
+ <symbol id="i-cube" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></symbol>
+ <symbol id="i-plug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></symbol>
+ <symbol id="i-coins" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v5c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M9 15v2c0 1.7 2.7 3 6 3s6-1.3 6-3v-5c0-1.7-2.7-3-6-3"/></symbol>
+ <symbol id="i-tray" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16h18M16 18.5h2"/></symbol>
+ <symbol id="i-clip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.6 8.6a2 2 0 0 1-2.8-2.8L15 7.5"/></symbol>
+ <symbol id="i-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></symbol>
+ <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+ <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+ <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+ <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></symbol>
+ <symbol id="i-bin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 3h8l1 4H7z"/><rect x="5" y="7" width="14" height="14" rx="2"/><path d="M9 11h6M9 15h6"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></symbol>
+ <symbol id="i-loader" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a9 9 0 1 1-9 9"/></symbol>
+ <symbol id="i-spark" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 6.3L20 10l-5.8 1.7L12 18l-2.2-6.3L4 10l5.8-1.7z"/></symbol>
+ <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+ <symbol id="i-music" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+ <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
+ <symbol id="i-speaker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol>
+ <symbol id="i-video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></symbol>
+ <symbol id="i-bug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M12 6V3M4 10h4M16 10h4M4 16h4M16 16h4M9 3l1.5 3M15 3l-1.5 3"/></symbol>
+ <symbol id="i-b" viewBox="0 0 100 100"><path d="M33 24h20c10 0 16 5 16 13 0 5-3 9-7 10 6 1 10 6 10 12 0 9-7 15-18 15H33z" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round"/><circle cx="80" cy="20" r="6" fill="#fff"/><path d="M70 30l6-6" stroke="#fff" stroke-width="4" stroke-linecap="round"/></symbol>
+ <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+ <symbol id="i-side" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="i-gpu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="6" width="20" height="11" rx="2"/><circle cx="9" cy="11.5" r="3"/><path d="M15 9.5h4M15 13.5h4M5 17v3M19 17v3"/></symbol>
+ <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+ <symbol id="i-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+ <symbol id="i-brain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></symbol>
+</svg>
+
+<!-- Start-Animation -->
+<div class="splash" id="splash">
+ <div class="orbs"><i></i><i></i><i></i></div>
+ <div class="sp-center">
+  <div class="sp-logo"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+   <svg class="sp-b" viewBox="0 0 100 100"><path d="M33 24h20c10 0 16 5 16 13 0 5-3 9-7 10 6 1 10 6 10 12 0 9-7 15-18 15H33z" fill="none" stroke="url(#gB)" stroke-width="9" stroke-linejoin="round" stroke-dasharray="200"/><circle cx="80" cy="20" r="6" fill="var(--b)"/><defs><linearGradient id="gB" x2="1" y2="1"><stop stop-color="var(--b)"/><stop offset="1" stop-color="var(--a)"/></linearGradient></defs></svg></div>
+  <p class="kicker">Willkommen im</p>
+  <h1 class="sp-title">Butchies <span class="ai-mark">KI</span> Studio</h1>
+  <p class="sp-tag">Deine eigene KI. Offline. Auf deinem Mini-PC.</p>
+  <p class="sp-skip">Klicken zum Überspringen</p>
+ </div>
+</div>
+<section class="goodbye" id="goodbye" hidden>
+ <div class="orbs"><i></i><i></i><i></i></div>
+ <div class="sp-center">
+  <div class="sp-logo"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span><svg class="sp-b" viewBox="0 0 100 100"><path d="M33 24h20c10 0 16 5 16 13 0 5-3 9-7 10 6 1 10 6 10 12 0 9-7 15-18 15H33z" fill="none" stroke="url(#gB)" stroke-width="9" stroke-linejoin="round"/><circle cx="80" cy="20" r="6" fill="var(--b)"/></svg></div>
+  <p class="kicker">Der Mini-PC arbeitet weiter</p>
+  <h1 class="sp-title">Bis bald!</h1>
+  <p class="sp-tag">Das Symbol unten rechts bleibt für dich da.</p>
+  <p class="sp-skip">Klicken, um die Vorschau neu zu starten</p>
+ </div>
+ <span class="wave"></span>
+</section>
+
+<div class="app" id="app">
+<aside class="side">
+ <div class="brand"><div class="logo"><svg viewBox="0 0 100 100"><use href="#i-b"/></svg></div><b>Butchies <span class="ai-mark">KI</span> Studio</b><button class="collbtn" id="collBtn" title="Seitenmenü ein-/ausklappen"><svg class="ico"><use href="#i-side"/></svg></button></div>
+ <button class="snav newchat" id="newChat"><svg class="ico"><use href="#i-plus"/></svg><span class="lbl">Neuer Chat</span><kbd>Strg N</kbd></button>
+ <div class="snav searchbox"><svg class="ico"><use href="#i-search"/></svg><input id="chatSearch" class="lbl" placeholder="Chats durchsuchen"><kbd>Strg K</kbd></div>
+ <button class="snav on" data-go="chat"><svg class="ico"><use href="#i-chat"/></svg><span class="lbl">Chat</span></button>
+ <button class="snav" data-go="cockpit"><svg class="ico"><use href="#i-gauge"/></svg><span class="lbl">Cockpit</span></button>
+ <button class="snav" data-go="models"><svg class="ico"><use href="#i-cube"/></svg><span class="lbl">Modelle</span></button>
+ <button class="snav" data-go="ext"><svg class="ico"><use href="#i-plug"/></svg><span class="lbl">Erweiterungen</span></button>
+ <button class="snav" data-go="tokens"><svg class="ico"><use href="#i-coins"/></svg><span class="lbl">Token-Rechner</span></button>
+ <h4>Zuletzt</h4>
+ <div class="recent" id="recent"></div>
+ <div class="pcmini" data-go="cockpit"><span class="dot" id="sdDot"></span><div><b id="sdState">Verbinde …</b><br><span id="sdSub">–</span></div><canvas id="sdSpark"></canvas></div>
+ <button class="snav" id="openSettings"><svg class="ico"><use href="#i-gear"/></svg><span class="lbl">Einstellungen</span></button>
+ <button class="snav" id="quitBtn"><svg class="ico"><use href="#i-power"/></svg><span class="lbl">Beenden</span></button>
+</aside>
+<div class="mainwrap">
+ <div class="bar"><span class="ttl" id="barTitle">Neuer Chat</span><span class="sp"></span>
+  <span class="pill" style="margin:0"><span class="dot" id="hdDot"></span><span id="hdState">Verbinde …</span></span>
+  <button class="btn sm" id="designBtn"><svg class="ico"><use href="#i-palette"/></svg>Design</button>
+  <button class="btn sm" id="sleepBtn"><svg class="ico"><use href="#i-moon"/></svg><span>Schlafen</span></button>
+ </div>
+<main>
+<!-- ============ CHAT ============ -->
+<section class="view on" id="v-chat">
+ <div class="cview" id="cview">
+  <div class="cmain">
+   <div class="cscroll" id="cscroll"><div class="ccol" id="msgs"></div>
+    <div class="hello" id="hello"><div class="logo big"><svg viewBox="0 0 100 100"><use href="#i-b"/></svg></div><h1 id="helloTitle">Hallo! Was machen wir heute?</h1>
+     <div class="sugg"><button data-q="Schreib mir ein PowerShell-Skript, das einen USB-Stick prüft und formatiert.">💻 Programmieren</button><button data-q="Erkläre mir einfach, wie ein Wake-on-LAN funktioniert.">🔎 Erklären</button><button data-q="Bau mir eine schicke Startseite für mein Programm als HTML.">🎨 Design entwerfen</button><button data-q="Schreib mir einen Liedtext über einen Sommerregen.">🎵 Liedtext</button></div></div>
+   </div>
+   <div class="cfoot" style="position:relative">
+    <div class="pop" id="pop" hidden>
+     <div class="ph">KI auswählen</div>
+     <div id="modelList"></div>
+     <hr>
+     <div class="ph">Denken für <span id="popModel">–</span></div>
+     <div class="seg" id="lvlSeg"><button data-l="low">Niedrig</button><button data-l="medium">Mittel</button><button data-l="high">Hoch</button></div>
+     <div class="hint" id="lvlHint"></div>
+     <hr>
+     <div class="tgl" data-tool="web"><svg class="ico"><use href="#i-globe"/></svg>Internet-Recherche<span class="sw"></span></div>
+     <div class="tgl" data-tool="images"><svg class="ico"><use href="#i-img"/></svg>Bilder erzeugen<span class="sw"></span></div>
+     <div class="tgl" data-tool="rea"><svg class="ico"><use href="#i-bug"/></svg>Programme analysieren (REA)<span class="sw"></span></div>
+    </div>
+    <div class="attachments" id="attachments"></div>
+    <div class="composer" id="composer">
+     <textarea id="input" placeholder="Wie kann ich helfen? Bilder und Textdateien einfach hineinziehen …"></textarea>
+     <div class="row">
+      <button class="ibtn" id="attachBtn" title="Datei oder Bild anhängen"><svg class="ico"><use href="#i-plus"/></svg></button>
+      <input type="file" id="fileIn" multiple hidden accept="image/*,.txt,.md,.py,.ps1,.js,.html,.css,.json,.csv,.log,.xml,.yml,.yaml,.ini,.bat,.sh,.cs,.c,.cpp,.h,.java,.ts">
+      <span class="grow"></span>
+      <button class="mpick" id="mpick"><span id="mName">–</span> <span class="lvl" id="mLvl"></span><svg class="ico" style="width:14px"><use href="#i-chev"/></svg></button>
+      <button class="send" id="sendBtn" title="Senden (Enter)"><svg class="ico" style="width:18px;height:18px"><use href="#i-send"/></svg></button>
+     </div>
+    </div>
+    <div class="disclaim">Läuft komplett auf deinem Mini-PC · nichts verlässt dein Zuhause</div>
+   </div>
+  </div>
+  <div class="card preview" id="preview">
+   <div class="pv-head"><b id="pvTitle">Vorschau</b><span class="seg" id="pvSeg"><button class="on" data-pv="view">Vorschau</button><button data-pv="code">Code</button><button data-pv="phone">Handy</button></span><button class="collbtn" id="pvClose" title="Schließen">✕</button></div>
+   <div class="pv-stage" id="pvStage"></div>
+   <div class="pv-ver"><span>Versionen:</span><span id="pvVers"></span><span style="margin-left:auto"><button class="btn sm" id="pvCopy">Kopieren</button> <button class="btn sm" id="pvSave">Speichern</button></span></div>
+  </div>
+ </div>
+</section>
+
+<!-- ============ COCKPIT ============ -->
+<section class="view" id="v-cockpit">
+ <div class="grid3">
+  <div class="stack">
+   <div class="card">
+    <h2>Mini-PC<span class="sub" id="cpuName">–</span></h2>
+    <div class="pc-hero"><div class="orb" id="orb"><b id="orbTxt">–</b></div>
+     <div><div style="font:800 22px var(--fh)" id="pcState">–</div><div class="muted" style="font-size:13px" id="pcSub">–</div></div></div>
+    <dl class="kv"><dt>Name</dt><dd id="kvHost">–</dd><dt>IP</dt><dd id="kvIp">–</dd><dt>MAC</dt><dd id="kvMac">–</dd><dt>Läuft seit</dt><dd id="kvUp">–</dd><dt>SSD frei</dt><dd id="kvDisk">–</dd></dl>
+    <div class="pw">
+     <button class="btn" data-sys="sleep"><svg class="ico"><use href="#i-moon"/></svg>Schlafen</button>
+     <button class="btn" data-sys="wake"><svg class="ico"><use href="#i-sun"/></svg>Aufwecken</button>
+     <button class="btn" data-sys="reboot"><svg class="ico"><use href="#i-restart"/></svg>Neu starten</button>
+     <button class="btn danger" data-sys="shutdown"><svg class="ico"><use href="#i-power"/></svg>Herunterfahren</button>
+    </div>
+   </div>
+   <div class="card">
+    <h2>Verlauf<span class="sub">seit Programmstart</span></h2>
+    <ul class="tl" id="events"></ul>
+   </div>
+  </div>
+  <div class="stack">
+   <div class="card">
+    <h2>Live-Werte<span class="sub" style="display:flex;gap:8px;align-items:center"><span>Verlauf:</span><span class="seg" style="width:300px" id="range"><button class="on" data-r="60">1 Min.</button><button data-r="600">10 Min.</button><button data-r="3600">1 Std.</button><button data-r="86400">24 Std.</button></span></span></h2>
+    <div class="tiles">
+     <div class="tile"><span><i style="background:var(--a)"></i>Prozessor</span><b id="tCpu">–</b><small id="tCpuSub">&nbsp;</small></div>
+     <div class="tile"><span><i style="background:var(--b)"></i>Arbeitsspeicher</span><b id="tRam">–</b><small id="tRamSub">&nbsp;</small></div>
+     <div class="tile"><span><i style="background:var(--warn)"></i>Temperatur</span><b id="tTmp">–</b><small id="tTmpSub">&nbsp;</small></div>
+     <div class="tile"><span><i style="background:var(--ok)"></i>KI-Tempo</span><b id="tTps">–</b><small>Wörter / Sekunde</small></div>
+    </div>
+    <div class="chart"><canvas id="chart"></canvas><div class="chart-empty" id="chartEmpty">Noch keine Werte – der Verlauf füllt sich, solange das Programm läuft.</div></div>
+    <div class="legend" id="legend">
+     <label><input type="checkbox" checked data-s="0"><i style="background:var(--a)"></i>Prozessor %</label>
+     <label><input type="checkbox" checked data-s="1"><i style="background:var(--b)"></i>Arbeitsspeicher %</label>
+     <label><input type="checkbox" checked data-s="2"><i style="background:var(--warn)"></i>Temperatur °C</label>
+     <label><input type="checkbox" checked data-s="3"><i style="background:var(--ok)"></i>KI-Tempo</label>
+     <span style="margin-left:auto">Strom geschätzt: <b style="color:var(--text)" id="watt">–</b></span>
+    </div>
+   </div>
+   <div class="card">
+    <h2>Aktive KI<span class="sub">Wechsel startet die KI-Laufzeit neu (ca. 20 s)</span></h2>
+    <div class="model-row" id="activeModels"></div>
+   </div>
+  </div>
+  <div class="stack">
+   <div class="card">
+    <h2>Aufgabe<span class="sub" id="jobSub">–</span></h2>
+    <div class="job"><div class="h"><b id="jobName">Gerade läuft nichts</b><span id="jobPct"></span></div><div class="blocks" id="jobBlocks"></div><div class="muted" style="font-size:12px;margin-top:4px" id="jobText"></div></div>
+   </div>
+   <div class="card">
+    <h2>Updates<span class="sub">automatisch 3 Uhr</span></h2>
+    <div class="upd" id="updBox"><span class="muted">prüfe …</span></div>
+   </div>
+   <div class="card">
+    <h2>Ruhezustand</h2>
+    <div class="muted" style="font-size:13px" id="sleepInfo">–</div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- ============ MODELLE ============ -->
+<section class="view" id="v-models">
+ <div class="hw"><svg class="ico" style="width:22px;height:22px;color:var(--a)"><use href="#i-spark"/></svg><div><b>Empfehlung für deinen Mini-PC (Ryzen 9 5900HX · 64 GB):</b> Der Speicher-Durchsatz bremst, nicht die Größe. „MoE“-Modelle mit wenigen aktiven Teilen sind am schnellsten. ⭐ = meine Empfehlung.</div></div>
+ <div class="models" id="modelCards"></div>
+ <div class="card" style="margin-top:16px"><h2>Eigenes Modell<span class="sub">Link zu einer .gguf-Datei auf Hugging Face</span></h2>
+  <div style="display:flex;gap:8px"><input id="customUrl" class="inp" style="flex:1" placeholder="https://huggingface.co/…/resolve/main/….gguf"><button class="btn pri" id="customDl"><svg class="ico"><use href="#i-dl"/></svg>Herunterladen</button></div>
+  <p class="muted" id="modelMsg" style="font-size:12.5px;margin:8px 0 0"></p></div>
+</section>
+
+<!-- ============ ERWEITERUNGEN ============ -->
+<section class="view" id="v-ext"><div class="exts" id="extCards"></div></section>
+
+<!-- ============ TOKEN-RECHNER ============ -->
+<section class="view" id="v-tokens">
+ <div class="tok">
+  <div class="stack">
+   <div class="card">
+    <h2>Was willst du berechnen?</h2>
+    <textarea id="tokText">Schreibe mir ein PowerShell-Skript, das einen USB-Stick prüft, formatiert und danach die Geschwindigkeit misst. Erkläre jeden Schritt.</textarea>
+    <div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm" id="tokLast">Letzte Antwort übernehmen</button></div>
+    <div class="bigcount"><div><b id="cIn">0</b><small>Eingabe-Tokens</small></div><div><b id="cOut">900</b><small>Antwort (geschätzt)</small></div></div>
+    <div class="field">Wie oft pro Monat?<input id="perMonth" type="number" value="300"></div>
+    <div class="field">Dein Strompreis (ct/kWh)<input id="ct" type="number" value="32"></div>
+   </div>
+   <div class="card"><h2>Monat im Vergleich</h2><div class="donut"><canvas id="pie" width="200" height="200"></canvas><div id="pieLeg" style="font-size:13px;display:grid;gap:6px"></div></div></div>
+  </div>
+  <div class="card">
+   <h2>Vergleich<span class="sub">Karten mit der Maus nebeneinander ziehen · Cloud-Preise änderbar (Klick auf den Preis)</span></h2>
+   <div class="cmp" id="cmp"></div>
+   <div class="card" style="margin-top:16px;background:var(--inset)"><h2 style="font-size:15px">Dauer pro Antwort<span class="sub">Sekunden bis die Antwort fertig ist</span></h2><canvas id="bars" style="width:100%;height:190px;display:block"></canvas></div>
+  </div>
+ </div>
+</section>
+</main>
+</div></div>
+
+<!-- Anmelden / Verbinden -->
+<div class="gate" id="gate" hidden>
+ <form class="gcard" id="gateForm">
+  <div class="logo big"><svg viewBox="0 0 100 100"><use href="#i-b"/></svg></div>
+  <h2 id="gateTitle">Anmelden</h2>
+  <p class="muted" id="gateText">Gib dein Passwort ein – das gleiche wie im Installer. Danach bleibst du dauerhaft angemeldet.</p>
+  <div id="gateHostRow" hidden><label class="field">Name oder IP des Mini-PCs<input id="gateHost" class="inp" placeholder="butchies-ki oder 192.168.178.86"></label></div>
+  <label class="field" id="gatePwRow">Passwort<input id="gatePw" class="inp" type="password" autocomplete="current-password"></label>
+  <p class="err" id="gateErr"></p>
+  <button class="btn pri" type="submit" id="gateBtn" style="justify-content:center;width:100%">Anmelden</button>
+  <button class="btn" type="button" id="gateWake" style="justify-content:center;width:100%;margin-top:8px" hidden><svg class="ico"><use href="#i-sun"/></svg>Mini-PC aufwecken</button>
+  <button class="linkbtn" type="button" id="gateHostBtn">Anderen Mini-PC verbinden</button>
+ </form>
+</div>
+
+<!-- Einstellungen -->
+<dialog id="setDlg">
+ <div class="set">
+  <nav>
+   <h2>Einstellungen</h2>
+   <button class="snav on" data-s="allg"><svg class="ico"><use href="#i-gear"/></svg>Allgemein</button>
+   <button class="snav" data-s="design"><svg class="ico"><use href="#i-palette"/></svg>Design &amp; Animation</button>
+   <button class="snav" data-s="ki"><svg class="ico"><use href="#i-brain"/></svg>KI &amp; Denken</button>
+   <button class="snav" data-s="gpu"><svg class="ico"><use href="#i-gpu"/></svg>Grafikkarte-Helfer</button>
+   <button class="snav" data-s="pc"><svg class="ico"><use href="#i-moon"/></svg>Mini-PC &amp; Strom</button>
+   <button class="snav" data-s="konto"><svg class="ico"><use href="#i-user"/></svg>Konto &amp; Geräte</button>
+   <button class="snav" data-s="upd"><svg class="ico"><use href="#i-dl"/></svg>Updates</button>
+   <span style="flex:1"></span>
+   <div class="muted" style="font-size:11.5px;padding:0 10px 8px" id="verInfo"></div>
+   <button class="btn pri" id="setDone" style="justify-content:center">Fertig</button>
+  </nav>
+  <section class="on" id="s-allg"><h3>Allgemein</h3><p class="muted">Wie sich das Programm verhält.</p>
+   <div class="row2"><div>Startseite<small>Was beim Öffnen zuerst kommt</small></div><select class="r" data-cfg="start_page"><option value="chat">Chat</option><option value="cockpit">Cockpit</option></select></div>
+   <div class="row2"><div>Mit Windows starten<small>Symbol unten rechts ist sofort da</small></div><span class="sw r" id="swAutostart"></span></div>
+   <div class="row2"><div>Schließen-Knopf (✕)<small>Programm läuft unten rechts weiter</small></div><select class="r" data-cfg="close_to_tray" data-bool><option value="true">In die Taskleiste</option><option value="false">Ganz beenden</option></select></div>
+   <div class="row2"><div>Benachrichtigungen<small>Wenn ein Download oder eine Aufgabe fertig ist</small></div><span class="sw r" data-cfgsw="notify"></span></div>
+   <div class="row2"><div>Mini-PC<small id="hostInfo">–</small></div><button class="btn sm r" id="changeHost">Ändern</button></div>
+  </section>
+  <section id="s-design"><h3>Design &amp; Animation</h3><p class="muted">Start- und Beenden-Animation färben sich immer passend zum Design.</p>
+   <div class="dz" id="dz"></div>
+   <div class="row2"><div>Start-Animation<small>Beim Öffnen, Klick überspringt</small></div><span class="sw r" data-cfgsw="anim_start"></span><button class="btn sm" id="seeStart">▶ Ansehen</button></div>
+   <div class="row2"><div>Beenden-Animation<small>„Bis bald!“ mit Schließ-Welle</small></div><span class="sw r" data-cfgsw="anim_end"></span><button class="btn sm" id="seeEnd">▶ Ansehen</button></div>
+   <div class="row2"><div>Schriftgröße</div><select class="r" data-cfg="fontsize"><option value="normal">Normal</option><option value="gross">Groß</option><option value="kompakt">Kompakt</option></select></div>
+  </section>
+  <section id="s-ki"><h3>KI &amp; Denken</h3><p class="muted">Jede KI merkt sich ihre eigene Denk-Stufe. Im Chat änderst du sie unten mit einem Klick.</p>
+   <div id="kiLevels"></div>
+   <div class="row2"><div>Denken im Chat anzeigen<small>Zugeklappt mit Dauer, aufklappbar</small></div><span class="sw r on" id="swShowThink"></span></div>
+  </section>
+  <section id="s-gpu"><h3>Grafikkarte-Helfer</h3><p class="muted">Ist dieser PC an, soll deine Grafikkarte schwere Aufgaben rechnen – sonst übernimmt der Mini-PC.</p>
+   <div class="gpu" id="gpuBox"><div class="gi"><svg class="ico" style="width:24px;height:24px"><use href="#i-gpu"/></svg></div><div><b id="gpuName">suche Grafikkarte …</b><br><span class="muted" style="font-size:12.5px" id="gpuSub"></span></div><span class="tag warn" style="margin-left:auto">kommt im nächsten Schritt</span></div>
+   <div class="row2"><div>Bilder erzeugen<small>SD Turbo auf der Grafikkarte</small></div><span class="sw r" data-cfgsw="gpu_images"></span></div>
+   <div class="row2"><div>Musik (ACE-Step 1.5)<small>Song in Minuten statt über Nacht</small></div><span class="sw r" data-cfgsw="gpu_music"></span></div>
+   <div class="row2"><div>Programmieren-Beschleuniger<small>kleine Hilfs-KI auf der Grafikkarte</small></div><span class="sw r" data-cfgsw="gpu_code"></span></div>
+   <div class="row2"><div>Nur wenn ich nicht spiele<small>Pausiert, sobald ein Spiel im Vollbild läuft</small></div><span class="sw r" data-cfgsw="gpu_pause_games"></span></div>
+  </section>
+  <section id="s-pc"><h3>Mini-PC &amp; Strom</h3><p class="muted">Ruhezustand und Aufwecken.</p>
+   <div class="row2"><div>Schlafen, wenn nicht benutzt<small>spart Strom</small></div><span class="sw r" id="swSleep"></span></div>
+   <div class="row2"><div>Schlafen nach<small>Minuten ohne Nutzung</small></div><select class="r" id="sleepMin"><option>5</option><option>10</option><option>15</option><option>30</option><option>60</option></select></div>
+   <div class="row2"><div>Strompreis<small>für Token-Rechner und Cockpit</small></div><input class="r" type="number" data-cfg="power_ct" style="width:90px"> ct/kWh</div>
+   <div class="row2"><div>Wake-on-LAN<small id="wolInfo">–</small></div><button class="btn sm r" id="wolTest">Jetzt wecken</button></div>
+  </section>
+  <section id="s-konto"><h3>Konto &amp; Geräte</h3><p class="muted">Ein Passwort für alles. Jedes Gerät bleibt dauerhaft angemeldet.</p>
+   <div class="devs" id="devs"></div>
+   <div class="row2"><div>Passwort ändern<small>gilt auch für Linux/SSH</small></div><input type="password" id="pwOld" class="inp r" placeholder="altes" style="width:130px"><input type="password" id="pwNew" class="inp" placeholder="neues (mind. 8)" style="width:150px"><button class="btn sm" id="pwBtn">Ändern</button></div>
+   <p class="muted" id="pwMsg" style="font-size:12.5px"></p>
+   <div class="row2"><div>Abmelden<small>auf diesem PC</small></div><button class="btn sm r" id="logoutBtn">Abmelden</button></div>
+  </section>
+  <section id="s-upd"><h3>Updates</h3><p class="muted">Kommen von GitHub. Automatisch nachts um 3 Uhr.</p>
+   <div id="updList"><span class="muted">prüfe …</span></div>
+  </section>
+ </div>
+</dialog>
+
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body></html>
