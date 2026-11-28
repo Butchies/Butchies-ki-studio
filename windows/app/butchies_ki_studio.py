@@ -647,6 +647,7 @@ def check_native():
             ok = False
             print('FEHLT', mod, e)
     try:
+        HOME.mkdir(parents=True, exist_ok=True)
         tray_image('42', 'ok').save(str(HOME / 'tray-test.png'))
         tray_image('Zz', 'sleep')
         print('ok   Taskleisten-Symbol')
