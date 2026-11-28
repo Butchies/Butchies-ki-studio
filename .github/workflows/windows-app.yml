@@ -53,6 +53,35 @@ jobs:
           if (!(Test-Path "dist\Butchies-KI-Studio-Setup.exe")) { exit 1 }
           "VER=$ver" >> $env:GITHUB_ENV
 
+      - name: Installer-Test (installieren, starten, beenden, drüberinstallieren, entfernen)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = "$env:LOCALAPPDATA\Programs\Butchies KI Studio\Butchies-KI-Studio.exe"
+          function Inst($n) {
+            $p = Start-Process dist\Butchies-KI-Studio-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOSTART=1 /LOG=`"$env:RUNNER_TEMP\inst$n.log`"" -PassThru -Wait
+            if ($p.ExitCode -ne 0 -or !(Test-Path $exe)) { Get-Content "$env:RUNNER_TEMP\inst$n.log" -Tail 40; throw "Installation $n fehlgeschlagen ($($p.ExitCode))" }
+            "Installation $n ok"
+          }
+          function Running { @(Get-Process -Name Butchies-KI-Studio -ErrorAction SilentlyContinue).Count -gt 0 }
+          Inst 1
+          Start-Process $exe -ArgumentList '--tray'; Start-Sleep 8
+          if (!(Running)) { throw 'Programm startet nicht' }
+          "Start ok"
+          # zweite Installation, während das Programm läuft -> muss es selbst beenden
+          Inst 2
+          if (Running) { throw 'alte Version läuft nach dem Update noch' }
+          "Drüberinstallieren ok"
+          Start-Process $exe -ArgumentList '--tray'; Start-Sleep 8
+          $q = Start-Process $exe -ArgumentList '--quit' -PassThru -Wait
+          Start-Sleep 2
+          if (Running) { throw 'Beenden (--quit) klappt nicht' }
+          "Beenden ok"
+          $un = Get-ChildItem "$env:LOCALAPPDATA\Programs\Butchies KI Studio\unins*.exe" | Select-Object -First 1
+          Start-Process $un.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 3
+          if (Test-Path $exe) { throw 'Deinstallation hat Dateien übrig gelassen' }
+          "Deinstallation ok"
+
       - name: Als GitHub-Release veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}

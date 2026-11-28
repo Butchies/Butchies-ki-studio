@@ -18,13 +18,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.5.3'
+VERSION = '0.6.0'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
 CONF = HOME / 'studio.json'
 CHATS = HOME / 'chats.json'
 TOKEN = secrets.token_urlsafe(24)
+QUIT_KEY = secrets.token_urlsafe(16)  # nur für den Installer: laufendes Programm sauber beenden
 LOCK = threading.RLock()
 
 DEFAULTS = {
@@ -445,7 +446,7 @@ class Handler(BaseHTTPRequestHandler):
             target = re.sub(r'([?&])t=[^&]*&?', r'\1', self.path[5:]).rstrip('?&')
             return self.proxy(method, target) if self._authed() else self._send(403, {'ok': False})
         if path.startswith('/local/'):
-            return self.local(method, path) if self._authed() or path == '/local/ping' else self._send(403, {'ok': False})
+            return self.local(method, path) if self._authed() or path in ('/local/ping', '/local/exit') else self._send(403, {'ok': False})
         return self.static(path)
 
     def static(self, path):
@@ -468,6 +469,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/local/show':
             (ACTIONS.get('show') or (lambda: None))()
             return self._send(200, {'ok': True})
+        if path == '/local/flyout':
+            (ACTIONS.get('flyout') or (lambda: None))()
+            return self._send(200, {'ok': True})
+        if path == '/local/exit':
+            if method != 'POST' or data.get('key') != QUIT_KEY:
+                return self._send(403, {'ok': False})
+            self._send(200, {'ok': True})
+            threading.Timer(0.3, lambda: (ACTIONS.get('quit') or (lambda d=None: os._exit(0)))()).start()
+            return None
         if path == '/local/state':
             return self._send(200, local_state())
         if path == '/local/history':
@@ -546,21 +556,50 @@ def start_server(port=0):
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     HOME.mkdir(parents=True, exist_ok=True)
-    (HOME / 'studio.port').write_text(str(srv.server_address[1]), encoding='ascii')
+    (HOME / 'studio.port').write_text('%d\n%s' % (srv.server_address[1], QUIT_KEY), encoding='ascii')
     return srv.server_address[1]
 
 
-def other_instance():
-    """Läuft das Programm schon? Dann dort das Fenster zeigen und hier beenden."""
+def running_port():
     try:
-        port = int((HOME / 'studio.port').read_text(encoding='ascii').strip())
+        lines = (HOME / 'studio.port').read_text(encoding='ascii').split()
+        port = int(lines[0])
         with urllib.request.urlopen('http://127.0.0.1:%d/local/ping' % port, timeout=1.5) as r:
             if json.loads(r.read()).get('app') != APP_NAME:
-                return False
-        urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:%d/local/show' % port, data=b'{}', method='POST'), timeout=2)
-        return True
-    except (OSError, ValueError):
+                return None, None
+        return port, (lines[1] if len(lines) > 1 else '')
+    except (OSError, ValueError, IndexError):
+        return None, None
+
+
+def other_instance(action='flyout'):
+    """Läuft das Programm schon? Dann dort Schnell-Fenster bzw. Studio zeigen und hier beenden."""
+    port, _ = running_port()
+    if not port:
         return False
+    try:
+        urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:%d/local/%s' % (port, action), data=b'{}', method='POST'), timeout=2)
+    except OSError:
+        pass
+    return True
+
+
+def quit_running():
+    """Für Installer/Updates: laufendes Programm sauber beenden. 0 = beendet oder lief nicht."""
+    port, key = running_port()
+    if not port:
+        return 0
+    try:
+        req = urllib.request.Request('http://127.0.0.1:%d/local/exit' % port, data=json.dumps({'key': key}).encode(),
+                                     method='POST', headers={'Content-Type': 'application/json'})
+        urllib.request.urlopen(req, timeout=3)
+    except OSError:
+        pass
+    for _ in range(40):
+        time.sleep(0.25)
+        if not running_port()[0]:
+            return 0
+    return 1
 
 
 # ---------------------------------------------------------------- Taskleisten-Symbol
@@ -648,7 +687,7 @@ def work_area():
         return 0, 0, 1920, 1040
 
 
-def run_native(port, start_hidden=False):
+def run_native(port, start_hidden=True, open_flyout=False):
     import webview
     import pystray
     NATIVE[0] = True
@@ -711,6 +750,17 @@ def run_native(port, start_hidden=False):
                 pass
         os._exit(0)
 
+    def quit_with_bye():
+        # Abschied im Fenster zeigen, danach beendet api.quit() alles. Notbremse nach 6 s.
+        threading.Timer(6.0, do_quit).start()
+        if not CFG.get('anim_end', True):
+            return do_quit()
+        try:
+            show_main()
+            main.evaluate_js('window.playBye ? window.playBye() : window.pywebview.api.quit()')
+        except Exception:  # noqa: BLE001
+            do_quit()
+
     def on_closing():
         if quitting[0]:
             return True
@@ -718,10 +768,7 @@ def run_native(port, start_hidden=False):
             main.hide()
             return False
         # Abschied-Animation läuft im Fenster, danach ruft es api.quit()
-        try:
-            main.evaluate_js('window.playBye && window.playBye()')
-        except Exception:  # noqa: BLE001
-            return True
+        threading.Thread(target=quit_with_bye, daemon=True).start()
         return False
     main.events.closing += on_closing
 
@@ -737,7 +784,7 @@ def run_native(port, start_hidden=False):
         return go
 
     ACTIONS.update(show=lambda: show_main(), hide_flyout=lambda d=None: hide_flyout(), open=lambda d=None: show_main(),
-                   quit=lambda d=None: do_quit(), hide=lambda d=None: main.hide(), autostart=autostart,
+                   quit=lambda d=None: do_quit(), flyout=lambda d=None: toggle_flyout() if not fly_open[0] else None, hide=lambda d=None: main.hide(), autostart=autostart,
                    autostart_state=lambda d=None: autostart())
 
     menu = pystray.Menu(
@@ -749,7 +796,7 @@ def run_native(port, start_hidden=False):
         pystray.MenuItem('Neu starten', power('reboot')),
         pystray.MenuItem('Herunterfahren', power('shutdown')),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem('Beenden', lambda *_: (show_main(), main.evaluate_js('window.playBye && window.playBye()'))),
+        pystray.MenuItem('Beenden', lambda *_: quit_with_bye()),
     )
     icon = pystray.Icon('ButchiesKI', tray_image('…', 'ok'), APP_NAME, menu)
     last = [None]
@@ -771,7 +818,12 @@ def run_native(port, start_hidden=False):
         icon.title = tip[:120]
     POLL_HOOK[0] = on_change
     icon.run_detached()
-    webview.start(gui='edgechromium', private_mode=False, storage_path=str(HOME / 'webview'))
+
+    def first_show():
+        if open_flyout:
+            time.sleep(1.5)
+            toggle_flyout()
+    webview.start(first_show, gui='edgechromium', private_mode=False, storage_path=str(HOME / 'webview'))
 
 
 POLL_HOOK = [None]
@@ -826,7 +878,10 @@ def main():
     if '--check-native' in args:
         sys.exit(0 if check_native() else 1)
     port = int(args[args.index('--port') + 1]) if '--port' in args else 0
-    if '--no-window' not in args and other_instance():
+    if '--quit' in args:
+        sys.exit(quit_running())
+    show = '--show' in args
+    if '--no-window' not in args and other_instance('show' if show else 'flyout'):
         return
     port = start_server(port)
     threading.Thread(target=lambda: poll_loop(lambda k, i: POLL_HOOK[0] and POLL_HOOK[0](k, i)), daemon=True).start()
@@ -840,7 +895,9 @@ def main():
                 time.sleep(3600)
         except KeyboardInterrupt:
             return
-    run_native(port, start_hidden='--tray' in args)
+    # Start immer nur als Symbol unten rechts. Das Studio-Fenster öffnet erst der Knopf „Studio“
+    # (oder --show). Ohne --tray erscheint das Schnell-Fenster, damit man sieht, dass es läuft.
+    run_native(port, start_hidden=not show, open_flyout=not show and '--tray' not in args)
 
 
 if __name__ == '__main__':

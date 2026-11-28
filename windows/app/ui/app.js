@@ -317,7 +317,7 @@ $("#input").addEventListener("input", () => { const t = $("#input"); t.style.hei
 $("#sendBtn").onclick = () => (S.busy ? stopGen() : send());
 $$(".sugg button").forEach((b) => b.onclick = () => { $("#input").value = b.dataset.q; send(); });
 function stopGen() { if (S.ctrl) S.ctrl.abort(); }
-function setBusy(b) { S.busy = b; $("#sendBtn").innerHTML = b ? '<svg class="ico" style="width:16px;height:16px"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>' : '<svg class="ico" style="width:18px;height:18px"><use href="#i-send"/></svg>'; $("#sendBtn").title = b ? "Stoppen" : "Senden (Enter)"; }
+function setBusy(b) { S.busy = b; $("#sendBtn").innerHTML = b ? '<svg class="ico" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>' : '<svg class="ico" style="width:18px;height:18px"><use href="#i-send"/></svg>'; $("#sendBtn").title = b ? "Stoppen" : "Senden (Enter)"; }
 
 async function send(text, again) {
   if (S.busy) return;

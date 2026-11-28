@@ -321,16 +321,27 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
   Row app spin "Windows-Programm »Butchies KI Studio«" "Fenster, Chat und Symbol unten rechts"
   $appExe = Join-Path $env:LOCALAPPDATA "Programs\Butchies KI Studio\Butchies-KI-Studio.exe"
   $appOk = $false
-  try {
-    # steckt in der Setup.exe – nur falls nicht, aus dem Internet holen
-    $appSetup = Join-Path $src "windows\Butchies-KI-Studio-Setup.exe"
-    if (-not (Test-Path $appSetup)) {
-      $appSetup = Join-Path $sync.Cache "Butchies-KI-Studio-Setup.exe"
-      Invoke-WebRequest -UseBasicParsing "https://github.com/Butchies/Butchies-ki-studio/releases/latest/download/Butchies-KI-Studio-Setup.exe" -OutFile $appSetup -TimeoutSec 300
-    }
-    $p = Start-Process -FilePath $appSetup -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="desktopicon,autostart"' -PassThru -Wait
-    $appOk = ($p.ExitCode -eq 0) -and (Test-Path $appExe)
-  } catch { $appOk = $false }
+  $appLog = Join-Path $sync.Cache "windows-programm-install.log"
+  # laufende alte Version sauber beenden (neue Programme kennen --quit), sonst hart
+  if (Test-Path $appExe) { try { Start-Process -FilePath $appExe -ArgumentList "--quit" -Wait -WindowStyle Hidden -ErrorAction Stop } catch {} }
+  Get-Process -Name "Butchies-KI-Studio" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -match 'Butchies-KI\.ps1' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  for ($try = 1; $try -le 3 -and -not $appOk; $try++) {
+    try {
+      if ($try -gt 1) { Row app spin "Windows-Programm »Butchies KI Studio«" "Versuch $try von 3 …"; Start-Sleep -Seconds 3 }
+      # steckt in der Setup.exe – nur falls nicht, aus dem Internet holen
+      $appSetup = Join-Path $src "windows\Butchies-KI-Studio-Setup.exe"
+      if (-not (Test-Path $appSetup)) {
+        $appSetup = Join-Path $sync.Cache "Butchies-KI-Studio-Setup.exe"
+        Invoke-WebRequest -UseBasicParsing "https://github.com/Butchies/Butchies-ki-studio/releases/latest/download/Butchies-KI-Studio-Setup.exe" -OutFile $appSetup -TimeoutSec 300
+      }
+      $p = Start-Process -FilePath $appSetup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /NOSTART=1 /LOG=`"$appLog`" /TASKS=`"desktopicon,autostart`"" -PassThru -Wait
+      $appOk = ($p.ExitCode -eq 0) -and (Test-Path $appExe)
+      if (-not $appOk) { Add-Content -Path (Join-Path $sync.Cache "setup.log") -Value "Windows-Programm Versuch ${try}: Exitcode $($p.ExitCode)" }
+    } catch { Add-Content -Path (Join-Path $sync.Cache "setup.log") -Value "Windows-Programm Versuch ${try}: $_" }
+  }
   $sync.AppExe = if ($appOk) { $appExe } else { "" }
   if ($appOk) { Row app ok "Windows-Programm »Butchies KI Studio«" "installiert – Symbol unten rechts" }
   else { Row app info "Windows-Programm »Butchies KI Studio«" "konnte nicht installiert werden – bisheriges Taskleisten-Programm bleibt" }
@@ -340,7 +351,8 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
       Where-Object { $_.CommandLine -match 'Butchies-KI\.ps1' } |
       ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Remove-Item (Join-Path ([Environment]::GetFolderPath("Startup")) "Butchies KI.lnk") -Force -ErrorAction SilentlyContinue
-    if (-not $sync.Choice.WindowsOnly) { Start-Process -FilePath $appExe -ArgumentList "--tray" }
+    # über explorer.exe starten -> läuft NICHT als Administrator; zeigt nur das Symbol + Schnell-Fenster
+    Start-Process explorer.exe -ArgumentList "`"$appExe`""
   } elseif (-not $sync.Choice.WindowsOnly) {
     Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ps1`" -MiniPC $host2"
   } else { $sync.StartTrayOnClose = $true }
@@ -1217,7 +1229,7 @@ $ui.BtnNext.Add_Click({
     8 {
       $sync.StopFollow = $true
       $lnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "Butchies KI.lnk"
-      if ($sync.AppExe -and (Test-Path $sync.AppExe)) { Start-Process $sync.AppExe }
+      if ($sync.AppExe -and (Test-Path $sync.AppExe)) { Start-Process explorer.exe -ArgumentList "`"$($sync.AppExe)`"" }
       elseif (Test-Path $lnk) { Start-Process $lnk } else { Start-Process "http://localhost:8765/" }
       $w.Close()
     }
