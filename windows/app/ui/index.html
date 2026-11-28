@@ -78,6 +78,7 @@
  <button class="snav" data-go="cockpit"><svg class="ico"><use href="#i-gauge"/></svg><span class="lbl">Cockpit</span></button>
  <button class="snav" data-go="models"><svg class="ico"><use href="#i-cube"/></svg><span class="lbl">Modelle</span></button>
  <button class="snav" data-go="ext"><svg class="ico"><use href="#i-plug"/></svg><span class="lbl">Erweiterungen</span></button>
+ <button class="snav" data-go="music"><svg class="ico"><use href="#i-music"/></svg><span class="lbl">Musik</span></button>
  <button class="snav" data-go="tokens"><svg class="ico"><use href="#i-coins"/></svg><span class="lbl">Token-Rechner</span></button>
  <h4>Zuletzt</h4>
  <div class="recent" id="recent"></div>
@@ -207,6 +208,29 @@
 
 <!-- ============ ERWEITERUNGEN ============ -->
 <section class="view" id="v-ext"><div class="exts" id="extCards"></div></section>
+
+<!-- ============ MUSIK ============ -->
+<section class="view" id="v-music">
+ <div class="musicgrid">
+  <div class="card">
+   <h2>Neuer Song<span class="sub">ACE-Step 1.5 · auf dem Mini-PC</span></h2>
+   <label class="field">Stil &amp; Stimmung<input id="muCaption" class="inp" placeholder="z. B. deutscher Pop, Sommer, warme Frauenstimme, Gitarre, 110 BPM"></label>
+   <div class="chips" id="muChips"><button>Deutscher Pop</button><button>Rock mit E-Gitarre</button><button>Chill Lo-Fi</button><button>Schlager</button><button>Hip-Hop</button><button>Ballade am Klavier</button></div>
+   <label class="field">Liedtext (leer lassen = KI schreibt selbst)<textarea id="muLyrics" class="inp" style="height:200px;padding:10px 12px;font-family:var(--fb)" placeholder="[Strophe]&#10;…&#10;&#10;[Refrain]&#10;…"></textarea></label>
+   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button class="btn sm" id="muWrite"><svg class="ico"><use href="#i-spark"/></svg>Text von der KI schreiben lassen</button>
+    <span style="flex:1"></span>
+    <label class="muted" style="font-size:13px">Länge <select id="muLen" class="inp" style="height:32px"><option value="60">1 Min.</option><option value="120" selected>2 Min.</option><option value="180">3 Min.</option><option value="240">4 Min.</option></select></label>
+    <button class="btn pri" id="muGo"><svg class="ico"><use href="#i-music"/></svg>Song erzeugen</button>
+   </div>
+   <p class="muted" id="muMsg" style="font-size:12.5px;margin:10px 0 0"></p>
+  </div>
+  <div class="card">
+   <h2>Deine Songs<span class="sub" id="muCount"></span></h2>
+   <div id="muList" class="songs"></div>
+  </div>
+ </div>
+</section>
 
 <!-- ============ TOKEN-RECHNER ============ -->
 <section class="view" id="v-tokens">

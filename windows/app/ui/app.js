@@ -40,12 +40,12 @@ $("#goodbye").onclick = null;
 $("#goodbye .sp-skip").textContent = "";
 
 // ---------------------------------------------------------------- Navigation
-const TITLES = { cockpit: "Cockpit", models: "Modelle", ext: "Erweiterungen", tokens: "Token-Rechner" };
+const TITLES = { cockpit: "Cockpit", models: "Modelle", ext: "Erweiterungen", tokens: "Token-Rechner", music: "Musik" };
 function go(v) {
   $$(".side .snav[data-go]").forEach((x) => x.classList.toggle("on", x.dataset.go === v));
   $$(".view").forEach((e) => e.classList.toggle("on", e.id === "v-" + v));
   $("#barTitle").textContent = v === "chat" ? (curChat()?.title || "Neuer Chat") : TITLES[v];
-  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(); } if (v === "tokens") renderCmp();
+  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(); } if (v === "tokens") renderCmp(); if (v === "music") loadMusic();
   requestAnimationFrame(drawAll);
 }
 $$("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
@@ -411,11 +411,30 @@ function renderActive() {
 const EXT_ICON = { vision: "i-img", stt: "i-mic", tts: "i-speaker", images: "i-img", yue: "i-music", music: "i-music", rea: "i-bug", video: "i-video" };
 async function loadExt() {
   try { S.ext = (await mini("/api/ext")).ext; } catch (e) { $("#extCards").innerHTML = `<div class="card muted">${esc(e.message)}</div>`; return; }
-  $("#extCards").innerHTML = S.ext.filter((x) => x.id !== "yue").map((x) => `<div class="card ext ${x.speed === "coming_soon" ? "soon" : ""}"><div class="eic"><svg><use href="#${EXT_ICON[x.id] || "i-plug"}"/></svg></div><h2>${esc(x.name)}</h2><p>${esc(x.desc || "")}</p><div class="foot">${x.speed === "coming_soon" ? '<span class="tag">Kommt später</span>' : x.installed ? `<span class="tag ok">installiert</span><button class="btn sm" data-rm="${x.id}">Entfernen</button>` : `<button class="btn sm pri" data-in="${x.id}">Installieren</button>`}<span class="muted" style="font-size:12px">${x.size_gb ? de(x.size_gb) + " GB" : ""}</span></div></div>`).join("")
-    + `<div class="card ext soon"><div class="eic"><svg><use href="#i-music"/></svg></div><h2>Musik (ACE-Step 1.5)</h2><p>Liedtext + Stil eingeben – fertiger Song mit Gesang, auch auf Deutsch. Ersetzt YuE2. Rechnet auf deiner Grafikkarte oder nachts auf dem Mini-PC.</p><div class="foot"><span class="tag warn">kommt im nächsten Schritt</span></div></div>`;
+  $("#extCards").innerHTML = S.ext.filter((x) => x.id !== "yue" && x.id !== "vision").map((x) => `<div class="card ext ${x.speed === "coming_soon" ? "soon" : ""}"><div class="eic"><svg><use href="#${EXT_ICON[x.id] || "i-plug"}"/></svg></div><h2>${esc(x.name)}</h2><p>${esc(x.desc || "")}</p><div class="foot">${x.speed === "coming_soon" ? '<span class="tag">Kommt später</span>' : x.installed ? `<span class="tag ok">installiert</span><button class="btn sm" data-rm="${x.id}">Entfernen</button>` : `<button class="btn sm pri" data-in="${x.id}">Installieren</button>`}<span class="muted" style="font-size:12px">${x.size_gb ? de(x.size_gb) + " GB" : ""}</span></div></div>`).join("")
+;
   $$("[data-in]").forEach((b) => b.onclick = async () => { try { await mini("/api/ext/install", { id: b.dataset.in }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
   $$("[data-rm]").forEach((b) => b.onclick = async () => { if (!confirm("Erweiterung entfernen?")) return; try { await mini("/api/ext/remove", { id: b.dataset.rm }); loadExt(); } catch (e) { toast(e.message); } });
 }
+
+// ---------------------------------------------------------------- Musik
+async function loadMusic() {
+  let d; try { d = await mini("/api/music"); } catch (e) { $("#muMsg").textContent = e.message; return; }
+  $("#muGo").disabled = !d.installed;
+  if (!d.installed) $("#muMsg").innerHTML = 'Erst einmal die Erweiterung installieren (ca. 5,7 GB, baut sich auf dem Mini-PC selbst): <button class="btn sm pri" id="muInst">Musik installieren</button>';
+  if (!d.installed) $("#muInst").onclick = async () => { try { await mini("/api/ext/install", { id: "music" }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } };
+  const songs = d.songs || []; $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
+  $("#muList").innerHTML = songs.map((x) => `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.caption)}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-sdel="${x.id}" title="Löschen">✕</button></div><audio controls preload="none" src="/mini/api/music/${x.id}.mp3?t=${TOKEN}"></audio>${x.lyrics ? `<details><summary>Liedtext</summary>${esc(x.lyrics)}</details>` : ""}<div style="margin-top:6px"><a class="btn sm" download="${esc(x.caption.slice(0, 40))}.mp3" href="/mini/api/music/${x.id}.mp3?t=${TOKEN}"><svg class="ico"><use href="#i-dl"/></svg>MP3 speichern</a></div></div>`).join("") || '<p class="muted">Noch keine Songs.</p>';
+  $$("[data-sdel]").forEach((b) => b.onclick = async () => { if (!confirm("Song löschen?")) return; await mini("/api/music/delete", { id: b.dataset.sdel }); loadMusic(); });
+}
+$$("#muChips button").forEach((b) => b.onclick = () => { const c = $("#muCaption"); c.value = (c.value ? c.value + ", " : "") + b.textContent; });
+$("#muGo").onclick = async () => {
+  try { await mini("/api/music/generate", { caption: $("#muCaption").value, lyrics: $("#muLyrics").value, duration: +$("#muLen").value, language: "de" }); $("#muMsg").textContent = "Song wird erzeugt – das dauert auf dem Mini-PC einige Minuten. Fortschritt unten links und im Cockpit."; }
+  catch (e) { $("#muMsg").textContent = e.message; }
+};
+$("#muWrite").onclick = () => { const st = $("#muCaption").value || "fröhlicher deutscher Pop"; go("chat"); newChat(); $("#input").value = `Schreib mir einen deutschen Liedtext (Stil: ${st}) mit [Strophe], [Refrain] und [Bridge]. Nur den Text, ohne Erklärung.`; $("#input").focus(); };
+let lastJobName = "";
+setInterval(() => { const j = (S.st && S.st.job) || {}; if (lastJobName && !j.running && /^Song/.test(lastJobName)) { toast("Song fertig! 🎵"); if ($("#v-music").classList.contains("on")) loadMusic(); } lastJobName = j.running ? j.name : ""; }, 3000);
 
 // ---------------------------------------------------------------- Updates
 async function loadUpdates() {

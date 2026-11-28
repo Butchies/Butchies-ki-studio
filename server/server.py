@@ -25,7 +25,7 @@ import ipaddress
 import hmac
 import html
 import http.client
-import json
+import json, math
 import os
 import re
 import secrets
@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -232,9 +232,6 @@ STUDIO_BOTS = [
         "eckig, motivisch passend; Farbintensität klären. Bei reiner Schriftentfernung Motiv und Farben "
         "erhalten. 4K-Hauptvideo 3840×2160, Short 1080×1920; YouTube-Beschreibung auf Deutsch."
     )},
-    {"id": "yue", "name": "YuE2-Musikgenerator",
-     "desc": "Lokaler CPU-Test auf dem Linux-Mini-PC. Modelle lädt YuE2 beim ersten Render.",
-     "size_gb": 0, "speed": "langsam"},
     {"id": "video", "name": "Video & YouTube", "text": "Erstelle Storyboards, Shotlisten, Schnittpläne, Titel und Videobeschreibungen für das gewünschte Format."},
 ]
 
@@ -1380,6 +1377,9 @@ EXTENSIONS = [
     {"id": "images", "name": "Bilder erzeugen",
      "desc": "Bilder aus Text erzeugen (Stable Diffusion Turbo, 512×512). Auf dem Mini-PC langsam – grob eine halbe bis mehrere Minuten pro Bild.",
      "size_gb": 5.3, "speed": "langsam"},
+    {"id": "music", "name": "Musik (ACE-Step 1.5)",
+     "desc": "Fertige Songs mit Gesang aus Liedtext und Stil – auch auf Deutsch. MIT-Lizenz, mit lizenzfreier Musik trainiert. Auf dem Mini-PC einige Minuten pro Song.",
+     "size_gb": 5.7, "speed": "mittel"},
     {"id": "rea", "name": "REA – Reverse Engineer Anything",
      "desc": "Installiert das lokale Analysewerkzeug auf dem Mini-PC. Die Nutzung erfolgt über die Linux-Konsole.",
      "size_gb": 0, "speed": ""},
@@ -1618,84 +1618,103 @@ def install_rea():
         os.rename(bundle, ext_path("rea"))
 
 
-YUE_SOURCE = "https://github.com/multimodal-art-projection/YuE.git@1116bea76032bee5668e5f097294d082fa0b84f0"
-YUE_SONGS = os.path.join(DATA_DIR, "songs")
+ACE_REPO = "https://github.com/ServeurpersoCom/acestep.cpp.git"
+ACE_HF = "Serveurperso/ACE-Step-1.5-GGUF"
+# Für den Mini-PC (nur Prozessor): kleines Sprachmodell 1.7B + Turbo-Synthese (8 Schritte)
+ACE_FILES = ["acestep-5Hz-lm-1.7B-Q8_0.gguf", "Qwen3-Embedding-0.6B-Q8_0.gguf",
+             "acestep-v15-turbo-Q8_0.gguf", "vae-BF16.gguf"]
+SONGS = os.path.join(DATA_DIR, "songs")
 
 
-def install_yue():
+def ace_bin(name):
+    return find_file(ext_path("music", "acestep.cpp", "build"), [name])
+
+
+def install_music():
     if DRYRUN:
-        raise RuntimeError("YuE2-Installation ist im Testmodus deaktiviert.")
-    if ext_installed("yue"):
-        return
-    JOB.progress(5, "Bereite Python für YuE2 vor …")
-    code, output = run(["apt-get", "install", "-y", "python3.12-venv", "time"], timeout=600)
-    if code:
-        raise RuntimeError("Linux-Pakete für YuE2: " + output[-600:])
-    root = ext_path("yue")
-    os.makedirs(root, exist_ok=True)
-    env_dir = os.path.join(root, "venv")
-    python = os.path.join(env_dir, "bin", "python")
-    commands = [
-        (20, ["python3.12", "-m", "venv", env_dir]),
-        (35, [python, "-m", "pip", "install", "--index-url", "https://download.pytorch.org/whl/cpu", "torch==2.10.0"]),
-        (60, [python, "-m", "pip", "install", "git+" + YUE_SOURCE]),
-        (85, [python, "-m", "yue2.cli", "--help"]),
-    ]
-    for progress, command in commands:
-        JOB.progress(progress, "Installiere und prüfe YuE2 (CPU) …")
-        code, output = run(command, timeout=1800)
-        if code:
-            raise RuntimeError("YuE2-Installation fehlgeschlagen: " + output[-700:])
-    if not os.access(os.path.join(env_dir, "bin", "yue2"), os.X_OK):
-        raise RuntimeError("YuE2-Kommando fehlt nach der Installation.")
-    ext_mark("yue", {"device": "cpu"})
+        raise RuntimeError("Musik-Installation ist im Testmodus deaktiviert.")
+    d = ext_path("music")
+    os.makedirs(d, exist_ok=True)
+    apt_install(["build-essential", "cmake", "git", "libopenblas-dev", "pkg-config"], 1, 10)
+    src = ext_path("music", "acestep.cpp")
+    if os.path.isdir(src):
+        shutil.rmtree(src)
+    JOB.progress(11, "Lade ACE-Step-Quelltext …")
+    if run_streaming(["git", "clone", "--depth", "1", "--recurse-submodules", "--shallow-submodules", ACE_REPO, src],
+                     lambda l: None) != 0:
+        raise RuntimeError("git clone acestep.cpp fehlgeschlagen")
+    JOB.progress(15, "Baue ACE-Step (dauert einige Minuten) …")
+    if run_streaming(["cmake", "-S", src, "-B", os.path.join(src, "build"), "-DCMAKE_BUILD_TYPE=Release",
+                      "-DGGML_BLAS=ON", "-DGGML_BLAS_VENDOR=OpenBLAS"], lambda l: None) != 0:
+        raise RuntimeError("cmake (acestep.cpp) fehlgeschlagen")
+
+    def on_line(line):
+        m = re.search(r"\[\s*(\d+)%\]", line)
+        if m:
+            JOB.progress(15 + 40 * int(m.group(1)) / 100, "Baue ACE-Step … %s %%" % m.group(1))
+
+    if run_streaming(["cmake", "--build", os.path.join(src, "build"), "-j", str(os.cpu_count() or 4), "--config", "Release"],
+                     on_line) != 0:
+        raise RuntimeError("Bauen von acestep.cpp fehlgeschlagen")
+    if not ace_bin("ace-lm") or not ace_bin("ace-synth"):
+        raise RuntimeError("ace-lm / ace-synth wurden nicht gebaut")
+    models = ext_path("music", "models")
+    os.makedirs(models, exist_ok=True)
+    for i, fn in enumerate(ACE_FILES):
+        hf_download(ACE_HF, fn, models, 56 + 43 * i / len(ACE_FILES), 56 + 43 * (i + 1) / len(ACE_FILES), "Musik-Modell " + fn)
+    ext_mark("music", {"files": ACE_FILES})
 
 
-def render_yue(name):
-    if DRYRUN or not ext_installed("yue"):
-        raise RuntimeError("YuE2 ist nicht für einen Render eingerichtet.")
-    os.makedirs(YUE_SONGS, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".render-", dir=YUE_SONGS) as work:
-        request = os.path.join(work, "request.json")
-        output_dir = os.path.join(work, "song")
-        stats = os.path.join(work, "stats")
-        with open(request, "w", encoding="utf-8") as handle:
-            json.dump({"style": "English, melodic house, 125 BPM, warm soulful female alto, clean bass",
-                       "lyrics": "[Chorus]\nFeel the rhythm in the night\nLet it carry us tonight",
-                       "cot": "off", "seed": 831001}, handle)
-        command = ["/usr/bin/time", "-f", "%e %M", "-o", stats,
-                   ext_path("yue", "venv", "bin", "yue2"), "generate",
-                   "--request", request, "--device", "cpu", "--output", output_dir]
-        env = dict(os.environ, HF_HOME=ext_path("yue", "models"),
-                   OMP_NUM_THREADS=str(min(8, os.cpu_count() or 1)))
-        JOB.progress(10, "YuE2 lädt bei Bedarf Modelle und rendert den Refrain …")
-        output_log = os.path.join(DATA_DIR, "yue2.log")
-        with open(output_log, "wb") as handle:
-            with subprocess.Popen(command, env=env, stdout=handle, stderr=subprocess.STDOUT,
-                                  start_new_session=True) as process:
-                try:
-                    result = process.wait(timeout=7200)
-                except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    raise RuntimeError("YuE2 hat das Zeitlimit von zwei Stunden erreicht.")
-        audio = os.path.join(output_dir, "audio.flac")
-        if result or not os.path.isfile(audio):
-            raise RuntimeError("YuE2 hat keine Audiodatei erzeugt. Details im Serverprotokoll yue2.log.")
-        wav = os.path.join(work, "audio.wav")
-        code, output = run([ext_path("yue", "venv", "bin", "python"), "-c",
-                           "import soundfile as sf,sys; a,r=sf.read(sys.argv[1]); sf.write(sys.argv[2],a,r)",
-                           audio, wav], timeout=120)
-        if code:
-            raise RuntimeError("WAV-Konvertierung fehlgeschlagen: " + output[-500:])
-        seconds, kib = read_file(stats).split()
-        with open(os.path.join(work, "result.json"), "w", encoding="utf-8") as handle:
-            json.dump({"file": name + ".wav", "seconds": float(seconds), "peak_mib": round(int(kib) / 1024)}, handle)
-        os.replace(wav, os.path.join(YUE_SONGS, name + ".wav"))
-        os.replace(os.path.join(work, "result.json"), os.path.join(YUE_SONGS, "latest.json"))
+def song_list():
+    try:
+        rows = [json.loads(read_file(os.path.join(SONGS, f), "{}")) for f in os.listdir(SONGS) if f.endswith(".json")]
+    except OSError:
+        return []
+    return sorted([r for r in rows if r.get("id")], key=lambda r: -r.get("created", 0))
+
+
+def render_song(sid, caption, lyrics, duration, language):
+    """ACE-Step: 1) Sprachmodell plant Text + Musik-Codes, 2) Synthese macht daraus eine MP3."""
+    if DRYRUN or not ext_installed("music"):
+        raise RuntimeError("Die Musik-Erweiterung ist nicht eingerichtet.")
+    os.makedirs(SONGS, exist_ok=True)
+    started = time.time()
+    with tempfile.TemporaryDirectory(prefix=".song-", dir=SONGS) as work:
+        req = os.path.join(work, "request.json")
+        with open(req, "w", encoding="utf-8") as f:
+            json.dump({"caption": caption, "lyrics": lyrics, "duration": float(duration),
+                       "vocal_language": language, "output_format": "mp3", "mp3_bitrate": 192}, f, ensure_ascii=False)
+        env = dict(os.environ, OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))
+        logf = os.path.join(DATA_DIR, "musik.log")
+        steps = [(5, 45, "Plane Melodie und Text …", ace_bin("ace-lm"), req),
+                 (45, 98, "Singe und spiele den Song ein …", ace_bin("ace-synth"), os.path.join(work, "request0.json"))]
+        for p_from, p_to, label, binary, request in steps:
+            JOB.progress(p_from, label)
+            with open(logf, "ab") as log_handle:
+                proc = subprocess.Popen([binary, "--models", ext_path("music", "models"), "--request", request],
+                                        stdout=log_handle, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+                t0 = time.time()
+                while proc.poll() is None:
+                    ACTIVITY.touch()
+                    # grobe Schätzung: Fortschritt läuft langsam gegen das Ende des Abschnitts
+                    frac = 1 - math.exp(-(time.time() - t0) / max(60.0, float(duration) * 2))
+                    JOB.progress(p_from + (p_to - p_from) * frac, label)
+                    time.sleep(2)
+                if proc.returncode:
+                    raise RuntimeError("ACE-Step ist mit Fehler %s beendet – Details in musik.log" % proc.returncode)
+        mp3 = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.endswith(".mp3")), None)
+        if not mp3:
+            raise RuntimeError("ACE-Step hat keine MP3 erzeugt – Details in musik.log")
+        os.replace(mp3, os.path.join(SONGS, sid + ".mp3"))
+    meta = {"id": sid, "caption": caption, "lyrics": lyrics, "duration": duration, "created": time.time(),
+            "seconds": round(time.time() - started)}
+    with open(os.path.join(SONGS, sid + ".json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False)
+    log("Song fertig: %s (%d s Rechenzeit)" % (caption[:60], meta["seconds"]))
 
 
 INSTALLERS = {"vision": install_vision, "stt": install_stt, "tts": install_tts,
-              "images": install_images, "rea": install_rea, "yue": install_yue}
+              "images": install_images, "rea": install_rea, "music": install_music}
 
 
 def uninstall_ext(eid):
@@ -2525,16 +2544,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ext":
             return self.send_json({"ok": True, "ext": ext_list()})
         if path == "/api/music":
-            return self.send_json({"installed": ext_installed("yue"),
-                                   "latest": json.loads(read_file(os.path.join(YUE_SONGS, "latest.json"), "null"))})
-        if re.fullmatch(r"/api/music/[a-f0-9]{24}\.wav", path):
+            return self.send_json({"ok": True, "installed": ext_installed("music"), "songs": song_list()})
+        if re.fullmatch(r"/api/music/[a-f0-9]{24}\.mp3", path):
             try:
-                handle = open(os.path.join(YUE_SONGS, path.rsplit("/", 1)[1]), "rb")
+                handle = open(os.path.join(SONGS, path.rsplit("/", 1)[1]), "rb")
             except FileNotFoundError:
-                return self.error("Audiodatei nicht gefunden", 404)
+                return self.error("Song nicht gefunden", 404)
             with handle:
                 self.send_response(200)
-                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Type", "audio/mpeg")
                 self.send_header("Content-Length", str(os.fstat(handle.fileno()).st_size))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -2817,7 +2835,7 @@ class Handler(BaseHTTPRequestHandler):
             eid = str(data.get("id", ""))
             if eid not in INSTALLERS:
                 return self.error("Unbekannte Erweiterung")
-            if eid in ("rea", "yue"):
+            if eid in ("rea", "music"):
                 with JOB.lock:
                     if JOB.running:
                         return self.error("Es läuft schon eine Aufgabe", 409)
@@ -2825,11 +2843,30 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 uninstall_ext(eid)
             return self.send_json({"ok": True})
-        if path == "/api/music/test":
-            if not ext_installed("yue"):
-                return self.error("Bitte zuerst YuE2 installieren", 409)
-            ok = JOB.start("YuE2-Test-Refrain", render_yue, secrets.token_hex(12))
+        if path == "/api/music/generate":
+            if not ext_installed("music"):
+                return self.error("Bitte zuerst die Erweiterung „Musik (ACE-Step 1.5)“ installieren", 409)
+            caption = str(data.get("caption", "")).strip()[:500]
+            if not caption:
+                return self.error("Bitte den Stil beschreiben (z. B. „deutscher Pop, Sommer, weibliche Stimme, 110 BPM“)")
+            lyrics = str(data.get("lyrics", ""))[:4000]
+            try:
+                duration = max(10, min(300, int(data.get("duration", 120))))
+            except (TypeError, ValueError):
+                duration = 120
+            lang = str(data.get("language", "de"))[:5]
+            ok = JOB.start("Song: " + caption[:40], render_song, secrets.token_hex(12), caption, lyrics, duration, lang)
             return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+        if path == "/api/music/delete":
+            sid = str(data.get("id", ""))
+            if not re.fullmatch(r"[a-f0-9]{24}", sid):
+                return self.error("Ungültiger Song")
+            for ext in (".mp3", ".json"):
+                try:
+                    os.unlink(os.path.join(SONGS, sid + ext))
+                except FileNotFoundError:
+                    pass
+            return self.send_json({"ok": True})
         if path == "/api/images/generate":
             prompt = str(data.get("prompt", "")).strip()
             engine = data.get("engine", "local")

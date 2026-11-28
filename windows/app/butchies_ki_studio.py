@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.5.0'
+VERSION = '0.5.1'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -300,7 +300,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _authed(self):
-        return self.headers.get('X-Token') == TOKEN
+        if self.headers.get('X-Token') == TOKEN:
+            return True
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        return (q.get('t') or [''])[0] == TOKEN       # für <audio src> (kann keine Kopfzeilen senden)
 
     def _body(self):
         n = int(self.headers.get('Content-Length') or 0)
@@ -315,7 +318,8 @@ class Handler(BaseHTTPRequestHandler):
     def route(self, method):
         path = urllib.parse.urlsplit(self.path).path
         if path.startswith('/mini/'):
-            return self.proxy(method, self.path[5:]) if self._authed() else self._send(403, {'ok': False})
+            target = re.sub(r'([?&])t=[^&]*&?', r'\1', self.path[5:]).rstrip('?&')
+            return self.proxy(method, target) if self._authed() else self._send(403, {'ok': False})
         if path.startswith('/local/'):
             return self.local(method, path) if self._authed() or path == '/local/ping' else self._send(403, {'ok': False})
         return self.static(path)
@@ -371,7 +375,7 @@ class Handler(BaseHTTPRequestHandler):
     def proxy(self, method, target):
         body = self._body() if method == 'POST' else None
         hdr = {'Content-Type': self.headers.get('Content-Type') or 'application/json'} if body is not None else {}
-        stream = target.startswith('/api/chat') or target.startswith('/api/stt')
+        stream = target.startswith('/api/chat') or target.startswith('/api/stt') or target.startswith('/api/music/')
         try:
             conn, resp = mini_request(method, target, body, hdr, timeout=900 if stream else 30)
         except ConnectionError:

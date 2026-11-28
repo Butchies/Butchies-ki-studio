@@ -1232,21 +1232,19 @@ $("custom-form").addEventListener("submit", async (e) => {
 async function loadMusicTest() {
   const data = await api("/api/music");
   $("music-test").disabled = !data.installed || !!state.status?.job?.running;
-  const result = data.latest;
-  const audio = $("music-test-audio");
-  const download = $("music-test-download");
-  audio.hidden = download.hidden = !result;
-  if (result) {
-    const url = "/api/music/" + result.file;
-    if (audio.getAttribute("src") !== url) audio.src = download.href = url;
-  }
-  $("music-test-status").textContent = result
-    ? `Letzter Test: ${result.seconds.toLocaleString("de-DE")} s · ${result.peak_mib} MiB maximaler RAM des Renderprozesses`
-    : data.installed ? "Bereit für den ersten Render." : "Installiere zuerst den YuE2-Musikgenerator.";
+  $("music-test-status").textContent = data.installed ? "" : "Installiere zuerst „Musik (ACE-Step 1.5)“.";
+  const box = $("music-songs"); box.innerHTML = "";
+  (data.songs || []).slice(0, 10).forEach((s) => {
+    const row = document.createElement("div"); row.className = "item";
+    const t = document.createElement("div"); t.textContent = s.caption + " · " + s.duration + " s";
+    const a = document.createElement("audio"); a.controls = true; a.preload = "none"; a.src = "/api/music/" + s.id + ".mp3";
+    row.append(t, a); box.append(row);
+  });
 }
 $("music-test").addEventListener("click", async () => {
   try {
-    await api("/api/music/test", {});
+    await api("/api/music/generate", { caption: $("music-caption").value, lyrics: $("music-lyrics").value, duration: +$("music-duration").value || 120 });
+    $("music-test-status").textContent = "Song wird erzeugt – Fortschritt oben.";
     await pollStatus();
   } catch (error) { $("music-test-status").textContent = error.message; }
 });
