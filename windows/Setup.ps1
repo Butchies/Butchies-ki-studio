@@ -170,7 +170,27 @@ switch ($task) {
     Set-Content -Path (Join-Path $sync.Cache "modelle.json") -Value $cat -Encoding UTF8
   } catch {}
   $f = Join-Path $sync.Cache "modelle.json"
-  if (Test-Path $f) { $sync.Catalog = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json }
+  if (Test-Path $f) {
+    $sync.Catalog = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
+    # Jede Größen-Variante als eigene Zeile (ID "modell@nr"); Empfehlung für den Mini-PC (Ryzen 9 5900HX / 64 GB) markiert
+    $flat = @()
+    foreach ($m in $sync.Catalog.models) {
+      if (-not $m.variants) { $flat += $m; continue }
+      $i = 0
+      foreach ($v in $m.variants) {
+        $stars = if ($v.stars) { " " + ([string][char]0x2605 * [int]$v.stars) + ([string][char]0x2606 * (5 - [int]$v.stars)) } else { "" }
+        $tag = if ($v.rec) { "Empfehlung für deinen Mini-PC · " } else { "" }
+        $flat += [pscustomobject]@{
+          id = "$($m.id)@$i"; name = "$($m.name) · $($v.label)$stars"; repo = $m.repo; pattern = $v.pattern
+          size_gb = [double]$v.size_gb + [double]$(if ($m.mmproj_gb) { $m.mmproj_gb } else { 0 })
+          desc = $tag + $m.desc + $(if ($v.speed) { " · ca. $($v.speed)" } else { "" })
+          default = [bool]($m.default -and $v.rec); base = $m.id; mmproj = $m.mmproj
+        }
+        $i++
+      }
+    }
+    $sync.Catalog.models = $flat
+  }
   $sync.Done = "start"; Ping
 }
 
@@ -245,26 +265,23 @@ switch ($task) {
     } finally { $handler.Dispose() }
   } finally { $protocol.Dispose() }
   $sh = New-Object -ComObject WScript.Shell
-  $sourceDesktop = Join-Path $src "windows\desktop-app"
-  if (-not (Test-Path (Join-Path $sourceDesktop "Butchies-KI-Studio.exe"))) {
-    throw "Desktop-App fehlt im Paket. Verwende die veröffentlichte Setup.exe."
-  }
-  $desktopDir = Join-Path $sync.Home "desktop-app"
-  Get-Process -Name "Butchies-KI-Studio" -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -eq (Join-Path $desktopDir "Butchies-KI-Studio.exe") } |
-    Stop-Process -ErrorAction Stop
-  New-Item -ItemType Directory -Force -Path $desktopDir | Out-Null
-  Copy-Item -Path (Join-Path $sourceDesktop "*") -Destination $desktopDir -Recurse -Force
-  $desktop = Join-Path $desktopDir "Butchies-KI-Studio.exe"
-  Row desktop ok "Butchies KI Desktop" "Eigenes Windows-Fenster"; Pct 50
+  Copy-Item -Force (Join-Path $src "windows\logo.ico") (Join-Path $sync.Home "logo.ico") -ErrorAction SilentlyContinue
+  # Alte Desktop-App (0.4.31–0.4.34) entfernen – die Oberfläche öffnet jetzt im Edge-Fenster
+  $oldDesktop = Join-Path $sync.Home "desktop-app"
+  Get-Process -Name "Butchies-KI-Studio" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  if (Test-Path $oldDesktop) { Remove-Item $oldDesktop -Recurse -Force -ErrorAction SilentlyContinue }
+  $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
   Row lnk spin "Desktop-Verknüpfung und Startmenü"
   $startMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "Butchies KI"
   New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
   foreach ($dir in @([Environment]::GetFolderPath("Desktop"), $startMenu)) {
     $l = $sh.CreateShortcut((Join-Path $dir "Butchies KI.lnk"))
-    $l.TargetPath = $desktop
-    $l.Arguments = ""
-    $l.IconLocation = "$desktop,0"
+    if ($edge) {
+      $l.TargetPath = $edge
+      $l.Arguments = "--app=http://localhost:8765/ --user-data-dir=`"$($sync.Home)\edge-profil`" --window-size=1400,900 --unsafely-treat-insecure-origin-as-secure=http://$host2,http://$host2.local"
+    } else { $l.TargetPath = "http://localhost:8765/" }
+    $ico = Join-Path $sync.Home "logo.ico"
+    if (Test-Path $ico) { $l.IconLocation = "$ico,0" } elseif ($edge) { $l.IconLocation = "$edge,0" }
     $l.Save()
   }
   Row lnk ok "Desktop-Verknüpfung und Startmenü"; Pct 65
@@ -299,7 +316,32 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
   Set-ItemProperty $k -Name NoModify -Value 1 -Type DWord
   Set-ItemProperty $k -Name NoRepair -Value 1 -Type DWord
   Row unin ok "Eintrag in »Apps & Features«" "zum sauberen Deinstallieren"; Pct 92
-  if (-not $sync.Choice.WindowsOnly) {
+  # Neues Windows-Programm (Fenster + Taskleisten-Symbol) von GitHub holen und still installieren.
+  # Klappt das nicht (offline), bleibt das bisherige Taskleisten-Programm aktiv.
+  Row app spin "Windows-Programm »Butchies KI Studio«" "Fenster, Chat und Symbol unten rechts"
+  $appExe = Join-Path $env:LOCALAPPDATA "Programs\Butchies KI Studio\Butchies-KI-Studio.exe"
+  $appOk = $false
+  try {
+    # steckt in der Setup.exe – nur falls nicht, aus dem Internet holen
+    $appSetup = Join-Path $src "windows\Butchies-KI-Studio-Setup.exe"
+    if (-not (Test-Path $appSetup)) {
+      $appSetup = Join-Path $sync.Cache "Butchies-KI-Studio-Setup.exe"
+      Invoke-WebRequest -UseBasicParsing "https://github.com/Butchies/Butchies-ki-studio/releases/latest/download/Butchies-KI-Studio-Setup.exe" -OutFile $appSetup -TimeoutSec 300
+    }
+    $p = Start-Process -FilePath $appSetup -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="desktopicon,autostart"' -PassThru -Wait
+    $appOk = ($p.ExitCode -eq 0) -and (Test-Path $appExe)
+  } catch { $appOk = $false }
+  $sync.AppExe = if ($appOk) { $appExe } else { "" }
+  if ($appOk) { Row app ok "Windows-Programm »Butchies KI Studio«" "installiert – Symbol unten rechts" }
+  else { Row app info "Windows-Programm »Butchies KI Studio«" "konnte nicht installiert werden – bisheriges Taskleisten-Programm bleibt" }
+  Pct 97
+  if ($appOk) {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+      Where-Object { $_.CommandLine -match 'Butchies-KI\.ps1' } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Remove-Item (Join-Path ([Environment]::GetFolderPath("Startup")) "Butchies KI.lnk") -Force -ErrorAction SilentlyContinue
+    if (-not $sync.Choice.WindowsOnly) { Start-Process -FilePath $appExe -ArgumentList "--tray" }
+  } elseif (-not $sync.Choice.WindowsOnly) {
     Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ps1`" -MiniPC $host2"
   } else { $sync.StartTrayOnClose = $true }
   Pct 100 "Windows-Teil fertig"
@@ -312,7 +354,7 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
   $zip = "$dir.zip"
   if ($sync.Embedded -or $sync.Choice.WindowsOnly) {
     $localRoot = Split-Path $sync.ScriptDir -Parent
-    if ($sync.Embedded -eq ("__PAY" + "LOAD__") -and (Test-Path (Join-Path $localRoot "windows\desktop-app\Butchies-KI-Studio.exe"))) {
+    if ($sync.Embedded -eq ("__PAY" + "LOAD__") -and (Test-Path (Join-Path $localRoot "windows\Butchies-KI.ps1"))) {
       $sync.ExtractDir = $localRoot; $sync.Done = "payload"; Ping; return
     }
     if ($sync.Embedded -and $sync.Embedded -ne ("__PAY" + "LOAD__")) {
@@ -416,7 +458,8 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
       }
       $dest = Join-Path $sync.Cache $file
       Download "https://huggingface.co/$($m.repo)/resolve/main/$file" $dest "KI-Modell $($m.name)" (62 + 37 * ($i - 1) / $c.Models.Count) (62 + 37 * $i / $c.Models.Count)
-      @{ id = $m.id; name = $m.name; repo = $m.repo } | ConvertTo-Json | Set-Content "$dest.json" -Encoding UTF8
+      $baseId = if ($m.base) { $m.base } else { $m.id }
+      @{ id = $baseId; name = ($m.name -replace ' · .*$', ''); repo = $m.repo } | ConvertTo-Json | Set-Content "$dest.json" -Encoding UTF8
       Row "m$i" ok "KI-Modell $($m.name)" "gespeichert – kommt mit auf den Stick"
       $m | Add-Member -Force NoteProperty localfile $dest
     }
@@ -736,7 +779,7 @@ $xaml = @'
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
           <StackPanel><TextBlock Text="Name im Heimnetz" Foreground="#5C5C5C" Margin="0,0,0,4"/><TextBox x:Name="TbHost" Text="butchies-ki"/></StackPanel>
           <StackPanel Grid.Column="2"><TextBlock Text="Benutzer (Linux/SSH)" Foreground="#5C5C5C" Margin="0,0,0,4"/><TextBox x:Name="TbUser" Text="butchies"/></StackPanel>
-          <StackPanel Grid.Column="4"><TextBlock Text="Linux-/SSH-Passwort (mind. 8 Zeichen)" Foreground="#5C5C5C" Margin="0,0,0,4"/><PasswordBox x:Name="Pw1"/></StackPanel>
+          <StackPanel Grid.Column="4"><TextBlock Text="Passwort für Oberfläche + SSH (mind. 8 Zeichen)" Foreground="#5C5C5C" Margin="0,0,0,4"/><PasswordBox x:Name="Pw1"/></StackPanel>
         </Grid>
         <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><TextBlock Text="Passwort wiederholen:" Foreground="#5C5C5C" VerticalAlignment="Center" Margin="0,0,8,0"/><PasswordBox x:Name="Pw2" Width="220"/></StackPanel>
         <Border x:Name="WarnBox" Margin="0,16,0,0" Background="#FDE7E9" BorderBrush="#F1BBBC" BorderThickness="1" CornerRadius="8" Padding="14,10">
@@ -852,7 +895,7 @@ function StudioMode($mode) {
     "reset" { "Erzeuge auf dem Linux-Server einen Einmalcode und lege ein neues Passwort fest." }
     "success" { "Die Verbindung mit deinem Studio wurde bestätigt." }
     "probe" { "Der Installer prüft die Verbindung zum Studio-Server." }
-    default { "Gib dein Passwort für die Oberfläche ein." }
+    default { "Gib dein Passwort ein (das gleiche wie im Installer)." }
   }
   $ui.StudioPasswordLabel.Text = if ($mode -eq "login") { "Passwort" } else { "Neues Passwort" }
   $ui.StudioSubmit.Content = switch ($mode) {
@@ -1173,7 +1216,9 @@ $ui.BtnNext.Add_Click({
     7 { GeheZu 8 }
     8 {
       $sync.StopFollow = $true
-      Start-Process (Join-Path $sync.Home "desktop-app\Butchies-KI-Studio.exe")
+      $lnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "Butchies KI.lnk"
+      if ($sync.AppExe -and (Test-Path $sync.AppExe)) { Start-Process $sync.AppExe }
+      elseif (Test-Path $lnk) { Start-Process $lnk } else { Start-Process "http://localhost:8765/" }
       $w.Close()
     }
   }

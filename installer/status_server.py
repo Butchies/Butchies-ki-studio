@@ -84,11 +84,6 @@ pre{background:var(--code);border-radius:6px;padding:12px;font:12px/1.5 Consolas
 <div class="pct" id="pct">0 %</div>
 <div class="blocks" id="blocks" role="progressbar" aria-valuemin="0" aria-valuemax="100"></div>
 <div id="text"></div><div class="muted" id="time"></div>
-<div id="confirm" style="display:none;margin:14px 0;padding:14px;border-radius:8px;background:#fde7e9;border:1px solid #f1bbbc;color:#1a1a1a">
-<b>Achtung: Alles auf dieser SSD wird gelöscht.</b>
-<pre id="dinfo" style="background:#fff;color:#1a1a1a"></pre>
-<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="cb"> Ja, das ist die SSD im Mini-PC – löschen und installieren</label>
-<button id="go" style="height:36px;padding:0 16px;border-radius:4px;border:0;background:#c42b1c;color:#fff;font-weight:600;cursor:pointer">SSD löschen und installieren</button></div>
 <details><summary class="muted">Protokoll</summary><pre id="log"></pre></details>
 </div><script>
 const b=document.getElementById("blocks");for(let i=0;i<20;i++)b.appendChild(document.createElement("span"));
@@ -100,13 +95,9 @@ document.getElementById("text").textContent=s.text;
 document.getElementById("card").className="card "+s.state;
 document.getElementById("time").textContent="Läuft seit "+Math.floor(s.elapsed/60)+" Min.";
 document.getElementById("log").textContent=s.log.join("\\n");
-const cf=document.getElementById("confirm");cf.style.display=s.state==="bestaetigen"?"block":"none";
-if(s.state==="bestaetigen"){document.getElementById("dinfo").textContent=s.diskinfo;window._disk=s.disk;}}catch(e){
+}catch(e){
 document.getElementById("text").textContent="Mini-PC startet neu … gleich unter http://BKI_HOST.local erreichbar.";}}
 tick();setInterval(tick,2000);
-document.getElementById("go").onclick=async()=>{if(!document.getElementById("cb").checked){alert("Bitte zuerst den Haken setzen.");return;}
-const r=await fetch("/confirm",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({disk:window._disk})});
-if(!r.ok)alert("Bestätigung nicht angenommen – Seite neu laden.");};
 </script></body></html>"""
 
 
@@ -148,15 +139,6 @@ class Handler(BaseHTTPRequestHandler):
             data = {}
         if self.path.startswith("/butchies"):
             set_progress(data.get("percent"), data.get("text"), data.get("state"), data.get("disk"), data.get("diskinfo"))
-        elif self.path.startswith("/confirm"):
-            d = str(data.get("disk", ""))
-            with LOCK:
-                ok = STATE.get("state") == "bestaetigen" and d and d == STATE.get("disk")
-            if ok:
-                with open("/tmp/butchies-confirm", "w") as f:
-                    f.write(d)
-                set_progress(3, "Löschen bestätigt – Installation startet", "running")
-            return self.send(200 if ok else 409, "application/json", json.dumps({"ok": bool(ok)}).encode())
         elif self.path.startswith("/event"):
             handle_event(data)
         self.send(200, "application/json", b'{"ok":true}')

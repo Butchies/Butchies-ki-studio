@@ -53,7 +53,7 @@ function showGate(mode) {
   $("gate-title").textContent = reset ? "Passwort zurücksetzen" : setup ? "Ersteinrichtung" : "Anmelden";
   $("gate-text").textContent = reset
     ? "Gib den Einmalcode, die Rücksetz-PIN und dein neues Passwort ein."
-    : setup ? "Lege dein Studio-Passwort fest. Mindestens 4 Zeichen." : "Gib dein Passwort für die Oberfläche ein.";
+    : setup ? "Lege dein Studio-Passwort fest. Mindestens 4 Zeichen." : "Gib dein Passwort ein – das gleiche wie im Installer.";
   $("gate-recovery").hidden = !reset;
   $("gate-code").required = reset;
   $("gate-pin").required = reset;
@@ -93,6 +93,7 @@ $("gate-form").addEventListener("submit", async (e) => {
     $("gate-success").textContent = mode === "setup" ? "Studio eingerichtet und erfolgreich angemeldet."
       : mode === "reset" ? "Passwort geändert und erfolgreich angemeldet." : "Erfolgreich angemeldet.";
     $("gate-success").hidden = false;
+    setTimeout(() => { $("gate-success").hidden = true; }, 3500);
   } catch (err) {
     $("gate-error").textContent = err.message;
   } finally {
@@ -1025,6 +1026,35 @@ $("local-git-create").addEventListener("click", async () => {
 });
 $("developer-updates").addEventListener("click", () => setView("system"));
 
+// ---------------------------------------------------------------- Geräte
+const fmtWhen = (t) => t ? new Date(t * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "–";
+async function loadDevices() {
+  const list = $("devices-list");
+  try {
+    const { devices } = await api("/api/devices", {});
+    list.replaceChildren(...devices.map((d) => {
+      const li = document.createElement("li");
+      const info = document.createElement("div");
+      const name = document.createElement("strong");
+      name.textContent = d.name + (d.current ? " · dieses Gerät" : "");
+      const meta = document.createElement("span");
+      meta.className = "muted";
+      meta.textContent = "zuletzt aktiv " + fmtWhen(d.seen) + (d.remember ? "" : " · nur kurz angemeldet");
+      info.append(name, meta);
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "btn small";
+      btn.textContent = "Abmelden";
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try { await api("/api/devices/revoke", { id: d.id }); if (d.current) location.reload(); else loadDevices(); }
+        catch (e) { $("devices-msg").textContent = e.message; btn.disabled = false; }
+      });
+      li.append(info, btn);
+      return li;
+    }));
+  } catch (e) { $("devices-msg").textContent = e.message; }
+}
+
 function openSettingsSection(section) {
   workspaceSection = section;
   document.querySelectorAll("[data-settings]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.settings === section)));
@@ -1034,6 +1064,8 @@ function openSettingsSection(section) {
   $("settings-form").hidden = section !== "performance";
   $("token-form").hidden = section !== "tokens";
   $("pw-form").hidden = section !== "password";
+  $("devices-panel").hidden = section !== "password";
+  if (section === "password") loadDevices();
   $("connection-panel").hidden = section !== "connection";
   $("backup-panel").hidden = section !== "backup";
   $("developer-panel").hidden = section !== "developer";
@@ -1200,21 +1232,19 @@ $("custom-form").addEventListener("submit", async (e) => {
 async function loadMusicTest() {
   const data = await api("/api/music");
   $("music-test").disabled = !data.installed || !!state.status?.job?.running;
-  const result = data.latest;
-  const audio = $("music-test-audio");
-  const download = $("music-test-download");
-  audio.hidden = download.hidden = !result;
-  if (result) {
-    const url = "/api/music/" + result.file;
-    if (audio.getAttribute("src") !== url) audio.src = download.href = url;
-  }
-  $("music-test-status").textContent = result
-    ? `Letzter Test: ${result.seconds.toLocaleString("de-DE")} s · ${result.peak_mib} MiB maximaler RAM des Renderprozesses`
-    : data.installed ? "Bereit für den ersten Render." : "Installiere zuerst den YuE2-Musikgenerator.";
+  $("music-test-status").textContent = data.installed ? "" : "Installiere zuerst „Musik (ACE-Step 1.5)“.";
+  const box = $("music-songs"); box.innerHTML = "";
+  (data.songs || []).slice(0, 10).forEach((s) => {
+    const row = document.createElement("div"); row.className = "item";
+    const t = document.createElement("div"); t.textContent = s.caption + " · " + s.duration + " s";
+    const a = document.createElement("audio"); a.controls = true; a.preload = "none"; a.src = "/api/music/" + s.id + ".mp3";
+    row.append(t, a); box.append(row);
+  });
 }
 $("music-test").addEventListener("click", async () => {
   try {
-    await api("/api/music/test", {});
+    await api("/api/music/generate", { caption: $("music-caption").value, lyrics: $("music-lyrics").value, duration: +$("music-duration").value || 120 });
+    $("music-test-status").textContent = "Song wird erzeugt – Fortschritt oben.";
     await pollStatus();
   } catch (error) { $("music-test-status").textContent = error.message; }
 });
@@ -1458,7 +1488,7 @@ try { savedTheme = localStorage.getItem("bki-design"); } catch (error) { /* stor
 applyTheme(savedTheme);
 themeChoices.forEach((choice) => choice.addEventListener("click", () => applyTheme(choice.dataset.themeChoice)));
 
-const studioMotion=(()=>{const el=$("studio-splash"),msg=$("splash-message"),pref=$("studio-animation");let enabled=true;try{enabled=localStorage.getItem("bki-animation")!=="off"}catch(e){}pref.checked=enabled;pref.addEventListener("change",()=>{enabled=pref.checked;try{localStorage.setItem("bki-animation",enabled?"on":"off")}catch(e){}});const wait=ms=>new Promise(r=>setTimeout(r,ms));const motion=()=>enabled&&!matchMedia("(prefers-reduced-motion: reduce)").matches;let started=0;return{begin(){if(!motion())return;started=performance.now();el.className="studio-splash";msg.textContent="Starte …";el.hidden=false},async ready(label){if(el.hidden)return;await wait(Math.max(0,2200-(performance.now()-started)));msg.textContent=label;el.classList.add("ready");await wait(350);el.classList.add("fade");await wait(350);el.hidden=true},async exit(){if(!motion())return;el.className="studio-splash closing";msg.textContent="Studio wird beendet …";el.hidden=false;await wait(1500);el.hidden=true}}})();
+const studioMotion=(()=>{const el=$("studio-splash"),msg=$("splash-message"),pref=$("studio-animation");let enabled=true;try{enabled=localStorage.getItem("bki-animation")!=="off"}catch(e){}pref.checked=enabled;pref.addEventListener("change",()=>{enabled=pref.checked;try{localStorage.setItem("bki-animation",enabled?"on":"off")}catch(e){}});const wait=ms=>new Promise(r=>setTimeout(r,ms));const motion=()=>enabled&&!matchMedia("(prefers-reduced-motion: reduce)").matches;let started=0;return{begin(){if(!motion())return;started=performance.now();el.className="studio-splash";msg.textContent="Starte …";el.hidden=false},async ready(label){if(el.hidden)return;await wait(Math.max(0,900-(performance.now()-started)));msg.textContent=label;el.classList.add("ready");await wait(350);el.classList.add("fade");await wait(350);el.hidden=true},async exit(){if(!motion())return;el.className="studio-splash closing";msg.textContent="Studio wird beendet …";el.hidden=false;await wait(1500);el.hidden=true}}})();
 
 (async function init() {
   studioMotion.begin();

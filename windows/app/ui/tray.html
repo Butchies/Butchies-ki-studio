@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>Butchies KI Studio – Status</title>
+<link rel="stylesheet" href="app.css">
+<style>
+html,body{background:var(--bg);overflow:hidden}
+.fly{padding:14px;height:100vh;box-sizing:border-box;border:1px solid var(--line);background:linear-gradient(160deg,color-mix(in srgb,var(--a) 8%,var(--bg)),var(--bg))}
+.fly .fh{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.fly .fh b{font:800 16px var(--fh)}
+</style></head>
+<body data-theme="himmel" data-skin="tag">
+
+
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+ <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+ <symbol id="i-restart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+ <symbol id="i-power" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></symbol>
+ <symbol id="i-palette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.3" fill="currentColor"/><circle cx="12" cy="7.5" r="1.3" fill="currentColor"/><circle cx="16" cy="10" r="1.3" fill="currentColor"/><path d="M12 21a3 3 0 0 1 0-6h2"/></symbol>
+ <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></symbol>
+ <symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 13l4-4"/></symbol>
+ <symbol id="i-cube" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></symbol>
+ <symbol id="i-plug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></symbol>
+ <symbol id="i-coins" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v5c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M9 15v2c0 1.7 2.7 3 6 3s6-1.3 6-3v-5c0-1.7-2.7-3-6-3"/></symbol>
+ <symbol id="i-tray" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16h18M16 18.5h2"/></symbol>
+ <symbol id="i-clip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.6 8.6a2 2 0 0 1-2.8-2.8L15 7.5"/></symbol>
+ <symbol id="i-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></symbol>
+ <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+ <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+ <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+ <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></symbol>
+ <symbol id="i-bin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 3h8l1 4H7z"/><rect x="5" y="7" width="14" height="14" rx="2"/><path d="M9 11h6M9 15h6"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></symbol>
+ <symbol id="i-loader" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a9 9 0 1 1-9 9"/></symbol>
+ <symbol id="i-spark" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 6.3L20 10l-5.8 1.7L12 18l-2.2-6.3L4 10l5.8-1.7z"/></symbol>
+ <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+ <symbol id="i-music" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+ <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
+ <symbol id="i-speaker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol>
+ <symbol id="i-video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></symbol>
+ <symbol id="i-bug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M12 6V3M4 10h4M16 10h4M4 16h4M16 16h4M9 3l1.5 3M15 3l-1.5 3"/></symbol>
+ <symbol id="i-b" viewBox="0 0 100 100"><path d="M33 24h20c10 0 16 5 16 13 0 5-3 9-7 10 6 1 10 6 10 12 0 9-7 15-18 15H33z" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round"/><circle cx="80" cy="20" r="6" fill="#fff"/><path d="M70 30l6-6" stroke="#fff" stroke-width="4" stroke-linecap="round"/></symbol>
+ <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+ <symbol id="i-side" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="i-gpu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="6" width="20" height="11" rx="2"/><circle cx="9" cy="11.5" r="3"/><path d="M15 9.5h4M15 13.5h4M5 17v3M19 17v3"/></symbol>
+ <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+ <symbol id="i-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+ <symbol id="i-brain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></symbol>
+</svg>
+
+<div class="fly">
+ <div class="fh"><div class="logo" style="width:36px;height:36px;border-radius:11px"><svg viewBox="0 0 100 100" style="width:23px;height:23px"><use href="#i-b"/></svg></div><div style="flex:1"><b>Butchies KI Studio</b><div class="muted" style="font-size:12px;display:flex;align-items:center;gap:6px"><span class="dot" id="dot"></span><span id="state">Verbinde …</span></div></div><button class="collbtn" id="close" title="Schließen">✕</button></div>
+ <div class="spk">
+  <div><span>Prozessor</span><b id="v0">–</b><canvas id="s0"></canvas></div>
+  <div><span>Arbeitsspeicher</span><b id="v1">–</b><canvas id="s1"></canvas></div>
+  <div><span>Temperatur</span><b id="v2">–</b><canvas id="s2"></canvas></div>
+  <div><span>KI-Tempo</span><b id="v3">–</b><canvas id="s3"></canvas></div>
+ </div>
+ <div class="job" style="margin:6px 0 4px"><div class="h"><b style="font-size:12.5px" id="job">Gerade läuft nichts</b><span id="jp"></span></div><div class="blocks" id="jb"></div></div>
+ <div class="fl-actions">
+  <button class="btn pri" id="open"><svg class="ico"><use href="#i-chat"/></svg>Studio</button>
+  <button class="btn" id="sleep"><svg class="ico"><use href="#i-moon"/></svg><span>Schlafen</span></button>
+  <button class="btn" data-a="reboot"><svg class="ico"><use href="#i-restart"/></svg>Neustart</button>
+  <button class="btn danger" data-a="shutdown"><svg class="ico"><use href="#i-power"/></svg>Aus</button>
+ </div>
+ <div class="muted" id="msg" style="font-size:12px;min-height:16px;margin-top:8px;text-align:center"></div>
+</div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),T=location.hash.slice(1);
+const call=(p,b)=>fetch(p,{method:b===undefined?"GET":"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:b===undefined?undefined:JSON.stringify(b)}).then(r=>r.json());
+const THEMES={himmel:"tag",sonne:"wellen",minze:"studio",lavendel:"club",nacht:""};
+const css=n=>getComputedStyle(document.body).getPropertyValue(n).trim();
+function fit(c){const r=c.getBoundingClientRect(),d=devicePixelRatio||1;if(!r.width)return null;c.width=r.width*d;c.height=r.height*d;const g=c.getContext("2d");g.setTransform(d,0,0,d,0,0);return[g,r.width,r.height]}
+function spark(id,arr,col,max){const f=fit($("#"+id));if(!f)return;const[g,w,h]=f;g.clearRect(0,0,w,h);if(arr.length<2)return;g.beginPath();arr.forEach((v,i)=>{const x=i/(arr.length-1)*w,y=h-Math.min(v,max)/max*(h-6)-3;i?g.lineTo(x,y):g.moveTo(x,y)});g.strokeStyle=col;g.lineWidth=2;g.stroke();g.lineTo(w,h);g.lineTo(0,h);g.closePath();const gr=g.createLinearGradient(0,0,0,h);gr.addColorStop(0,col+"55");gr.addColorStop(1,col+"00");g.fillStyle=gr;g.fill()}
+let online=false;
+async function tick(){
+ try{
+  const d=await call("/local/state");const st=d.status||{},ll=st.llama||{};online=d.online;
+  document.body.dataset.theme=d.config.theme||"himmel";document.body.dataset.skin=THEMES[d.config.theme]||"";
+  $("#dot").classList.toggle("sleep",!online);
+  $("#state").textContent=!online?(d.waking?"Wird geweckt …":"Mini-PC schläft"):d.logged_in===false?"Bitte im Studio anmelden":"Wach · "+(ll.state==="bereit"?(ll.model||"").replace(/-Instruct.*|\.gguf$/i,"")+" bereit":"KI: "+(ll.state||"–"));
+  $("#sleep span").textContent=online?"Schlafen":"Aufwecken";
+  const h=(await call("/local/history?s=180")).points||[];
+  const mem=st.mem_total?st.mem_used/st.mem_total*100:0;
+  $("#v0").textContent=online?Math.round(st.cpu||0)+" %":"–";$("#v1").textContent=online?Math.round(mem)+" %":"–";$("#v2").textContent=online&&st.temp?Math.round(st.temp)+" °C":"–";$("#v3").textContent=online&&ll.tps?String(ll.tps).replace(".",",")+" W/s":"–";
+  const cols=[css("--a"),css("--b"),css("--warn"),css("--ok")].map(c=>c.startsWith("#")&&c.length===7?c:"#888888");
+  spark("s0",h.map(p=>p[1]),cols[0],100);spark("s1",h.map(p=>p[2]),cols[1],100);spark("s2",h.map(p=>p[3]),cols[2],100);spark("s3",h.map(p=>p[4]),cols[3],30);
+  const j=st.job||{};$("#job").textContent=j.running?j.name:"Gerade läuft nichts";$("#jp").textContent=j.running?j.percent+" %":"";
+  $("#jb").innerHTML=Array.from({length:20},(_,i)=>`<i class="${j.running&&i<Math.round(j.percent/5)?"on":""}"></i>`).join("");
+ }catch(e){}
+}
+window.onShown=tick;setInterval(tick,3000);tick();
+$("#open").onclick=()=>call("/local/open",{});
+$("#close").onclick=()=>call("/local/hide_flyout",{});
+$("#sleep").onclick=async()=>{if(online){await call("/mini/api/system/sleep",{});$("#msg").textContent="Mini-PC wird schlafen gelegt …"}else{await call("/local/wake",{});$("#msg").textContent="Weck-Signal gesendet …"}};
+document.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{const a=b.dataset.a;if(!confirm(a==="reboot"?"Mini-PC neu starten?":"Mini-PC herunterfahren?"))return;await call("/mini/api/system/"+a,{});$("#msg").textContent="Befehl gesendet."});
+addEventListener("keydown",e=>{if(e.key==="Escape")call("/local/hide_flyout",{})});
+addEventListener("blur",()=>setTimeout(()=>{if(!document.hasFocus())call("/local/hide_flyout",{})},150));
+</script>
+</body></html>

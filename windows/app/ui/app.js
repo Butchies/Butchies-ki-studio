@@ -1,0 +1,607 @@
+"use strict";
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const TOKEN = location.hash.slice(1);
+const NATIVE = () => !!(window.pywebview && window.pywebview.api);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtGB = (b) => (b / 1e9).toFixed(1).replace(".", ",") + " GB";
+const de = (n, d = 1) => Number(n).toFixed(d).replace(".", ",");
+let S = { cfg: {}, st: null, online: false, logged: null, models: null, ext: null, chats: [], cur: null, busy: false, ctrl: null, pv: [], pvIdx: 0, pvMode: "view" };
+
+async function api(path, body, opts = {}) {
+  const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: opts.signal });
+  if (opts.raw) return r;
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* leer */ }
+  if (r.status === 401 && path.startsWith("/mini/")) { S.logged = false; showGate(); }
+  if (!r.ok || d.ok === false) { const e = new Error(d.error || ("Fehler " + r.status)); e.offline = d.offline; throw e; }
+  return d;
+}
+const mini = (p, b, o) => api("/mini" + p, b, o);
+const local = (p, b) => api("/local" + p, b);
+function toast(t, ms = 2600) { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(e._t); e._t = setTimeout(() => (e.hidden = true), ms); }
+async function saveCfg(patch) { Object.assign(S.cfg, patch); try { await local("/config", patch); } catch (e) { /* egal */ } }
+
+// ---------------------------------------------------------------- Start / Abschied
+const THEMES = [["himmel", "tag", "Himmel", "Blau · Weiß"], ["sonne", "wellen", "Sonne", "Orange · Weiß"], ["minze", "studio", "Minze", "Grün · Weiß"], ["lavendel", "club", "Lavendel", "Lila · Weiß"], ["nacht", "", "Nacht", "Dunkel · Blau"]];
+function applyTheme(t) { const th = THEMES.find((x) => x[0] === t) || THEMES[0]; document.body.dataset.theme = th[0]; document.body.dataset.skin = th[1]; renderThemes(); drawAll(); }
+function leave() { $("#splash").classList.add("leave"); }
+function replay() { const s = $("#splash"); const n = s.cloneNode(true); n.classList.remove("leave"); n.onclick = leave; s.replaceWith(n); setTimeout(leave, 3400); }
+let byeRunning = false;
+function playBye() {
+  if (byeRunning) return; byeRunning = true;
+  const done = () => { if (NATIVE()) window.pywebview.api.quit(); else { byeRunning = false; } };
+  if (S.cfg.anim_end === false) return done();
+  const g = $("#goodbye"); g.hidden = false; requestAnimationFrame(() => g.classList.add("show"));
+  setTimeout(() => g.classList.add("closing"), 2600);
+  setTimeout(() => { if (NATIVE()) done(); else { g.classList.remove("show", "closing"); g.hidden = true; byeRunning = false; } }, 4300);
+}
+window.playBye = playBye;
+$("#goodbye").onclick = null;
+$("#goodbye .sp-skip").textContent = "";
+
+// ---------------------------------------------------------------- Navigation
+const TITLES = { cockpit: "Cockpit", models: "Modelle", ext: "Erweiterungen", tokens: "Token-Rechner", music: "Musik" };
+function go(v) {
+  $$(".side .snav[data-go]").forEach((x) => x.classList.toggle("on", x.dataset.go === v));
+  $$(".view").forEach((e) => e.classList.toggle("on", e.id === "v-" + v));
+  $("#barTitle").textContent = v === "chat" ? (curChat()?.title || "Neuer Chat") : TITLES[v];
+  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(); } if (v === "tokens") renderCmp(); if (v === "music") loadMusic();
+  requestAnimationFrame(drawAll);
+}
+$$("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+$("#collBtn").onclick = () => { $("#app").classList.toggle("collapsed"); saveCfg({ sidebar: $("#app").classList.contains("collapsed") ? "closed" : "open" }); };
+
+// ---------------------------------------------------------------- Status
+let lastSt = 0;
+async function poll() {
+  try {
+    const d = await local("/state");
+    S.gpuReady = d.gpu_ready; S.gjob = d.gjob; renderGpu();
+    S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.ver = d.version;
+    if (d.online && d.logged_in === false) showGate(d.needs_password ? "setup" : "login");
+    else if (!d.online && !S.st) showGate("offline");
+    else hideGate();
+    renderStatus();
+  } catch (e) { /* lokaler Server weg */ }
+}
+function renderStatus() {
+  const st = S.st || {}, on = S.online, ll = st.llama || {};
+  const cpu = Math.round(st.cpu || 0), mem = st.mem_total ? st.mem_used / st.mem_total * 100 : 0;
+  const stateTxt = !on ? (S.waking ? "Mini-PC wird geweckt …" : "Mini-PC schläft") : "Mini-PC wach";
+  $("#hdDot").classList.toggle("sleep", !on); $("#sdDot").classList.toggle("sleep", !on);
+  $("#hdState").textContent = on ? "Mini-PC wach · " + (st.ip || S.cfg.host) : stateTxt;
+  $("#sdState").textContent = stateTxt;
+  $("#sdSub").textContent = on ? "Prozessor " + cpu + " % · " + (st.temp ? Math.round(st.temp) + " °C" : "KI: " + (ll.state || "–")) : "weckt sich beim Schreiben";
+  $("#sleepBtn span").textContent = on ? "Schlafen" : "Aufwecken";
+  $("#app").classList.toggle("offline", !on);
+  // Cockpit
+  $("#orb").classList.toggle("sleep", !on); $("#orbTxt").textContent = on ? cpu + "%" : "Zz";
+  $("#pcState").textContent = on ? "Wach" : (S.waking ? "Wird geweckt" : "Schläft");
+  $("#pcSub").textContent = on ? (st.sleep_enabled ? "Schläft nach " + st.sleep_minutes + " Min. ohne Nutzung" : "Ruhezustand ist aus") : "Aufwecken per Wake-on-LAN";
+  $("#cpuName").textContent = (st.cpu_name || "").replace(/\s+/g, " ").replace(/with Radeon.*$/i, "").slice(0, 40) + (st.mem_total ? " · " + Math.round(st.mem_total / 1e9) + " GB" : "");
+  $("#kvHost").textContent = st.host || S.cfg.host || "–"; $("#kvIp").textContent = st.ip || S.cfg.ip || "–"; $("#kvMac").textContent = (st.mac || S.cfg.mac || "–").toUpperCase();
+  $("#kvUp").textContent = st.uptime ? Math.floor(st.uptime / 3600) + " Std. " + Math.floor(st.uptime % 3600 / 60) + " Min." : "–";
+  $("#kvDisk").textContent = st.disk_total ? fmtGB(st.disk_total - st.disk_used) + " von " + fmtGB(st.disk_total) : "–";
+  if (on) {
+    $("#tCpu").textContent = cpu + " %"; $("#tRam").textContent = fmtGB(st.mem_used || 0); $("#tRamSub").textContent = "von " + fmtGB(st.mem_total || 0) + " (" + Math.round(mem) + " %)";
+    $("#tTmp").textContent = st.temp ? Math.round(st.temp) + " °C" : "–"; $("#tTps").textContent = ll.tps ? de(ll.tps) : "–";
+    $("#tCpuSub").textContent = "KI: " + (ll.state || "–"); $("#watt").textContent = Math.round(15 + cpu * .45) + " W";
+  }
+  const job = st.job || {};
+  $("#jobName").textContent = job.running ? job.name : (job.error ? "Fehler: " + job.name : "Gerade läuft nichts");
+  $("#jobPct").textContent = job.running ? job.percent + " %" : ""; $("#jobText").textContent = job.running ? job.text || "" : job.error || "";
+  $("#jobSub").textContent = job.running ? "läuft" : "–"; blocks($("#jobBlocks"), job.running ? job.percent : 0);
+  $("#sleepInfo").textContent = !on ? "Der Mini-PC schläft. Er wacht auf, sobald du etwas schreibst oder auf „Aufwecken“ klickst." : (st.sleep_blockers && st.sleep_blockers.length ? "Schläft gerade nicht, weil: " + st.sleep_blockers.join(", ") : (st.sleep_enabled ? "Schläft nach " + st.sleep_minutes + " Min. ohne Nutzung (" + Math.floor((st.idle_seconds || 0) / 60) + " Min. Leerlauf)." : "Ruhezustand ist ausgeschaltet."));
+  $("#events").innerHTML = (S.events || []).slice(0, 8).map((e) => `<li class="${e.kind === "ok" ? "ok" : e.kind === "sleep" ? "sl" : ""}"><time>${new Date(e.t * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</time>${esc(e.text)}</li>`).join("");
+  renderActive(); renderPicker(false); drawSide();
+  if (Date.now() - lastSt > 10000 && $("#v-cockpit").classList.contains("on")) { lastSt = Date.now(); loadHistory(); }
+}
+function blocks(el, p) { el.innerHTML = Array.from({ length: 20 }, (_, i) => `<i class="${i < Math.round(p / 5) ? "on" : ""}"></i>`).join(""); }
+
+// ---------------------------------------------------------------- Kurven
+const css = (n) => getComputedStyle(document.body).getPropertyValue(n).trim();
+function hex(c) { if (c.startsWith("#")) return c.length === 4 ? "#" + [...c.slice(1)].map((x) => x + x).join("") : c; return "#888888"; }
+function fit(c) { const r = c.getBoundingClientRect(), d = devicePixelRatio || 1; if (!r.width) return null; c.width = r.width * d; c.height = r.height * d; const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height]; }
+function line(g, w, h, arr, col, max, fill) {
+  if (arr.length < 2) return; g.beginPath();
+  arr.forEach((v, i) => { const x = i / (arr.length - 1) * w, y = h - (Math.min(v, max) / max) * (h - 14) - 6; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.strokeStyle = col; g.lineWidth = 2.2; g.lineJoin = "round"; g.stroke();
+  if (fill) { g.lineTo(w, h); g.lineTo(0, h); g.closePath(); const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, col + "55"); gr.addColorStop(1, col + "00"); g.fillStyle = gr; g.fill(); }
+}
+let HIST = [], RANGE = 60; const show = [1, 1, 1, 1];
+async function loadHistory() { try { HIST = (await local("/history?s=" + RANGE)).points || []; } catch (e) { HIST = []; } drawChart(); }
+$$("#range button").forEach((b) => b.onclick = () => { $$("#range button").forEach((x) => x.classList.toggle("on", x === b)); RANGE = +b.dataset.r; loadHistory(); });
+$$("#legend input").forEach((i) => i.onchange = () => { show[i.dataset.s] = i.checked ? 1 : 0; drawChart(); });
+function drawChart() {
+  const c = $("#chart"); const f = fit(c); if (!f) return; const [g, w, h] = f; g.clearRect(0, 0, w, h);
+  $("#chartEmpty").hidden = HIST.length > 1;
+  g.strokeStyle = css("--line"); g.lineWidth = 1; g.setLineDash([4, 6]); for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, h * i / 4); g.lineTo(w, h * i / 4); g.stroke(); } g.setLineDash([]);
+  const cols = [hex(css("--a")), hex(css("--b")), hex(css("--warn")), hex(css("--ok"))];
+  [0, 1, 2, 3].forEach((k) => show[k] && line(g, w, h, HIST.map((p) => k === 3 ? p[4] * 4 : p[k + 1]), cols[k], 100, k === 0));
+}
+function drawSide() { const c = $("#sdSpark"); const f = fit(c); if (!f) return; const [g, w, h] = f; g.clearRect(0, 0, w, h); line(g, w, h, HIST.slice(-60).map((p) => p[1]), hex(css("--a")), 100, true); }
+setInterval(async () => { if (!$("#v-cockpit").classList.contains("on")) { try { HIST = (await local("/history?s=180")).points || []; } catch (e) { /* */ } drawSide(); } }, 6000);
+function drawAll() { drawChart(); drawSide(); if ($("#v-tokens").classList.contains("on")) renderCmp(); }
+addEventListener("resize", drawAll);
+
+// ---------------------------------------------------------------- Mini-PC-Befehle
+async function sys(a) {
+  if (a === "wake") { await local("/wake", {}); toast("Weck-Signal gesendet – der Mini-PC braucht ca. 10–20 Sekunden."); return; }
+  const q = { sleep: "Mini-PC jetzt schlafen legen?", reboot: "Mini-PC neu starten?", shutdown: "Mini-PC herunterfahren? Einschalten geht dann nur per Wake-on-LAN oder am Gerät." }[a];
+  if (!confirm(q)) return;
+  try { await mini("/api/system/" + a, {}); toast("Befehl gesendet."); } catch (e) { toast(e.message); }
+}
+$$("[data-sys]").forEach((b) => b.onclick = () => sys(b.dataset.sys));
+$("#sleepBtn").onclick = () => sys(S.online ? "sleep" : "wake");
+
+// ---------------------------------------------------------------- Anmelden
+let gateMode = null;
+function showGate(mode = "login") {
+  if (gateMode === mode && !$("#gate").hidden) return; gateMode = mode; $("#gate").hidden = false;
+  const off = mode === "offline", host = mode === "host";
+  $("#gateTitle").textContent = off ? "Mini-PC nicht erreichbar" : host ? "Mini-PC verbinden" : mode === "setup" ? "Passwort festlegen" : "Anmelden";
+  $("#gateText").textContent = off ? "Er schläft wahrscheinlich. Ich kann ihn aufwecken – oder gib einen anderen Namen bzw. die IP ein." : host ? "Name oder IP-Adresse des Mini-PCs im Heimnetz." : mode === "setup" ? "Lege das Passwort für dein Studio fest (mind. 8 Zeichen)." : "Gib dein Passwort ein – das gleiche wie im Installer. Danach bleibst du dauerhaft angemeldet.";
+  $("#gatePwRow").hidden = off || host; $("#gateHostRow").hidden = !host; $("#gateWake").hidden = !off; $("#gateBtn").hidden = off;
+  $("#gateBtn").textContent = host ? "Verbinden" : mode === "setup" ? "Festlegen" : "Anmelden"; $("#gateErr").textContent = "";
+  $("#gateHost").value = S.cfg.host || ""; setTimeout(() => (host ? $("#gateHost") : $("#gatePw")).focus(), 50);
+}
+function hideGate() { if (gateMode === "host") return; $("#gate").hidden = true; gateMode = null; }
+$("#gateHostBtn").onclick = () => showGate("host");
+$("#changeHost").onclick = () => { $("#setDlg").close(); showGate("host"); };
+$("#gateWake").onclick = async () => { await local("/wake", {}); $("#gateText").textContent = "Weck-Signal gesendet – einen Moment …"; };
+$("#gateForm").onsubmit = async (e) => {
+  e.preventDefault(); $("#gateErr").textContent = "";
+  try {
+    if (gateMode === "host") { await saveCfg({ host: $("#gateHost").value.trim(), ip: "" }); gateMode = null; $("#gate").hidden = true; toast("Verbinde mit " + S.cfg.host + " …"); return poll(); }
+    await mini(gateMode === "setup" ? "/api/setup" : "/api/login", { password: $("#gatePw").value, remember: true });
+    $("#gatePw").value = ""; $("#gate").hidden = true; gateMode = null; S.logged = true; toast("Angemeldet – du bleibst auf diesem PC dauerhaft angemeldet."); poll(); loadModels();
+  } catch (err) { $("#gateErr").textContent = err.message; }
+};
+
+// ---------------------------------------------------------------- Chats
+const uid = () => Math.random().toString(36).slice(2, 10);
+const curChat = () => S.chats.find((c) => c.id === S.cur);
+let saveT;
+function saveChats() { clearTimeout(saveT); saveT = setTimeout(() => local("/chats", { chats: S.chats.map((c) => ({ ...c, messages: c.messages.map(({ streaming, ...m }) => m) })) }).catch(() => {}), 600); }
+function renderRecent() {
+  const q = $("#chatSearch").value.trim().toLowerCase();
+  const list = S.chats.filter((c) => !q || c.title.toLowerCase().includes(q) || c.messages.some((m) => (m.content || "").toLowerCase().includes(q)));
+  $("#recent").innerHTML = list.slice(0, 60).map((c) => `<div class="citem ${c.id === S.cur ? "on" : ""}" data-id="${c.id}"><span>${esc(c.title)}</span><button class="del" title="Löschen">✕</button></div>`).join("") || `<div class="muted" style="font-size:12.5px;padding:6px 10px">${q ? "Nichts gefunden" : "Noch keine Chats"}</div>`;
+  $$("#recent .citem").forEach((el) => {
+    el.onclick = (e) => { if (e.target.classList.contains("del")) { if (confirm("Chat löschen?")) { S.chats = S.chats.filter((c) => c.id !== el.dataset.id); if (S.cur === el.dataset.id) S.cur = null; saveChats(); renderRecent(); renderChat(); } return; } S.cur = el.dataset.id; go("chat"); renderChat(); renderRecent(); };
+  });
+}
+$("#chatSearch").oninput = renderRecent;
+function newChat() { if (S.busy) stopGen(); S.cur = null; closePreview(); go("chat"); renderChat(); renderRecent(); $("#input").focus(); }
+$("#newChat").onclick = newChat;
+addEventListener("keydown", (e) => { if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); newChat(); } if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); $("#chatSearch").focus(); } });
+
+// ---------------------------------------------------------------- Markdown
+function md(src, live) {
+  const blocksOut = []; let s = String(src || "");
+  s = s.replace(/```([\w+#.-]*)[^\n]*\n([\s\S]*?)(```|$)/g, (m, lang, code, end) => { blocksOut.push({ lang: lang || "", code: code.replace(/\n$/, ""), open: end !== "```" }); return "\u0000" + (blocksOut.length - 1) + "\u0000"; });
+  const inline = (t) => esc(t).replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, '<img class="gen" src="$2" alt="$1">').replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<i>$2</i>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  const lines = s.split("\n"); let out = "", list = null, para = [];
+  const flushP = () => { if (para.length) { out += "<p>" + para.map(inline).join("<br>") + "</p>"; para = []; } };
+  const flushL = () => { if (list) { out += `<${list.t}>` + list.items.map((i) => "<li>" + inline(i) + "</li>").join("") + `</${list.t}>`; list = null; } };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    let m;
+    if (/^\u0000\d+\u0000$/.test(l.trim())) { flushP(); flushL(); out += l.trim(); continue; }
+    if ((m = l.match(/^(#{1,4})\s+(.*)/))) { flushP(); flushL(); out += `<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`; continue; }
+    if (/^\s*([-*_])\1\1+\s*$/.test(l)) { flushP(); flushL(); out += "<hr>"; continue; }
+    if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { flushP(); if (!list || list.t !== "ul") { flushL(); list = { t: "ul", items: [] }; } list.items.push(m[1]); continue; }
+    if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { flushP(); if (!list || list.t !== "ol") { flushL(); list = { t: "ol", items: [] }; } list.items.push(m[1]); continue; }
+    if ((m = l.match(/^>\s?(.*)/))) { flushP(); flushL(); out += "<blockquote>" + inline(m[1]) + "</blockquote>"; continue; }
+    if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || "")) {
+      flushP(); flushL(); const row = (r) => r.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+      let t = "<table><tr>" + row(l).map((c) => "<th>" + inline(c) + "</th>").join("") + "</tr>"; i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { t += "<tr>" + row(lines[i]).map((c) => "<td>" + inline(c) + "</td>").join("") + "</tr>"; i++; }
+      i--; out += t + "</table>"; continue;
+    }
+    if (!l.trim()) { flushP(); flushL(); continue; }
+    flushL(); para.push(l);
+  }
+  flushP(); flushL();
+  return out.replace(/\u0000(\d+)\u0000/g, (m, n) => {
+    const b = blocksOut[+n]; const isPage = /^(html|svg)$/i.test(b.lang) || /^\s*<!doctype html|^\s*<html|^\s*<svg/i.test(b.code);
+    const card = isPage && !b.open && !live ? `<div class="artifact" data-art="${n}"><div class="ic"><svg class="ico" style="width:20px;height:20px;color:var(--a)"><use href="#i-file"/></svg></div><div><b>${/svg/i.test(b.lang) ? "Grafik" : "Webseite"}</b><small>In der Vorschau öffnen</small></div></div>` : "";
+    return card + `<div class="code"><div class="ch"><span>${esc(b.lang || "code")}</span><button class="btn sm cbtn" style="height:24px;color:#ddd;background:none" data-copy="${n}"><svg class="ico" style="width:13px"><use href="#i-copy"/></svg>Kopieren</button></div><pre><code>${esc(b.code)}</code></pre></div>`;
+  }) + (live ? "" : "");
+}
+function codeBlocks(src) { const r = []; String(src || "").replace(/```([\w+#.-]*)[^\n]*\n([\s\S]*?)```/g, (m, lang, code) => { r.push({ lang, code }); }); return r; }
+
+// ---------------------------------------------------------------- Chat anzeigen
+const STEP = { prepare: ["i-brain", "Auftrag verstanden – plane die Schritte"], search: ["i-globe", "Suche im Internet"], generate: ["i-file", "Schreibe die Antwort"], done: ["i-check", "Fertig"] };
+function msgHTML(m, idx) {
+  if (m.role === "user") return `<div class="m-user">${(m.images || []).map((i) => `<img src="${i}">`).join("")}${(m.files || []).map((f) => `<div class="att"><svg class="ico"><use href="#i-file"/></svg>${esc(f)}</div>`).join("")}${esc(m.display ?? m.content)}</div>`;
+  const live = m.streaming;
+  const think = (m.think && S.cfg.show_think !== false) ? `<details class="think" ${live && !m.content ? "open" : ""}><summary><svg class="spark"><use href="#i-spark"/></svg>${live && !m.content ? "Denkt nach …" : (Math.round(m.thinkSecs || 1) <= 1 ? "Hat 1 Sekunde nachgedacht" : "Hat " + Math.round(m.thinkSecs) + " Sekunden nachgedacht")}${m.effort ? " · Denken: " + LEVEL_DE[m.effort] : ""}<svg class="ico chev"><use href="#i-chev"/></svg></summary><div class="body">${esc(m.think)}</div></details>` : "";
+  const steps = (m.steps || []).length ? `<div class="steps">${m.steps.map((s, i) => { const [ic, tx] = STEP[s.k] || ["i-spark", s.t || s.k]; const run = s.k === "tool" ? (live && s.run) : (live && i === m.steps.length - 1 && s.k !== "done"); return `<div class="step ${run ? "run" : ""}"><svg class="ico"${s.k === "done" ? ' style="color:var(--ok)"' : s.err ? ' style="color:var(--bad)"' : ""}><use href="#${run ? "i-loader" : s.k === "tool" ? "i-bug" : ic}"/></svg>${esc(s.t || tx)}${s.em ? `<em>${esc(s.em)}</em>` : ""}</div>`; }).join("")}</div>` : "";
+  const err = m.error ? `<div class="err-msg">${esc(m.error)}${m.offline ? "" : ""}<div><button class="btn sm" data-retry="${idx}">Nochmal versuchen</button></div></div>` : "";
+  const sources = (m.sources || []).length ? `<div class="muted" style="font-size:12.5px;margin:-4px 0 10px">Quellen: ${m.sources.map((s, i) => `<a href="${esc(s.url)}" target="_blank" rel="noopener" style="color:var(--a)">[${i + 1}] ${esc(s.title || s.url)}</a>`).join(" · ")}</div>` : "";
+  const meta = !live && m.content ? `<div class="actions"><button class="btn sm" data-copymsg="${idx}" title="Kopieren"><svg class="ico"><use href="#i-copy"/></svg></button><button class="btn sm" data-regen="${idx}" title="Neu erzeugen"><svg class="ico"><use href="#i-restart"/></svg></button><span class="muted" style="font-size:12px;margin-left:auto;align-self:center">${esc(m.model || "")}${m.tokens ? " · " + m.tokens.toLocaleString("de-DE") + " Tokens" : ""}${m.tps ? " · " + de(m.tps) + " W/s" : ""}</span></div>` : "";
+  return `<div class="m-ai" data-i="${idx}"><div class="av"><svg viewBox="0 0 100 100"><use href="#i-b"/></svg></div><div>${think}${steps}<div class="answer ${live && m.content ? "cursor" : ""}">${md(m.content, live)}</div>${sources}${err}${meta}</div></div>`;
+}
+function renderChat(onlyLast) {
+  const c = curChat(); const box = $("#msgs"); const sc = $("#cscroll");
+  sc.classList.toggle("has", !!(c && c.messages.length));
+  $("#barTitle").textContent = c ? c.title : "Neuer Chat";
+  if (!c) { box.innerHTML = ""; return; }
+  const near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140;
+  if (onlyLast && box.lastElementChild) { const i = c.messages.length - 1; const tmp = document.createElement("div"); tmp.innerHTML = msgHTML(c.messages[i], i); const old = box.lastElementChild.querySelector("details.think"); const userOpen = old && old.dataset.user === "1" ? old.open : null; box.lastElementChild.replaceWith(tmp.firstElementChild); const nw = box.lastElementChild.querySelector("details.think"); if (nw && userOpen !== null) { nw.open = userOpen; nw.dataset.user = "1"; } }
+  else box.innerHTML = c.messages.map(msgHTML).join("");
+  wireMsgs(); if (near || !onlyLast) sc.scrollTop = sc.scrollHeight;
+}
+function wireMsgs() {
+  const c = curChat(); if (!c) return;
+  $$("#msgs details.think summary").forEach((sm) => sm.onclick = () => { sm.parentElement.dataset.user = "1"; });
+  $$("#msgs [data-copy]").forEach((b) => b.onclick = () => { const art = b.closest(".m-ai"); const m = c.messages[+art.dataset.i]; const bl = codeBlocks(m.content)[+b.dataset.copy]; navigator.clipboard.writeText(bl ? bl.code : ""); toast("Kopiert"); });
+  $$("#msgs [data-copymsg]").forEach((b) => b.onclick = () => { navigator.clipboard.writeText(c.messages[+b.dataset.copymsg].content); toast("Kopiert"); });
+  $$("#msgs [data-regen]").forEach((b) => b.onclick = () => { if (S.busy) return; c.messages.splice(+b.dataset.regen); send(null, true); });
+  $$("#msgs [data-retry]").forEach((b) => b.onclick = () => { if (S.busy) return; c.messages.splice(+b.dataset.retry); send(null, true); });
+  $$("#msgs [data-art]").forEach((b) => b.onclick = () => { const art = b.closest(".m-ai"); const m = c.messages[+art.dataset.i]; const pages = codeBlocks(m.content).filter((x) => /^(html|svg)$/i.test(x.lang) || /^\s*<!doctype html|^\s*<html|^\s*<svg/i.test(x.code)); openPreview(pages); });
+}
+
+// ---------------------------------------------------------------- Vorschau-Fläche
+function openPreview(pages) { if (!pages.length) return; S.pv = pages; S.pvIdx = pages.length - 1; $("#cview").classList.add("split"); renderPreview(); }
+function closePreview() { $("#cview").classList.remove("split"); }
+function renderPreview() {
+  const p = S.pv[S.pvIdx]; if (!p) return; const st = $("#pvStage"); st.classList.toggle("phone", S.pvMode === "phone");
+  $("#pvTitle").textContent = /svg/i.test(p.lang) || /^\s*<svg/i.test(p.code) ? "grafik.svg" : "seite.html";
+  if (S.pvMode === "code") st.innerHTML = `<pre>${esc(p.code)}</pre>`;
+  else { st.innerHTML = ""; const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts"); f.srcdoc = /^\s*<svg/i.test(p.code) ? `<html><body style="margin:0;display:grid;place-items:center;min-height:100vh">${p.code}</body></html>` : p.code; st.appendChild(f); }
+  $("#pvVers").innerHTML = S.pv.map((_, i) => `<span class="vchip ${i === S.pvIdx ? "on" : ""}" data-v="${i}">${i + 1}</span>`).join(" ");
+  $$("#pvVers .vchip").forEach((v) => v.onclick = () => { S.pvIdx = +v.dataset.v; renderPreview(); });
+}
+$("#pvClose").onclick = closePreview;
+$$("#pvSeg button").forEach((b) => b.onclick = () => { $$("#pvSeg button").forEach((x) => x.classList.toggle("on", x === b)); S.pvMode = b.dataset.pv; renderPreview(); });
+$("#pvCopy").onclick = () => { const p = S.pv[S.pvIdx]; if (p) { navigator.clipboard.writeText(p.code); toast("Code kopiert"); } };
+$("#pvSave").onclick = () => { const p = S.pv[S.pvIdx]; if (!p) return; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([p.code], { type: "text/html" })); a.download = /svg/i.test(p.lang) ? "grafik.svg" : "seite.html"; a.click(); };
+
+// ---------------------------------------------------------------- KI-Auswahl + Denken
+const LEVEL_DE = { low: "Niedrig", medium: "Mittel", high: "Hoch" };
+const HINT = { low: "Schnell – antwortet fast sofort, denkt kaum nach.", medium: "Ausgewogen – denkt kurz nach, antwortet zügig.", high: "Gründlich – denkt länger, für schwierige Aufgaben." };
+const MODEL_INFO = [[/inkling/i, "Allrounder · liest Bilder · ⭐ Empfehlung", "medium"], [/coder/i, "Programmieren · am schnellsten", "low"], [/gpt-oss/i, "Denkt gründlich · gut für Recherche", "high"], [/qwen3.?8b/i, "klein und schnell", "low"]];
+const info = (name) => MODEL_INFO.find((x) => x[0].test(name || "")) || [null, "", "medium"];
+const levelOf = (file, name) => (S.cfg.levels || {})[file] || info(name)[2];
+function activeModel() { const ins = (S.models && S.models.installed) || []; return ins.find((m) => m.active) || ins[0] || { file: (S.st && S.st.llama && S.st.llama.model) || "", name: ((S.st && S.st.llama && S.st.llama.model) || "–").replace(/\.gguf$/, "") }; }
+let popFile = null;
+function renderPicker(full) {
+  const a = activeModel(); const name = (a.name || "–").replace(/-Instruct.*|\.gguf$/i, "");
+  $("#mName").textContent = name; $("#mLvl").textContent = S.st && S.st.reasoning_levels && !S.st.reasoning_levels.length ? "" : "· " + LEVEL_DE[levelOf(a.file, a.name)];
+  if (!full && $("#pop").hidden) return;
+  const ins = (S.models && S.models.installed) || [];
+  popFile = popFile || a.file;
+  $("#modelList").innerHTML = ins.map((m) => `<div class="mrow ${m.file === popFile ? "on" : ""}" data-f="${esc(m.file)}"><b>${esc(m.name.replace(/-Instruct.*/i, ""))} <span class="lv">${LEVEL_DE[levelOf(m.file, m.name)]}</span>${m.active ? ' <span class="lv" style="background:color-mix(in srgb,var(--ok) 20%,transparent);color:var(--ok)">aktiv</span>' : ""}</b><svg class="ico chk"><use href="#i-check"/></svg><small>${esc(info(m.name)[1] || fmtGB(m.size))}</small></div>`).join("") || `<div class="hint">Noch keine KI installiert – siehe „Modelle“.</div>`;
+  const pm = ins.find((m) => m.file === popFile) || a;
+  $("#popModel").textContent = (pm.name || "–").replace(/-Instruct.*/i, "");
+  const lv = levelOf(pm.file, pm.name); $$("#lvlSeg button").forEach((b) => b.classList.toggle("on", b.dataset.l === lv)); $("#lvlHint").textContent = HINT[lv];
+  $$("#modelList .mrow").forEach((r) => r.onclick = async () => {
+    popFile = r.dataset.f; const m = ins.find((x) => x.file === popFile);
+    if (m && !m.active) { try { await mini("/api/models/activate", { file: m.file }); ins.forEach((x) => (x.active = x.file === m.file)); toast(m.name + " wird geladen (ca. 20 s) …"); } catch (e) { toast(e.message); } }
+    renderPicker(true);
+  });
+  $$(".tgl[data-tool]").forEach((t) => t.querySelector(".sw").classList.toggle("on", !!(S.cfg.tools || {})[t.dataset.tool]));
+}
+$("#mpick").onclick = async (e) => { e.stopPropagation(); const p = $("#pop"); p.hidden = !p.hidden; if (!p.hidden) { popFile = activeModel().file; await loadModels(true); renderPicker(true); } };
+$("#pop").onclick = (e) => e.stopPropagation(); document.addEventListener("click", () => ($("#pop").hidden = true));
+$$("#lvlSeg button").forEach((b) => b.onclick = () => { const levels = { ...(S.cfg.levels || {}), [popFile]: b.dataset.l }; saveCfg({ levels }); renderPicker(true); renderKiLevels(); });
+$$(".tgl[data-tool]").forEach((t) => t.onclick = () => { const tools = { ...(S.cfg.tools || {}), [t.dataset.tool]: !(S.cfg.tools || {})[t.dataset.tool] }; if (t.dataset.tool === "rea" && tools.rea) toast("REA an: Zieh eine .exe, .dll oder .apk in den Chat."); saveCfg({ tools }); renderPicker(true); });
+
+// ---------------------------------------------------------------- Senden
+const ATT = []; // {name, image?, text?}
+function renderAtt() { $("#attachments").innerHTML = ATT.map((a, i) => `<div class="att">${a.image ? `<img src="${a.image}">` : '<svg class="ico"><use href="#i-file"/></svg>'}${esc(a.name)}<button data-x="${i}">✕</button></div>`).join(""); $$("#attachments [data-x]").forEach((b) => b.onclick = () => { ATT.splice(+b.dataset.x, 1); renderAtt(); }); }
+async function addFiles(files) {
+  for (const f of files) {
+    if (f.size > 8e6) { toast(f.name + " ist zu groß (max. 8 MB)"); continue; }
+    if (f.type.startsWith("image/")) ATT.push({ name: f.name, image: await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); }) });
+    else if (/\.(exe|dll|apk|jar|so|bin|asar|zip|wasm|dylib|sys|msi|aab|dex|elf)$/i.test(f.name)) {
+      if (f.size > 20e6) { toast(f.name + " ist zu groß (max. 20 MB)"); continue; }
+      const b64 = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1]); fr.readAsDataURL(f); });
+      ATT.push({ name: f.name, bin: b64 });
+      if (!(S.cfg.tools || {}).rea) { saveCfg({ tools: { ...(S.cfg.tools || {}), rea: true } }); toast("Programm erkannt – „Programme analysieren (REA)“ ist eingeschaltet."); }
+    }
+    else ATT.push({ name: f.name, text: (await f.text()).slice(0, 60000) });
+  }
+  renderAtt();
+}
+$("#attachBtn").onclick = () => $("#fileIn").click();
+$("#fileIn").setAttribute("accept", $("#fileIn").getAttribute("accept") + ",.exe,.dll,.apk,.jar,.so,.asar,.zip,.wasm,.msi");
+$("#fileIn").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
+$("#composer").addEventListener("dragover", (e) => e.preventDefault());
+$("#composer").addEventListener("drop", (e) => { e.preventDefault(); addFiles([...e.dataTransfer.files]); });
+$("#input").addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+$("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+$("#input").addEventListener("input", () => { const t = $("#input"); t.style.height = "52px"; t.style.height = Math.min(220, t.scrollHeight) + "px"; });
+$("#sendBtn").onclick = () => (S.busy ? stopGen() : send());
+$$(".sugg button").forEach((b) => b.onclick = () => { $("#input").value = b.dataset.q; send(); });
+function stopGen() { if (S.ctrl) S.ctrl.abort(); }
+function setBusy(b) { S.busy = b; $("#sendBtn").innerHTML = b ? '<svg class="ico" style="width:16px;height:16px"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>' : '<svg class="ico" style="width:18px;height:18px"><use href="#i-send"/></svg>'; $("#sendBtn").title = b ? "Stoppen" : "Senden (Enter)"; }
+
+async function send(text, again) {
+  if (S.busy) return;
+  if (imgMode && !again) { const p = (text ?? $("#input").value).trim(); if (!p) return; $("#input").value = ""; return makeImage(p); }
+  let c = curChat();
+  if (!again) {
+    text = (text ?? $("#input").value).trim(); if (!text && !ATT.length) return;
+    if (!c) { c = { id: uid(), title: (text || ATT[0].name).replace(/\s+/g, " ").slice(0, 48), created: Date.now(), messages: [] }; S.chats.unshift(c); S.cur = c.id; }
+    const files = ATT.filter((a) => a.text != null), imgs = ATT.filter((a) => a.image).map((a) => a.image), bins = ATT.filter((a) => a.bin);
+    let up = "";
+    for (const b of bins) {
+      try { const r = await mini("/api/upload", { name: b.name, data: b.bin }); up += `Programm-Datei „${b.name}“ liegt auf dem Mini-PC unter: ${r.path}\n`; }
+      catch (e) { toast(b.name + ": " + e.message); }
+    }
+    const content = up + files.map((f) => `Datei „${f.name}“:\n\`\`\`\n${f.text}\n\`\`\`\n`).join("\n") + text;
+    c.messages.push({ role: "user", content, display: text, images: imgs, files: [...files, ...bins].map((f) => f.name) });
+    $("#input").value = ""; $("#input").style.height = "52px"; ATT.length = 0; renderAtt();
+    S.chats = [c, ...S.chats.filter((x) => x !== c)]; renderRecent();
+  }
+  if (!S.online) { await local("/wake", {}); }
+  const am = activeModel(); const effort = levelOf(am.file, am.name);
+  const m = { role: "assistant", content: "", think: "", steps: [], streaming: true, model: (am.name || "").replace(/-Instruct.*|\.gguf$/i, ""), effort, t0: Date.now() };
+  c.messages.push(m); renderChat(); setBusy(true);
+  const lastUser = [...c.messages].reverse().find((x) => x.role === "user");
+  const body = { messages: c.messages.filter((x) => !x.streaming && !x.error).map((x) => ({ role: x.role, content: x.content, images: x.images && x.images.length ? x.images : undefined })), bot: "auto", mode: "auto", reasoning_effort: effort };
+  if ((S.cfg.tools || {}).rea) body.tools_rea = true;
+  if ((S.cfg.tools || {}).web && lastUser) body.web_query = (lastUser.display || lastUser.content).slice(0, 400);
+  S.ctrl = new AbortController();
+  let tries = 0, thinkStart = 0, thinkEnd = 0;
+  const redraw = (() => { let raf = 0; return () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderChat(true); }); }; })();
+  try {
+    let r;
+    for (;;) {
+      r = await api("/mini/api/chat", body, { raw: true, signal: S.ctrl.signal });
+      if (r.status === 502 && tries < 12) { tries++; if (tries === 1) { m.steps = [{ k: "wake", t: "Mini-PC wird geweckt …" }]; redraw(); await local("/wake", {}); } await new Promise((ok) => setTimeout(ok, 5000)); continue; }
+      if (r.status === 503 && tries < 12) { tries++; m.steps = [{ k: "load", t: "KI wird geladen …" }]; redraw(); await new Promise((ok) => setTimeout(ok, 4000)); continue; }
+      break;
+    }
+    if (m.steps.length && (m.steps[0].k === "wake" || m.steps[0].k === "load")) m.steps = [];
+    if (!r.ok) { let d = {}; try { d = await r.json(); } catch (e) { /* */ } if (r.status === 401) showGate(); throw new Error(d.error || "Fehler " + r.status); }
+    const rd = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream: true }); let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const ln = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!ln.startsWith("data:")) continue; const p = ln.slice(5).trim(); if (p === "[DONE]") continue;
+        let d; try { d = JSON.parse(p); } catch (e) { continue; }
+        if (d.studio_error) throw new Error(d.studio_error);
+        if (d.studio_tool) {
+          const t = d.studio_tool, key = t.name + "|" + (t.args || "");
+          let st = m.steps.find((x) => x.key === key && x.run);
+          if (!st) { st = { k: "tool", key, t: t.name + (t.args ? " (" + t.args + ")" : ""), run: true }; m.steps.push(st); }
+          if (t.state !== "run") { st.run = false; st.em = t.state === "ok" ? (t.secs != null ? de(t.secs) + " s" : "") : "Fehler"; if (t.info) st.t += " – " + t.info; st.err = t.state === "err"; }
+        }
+        if (d.studio_step) { if (!m.steps.some((s) => s.k === d.studio_step)) m.steps.push({ k: d.studio_step }); }
+        if (d.studio_sources) { m.sources = d.studio_sources; m.steps.push({ k: "src", t: d.studio_sources.length + " Quellen gefunden" }); }
+        const ch = d.choices && d.choices[0] && d.choices[0].delta;
+        if (ch) {
+          if (ch.reasoning_content) { if (!thinkStart) thinkStart = Date.now(); m.think += ch.reasoning_content; }
+          if (ch.content) { if (thinkStart && !thinkEnd) thinkEnd = Date.now(); m.content += ch.content; }
+        }
+        if (d.usage) m.tokens = d.usage.completion_tokens;
+        if (d.timings) m.tps = d.timings.predicted_per_second;
+      }
+      // <think>…</think> im Text (manche Modelle) in den Denk-Block verschieben
+      const tm = m.content.match(/^\s*<think>([\s\S]*?)(<\/think>|$)/);
+      if (tm) { m.think = tm[1]; if (tm[2]) { m.content = m.content.slice(tm[0].length).replace(/^\s+/, ""); if (!thinkEnd) thinkEnd = Date.now(); } else m.content = ""; if (!thinkStart) thinkStart = m.t0; }
+      m.thinkSecs = ((thinkEnd || Date.now()) - (thinkStart || Date.now())) / 1000;
+      redraw();
+    }
+    if (m.steps.length && !m.steps.some((s) => s.k === "done")) m.steps.push({ k: "done" });
+    if (!m.content && !m.think) throw new Error("Die KI hat nichts geantwortet.");
+  } catch (e) {
+    if (e.name === "AbortError") { m.steps.push({ k: "stop", t: "Angehalten" }); }
+    else { m.error = e.message; }
+  } finally {
+    delete m.streaming; setBusy(false); S.ctrl = null; renderChat(true); saveChats();
+    const pages = codeBlocks(m.content).filter((x) => /^(html|svg)$/i.test(x.lang) || /^\s*<!doctype html|^\s*<html|^\s*<svg/i.test(x.code));
+    if (pages.length) openPreview(pages);
+    S.lastAnswer = m.content;
+  }
+}
+
+// ---------------------------------------------------------------- Modelle
+const STARS = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+async function loadModels(quiet) {
+  try { S.models = await mini("/api/models"); } catch (e) { if (!quiet) $("#modelCards").innerHTML = `<div class="card muted">${esc(e.message)}</div>`; return; }
+  renderModels(); renderActive(); renderKiLevels();
+}
+function renderModels() {
+  const d = S.models; if (!d) return; const ins = d.installed || [];
+  $("#modelCards").innerHTML = (d.catalog || []).map((m) => {
+    const have = ins.filter((x) => x.id === m.id);
+    const vars = m.variants && m.variants.length ? m.variants : [{ label: m.pattern || "Standard", size_gb: m.size_gb, rec: true }];
+    return `<div class="card"><h2>${esc(m.name)}${m.recommended ? ' <span class="tag">⭐ Empfehlung</span>' : ""}</h2><p class="muted" style="font-size:13px;margin:-4px 0 12px">${esc(m.desc || "")}</p>
+      ${vars.map((v, i) => `<label class="variant ${v.rec ? "rec" : ""}"><input type="radio" name="v-${esc(m.id)}" value="${i}" ${v.rec ? "checked" : ""}><span>${esc(v.label)}${v.rec ? " – <b>empfohlen</b>" : ""}</span><span class="sz">${v.size_gb ? de(v.size_gb) + " GB" : ""}</span><span class="stars">${v.stars ? STARS(v.stars) : ""}</span></label>`).join("")}
+      <div style="display:flex;gap:8px;margin-top:12px;align-items:center">${have.length ? have.map((h) => h.active ? '<span class="tag ok">installiert · aktiv</span>' : `<button class="btn sm pri" data-act="${esc(h.file)}">Aktivieren</button><button class="btn sm" data-del="${esc(h.file)}">Löschen</button>`).join("") : `<button class="btn sm pri" data-dl="${esc(m.id)}"><svg class="ico"><use href="#i-dl"/></svg>Herunterladen</button>`}</div></div>`;
+  }).join("") + ins.filter((x) => !(d.catalog || []).some((c) => c.id === x.id)).map((x) => `<div class="card"><h2>${esc(x.name)}</h2><p class="muted" style="font-size:13px">${fmtGB(x.size)} · eigenes Modell</p>${x.active ? '<span class="tag ok">aktiv</span>' : `<button class="btn sm pri" data-act="${esc(x.file)}">Aktivieren</button> <button class="btn sm" data-del="${esc(x.file)}">Löschen</button>`}</div>`).join("");
+  $$("[data-dl]").forEach((b) => b.onclick = async () => { const vi = +((document.querySelector(`input[name="v-${b.dataset.dl}"]:checked`) || {}).value || 0); try { await mini("/api/models/download", { id: b.dataset.dl, variant: vi, activate: !ins.length }); toast("Download gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
+  $$("[data-act]").forEach((b) => b.onclick = async () => { try { await mini("/api/models/activate", { file: b.dataset.act }); toast("KI wird gewechselt (ca. 20 s) …"); loadModels(); } catch (e) { toast(e.message); } });
+  $$("[data-del]").forEach((b) => b.onclick = async () => { if (!confirm("Modell löschen?")) return; try { await mini("/api/models/delete", { file: b.dataset.del }); loadModels(); } catch (e) { toast(e.message); } });
+}
+$("#customDl").onclick = async () => { try { await mini("/api/models/custom", { url: $("#customUrl").value.trim() }); $("#modelMsg").textContent = "Download gestartet – Fortschritt im Cockpit."; } catch (e) { $("#modelMsg").textContent = e.message; } };
+function renderActive() {
+  const ins = (S.models && S.models.installed) || [];
+  $("#activeModels").innerHTML = ins.map((m) => `<button class="mchip ${m.active ? "on" : ""}" data-f="${esc(m.file)}"><b>${esc(m.name.replace(/-Instruct.*/i, ""))}</b><small>${esc(info(m.name)[1] || "")} · ${fmtGB(m.size)}</small></button>`).join("") || '<span class="muted">Noch keine KI installiert.</span>';
+  $$("#activeModels .mchip").forEach((b) => b.onclick = async () => { try { await mini("/api/models/activate", { file: b.dataset.f }); toast("KI wird gewechselt (ca. 20 s) …"); loadModels(true); } catch (e) { toast(e.message); } });
+}
+
+// ---------------------------------------------------------------- Erweiterungen
+const EXT_ICON = { vision: "i-img", stt: "i-mic", tts: "i-speaker", images: "i-img", yue: "i-music", music: "i-music", rea: "i-bug", video: "i-video" };
+async function loadExt() {
+  try { S.ext = (await mini("/api/ext")).ext; } catch (e) { $("#extCards").innerHTML = `<div class="card muted">${esc(e.message)}</div>`; return; }
+  $("#extCards").innerHTML = S.ext.filter((x) => x.id !== "yue" && x.id !== "vision").map((x) => `<div class="card ext ${x.speed === "coming_soon" ? "soon" : ""}"><div class="eic"><svg><use href="#${EXT_ICON[x.id] || "i-plug"}"/></svg></div><h2>${esc(x.name)}</h2><p>${esc(x.desc || "")}</p><div class="foot">${x.speed === "coming_soon" ? '<span class="tag">Kommt später</span>' : x.installed ? `<span class="tag ok">installiert</span><button class="btn sm" data-rm="${x.id}">Entfernen</button>` : `<button class="btn sm pri" data-in="${x.id}">Installieren</button>`}<span class="muted" style="font-size:12px">${x.size_gb ? de(x.size_gb) + " GB" : ""}</span></div></div>`).join("")
+;
+  $$("[data-in]").forEach((b) => b.onclick = async () => { try { await mini("/api/ext/install", { id: b.dataset.in }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
+  $$("[data-rm]").forEach((b) => b.onclick = async () => { if (!confirm("Erweiterung entfernen?")) return; try { await mini("/api/ext/remove", { id: b.dataset.rm }); loadExt(); } catch (e) { toast(e.message); } });
+}
+
+// ---------------------------------------------------------------- Bilder (Grafikkarte oder Mini-PC)
+let imgMode = false;
+$("#imgMode").onclick = () => { imgMode = !imgMode; $("#imgMode").classList.toggle("on", imgMode); $("#input").placeholder = imgMode ? "Beschreibe das Bild (am besten auf Englisch) – Enter malt es …" : "Wie kann ich helfen? Bilder und Textdateien einfach hineinziehen …"; $("#input").focus(); };
+function renderGpu() {
+  const g = S.gjob || {}; const box = $("#gpuJob"); if (!box) return;
+  const g0 = (S.gpus || []).find((x) => x.dedicated);
+  $("#gpuTag").textContent = S.gpuReady ? "bereit" : g0 ? "nicht eingerichtet" : "keine Grafikkarte";
+  $("#gpuTag").className = "tag " + (S.gpuReady ? "ok" : "warn");
+  $("#gpuSetup").hidden = !!S.gpuReady || !!g.running; $("#gpuSetup").textContent = "Einrichten (ca. 3 GB)";
+  box.hidden = !(g.running || g.error) || g.name === "Bild";
+  $("#gpuJobName").textContent = g.error ? "Fehler: " + g.error : g.name; $("#gpuJobPct").textContent = g.running ? g.percent + " %" : ""; $("#gpuJobText").textContent = g.text || ""; blocks($("#gpuJobBlocks"), g.percent || 0);
+}
+$("#gpuSetup").onclick = async () => { try { await local("/gpu_setup", {}); toast("Grafikkarte wird eingerichtet – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
+async function makeImage(prompt) {
+  let c = curChat();
+  if (!c) { c = { id: uid(), title: "Bild: " + prompt.slice(0, 40), created: Date.now(), messages: [] }; S.chats.unshift(c); S.cur = c.id; }
+  c.messages.push({ role: "user", content: "Bild: " + prompt, display: "🖼 " + prompt });
+  const useGpu = S.gpuReady && S.cfg.gpu_images !== false;
+  const m = { role: "assistant", content: "", steps: [{ k: "img", t: useGpu ? "Deine Grafikkarte malt …" : "Der Mini-PC malt …" }], streaming: true, model: useGpu ? "SD Turbo · Grafikkarte" : "SD Turbo · Mini-PC" };
+  c.messages.push(m); renderRecent(); renderChat(); setBusy(true);
+  const t0 = Date.now();
+  try {
+    let url;
+    if (useGpu) {
+      await local("/gpu_image", { prompt });
+      for (;;) { await new Promise((r) => setTimeout(r, 700)); const d = await local("/state"); const g = d.gjob; m.steps[0].t = "Deine Grafikkarte malt … " + (g.percent || 0) + " %"; renderChat(true); if (!g.running) { if (g.error) throw new Error(g.error); url = "/local/bild/" + g.result + "?t=" + TOKEN; break; } }
+    } else {
+      await mini("/api/images/generate", { prompt, engine: "local", steps: 2 });
+      for (;;) { await new Promise((r) => setTimeout(r, 2000)); await poll(); const j = (S.st && S.st.job) || {}; m.steps[0].t = "Der Mini-PC malt … " + (j.percent || 0) + " %"; renderChat(true); if (!j.running) { if (j.error) throw new Error(j.error); break; } }
+      const list = (await mini("/api/images")).images || []; if (!list.length) throw new Error("Kein Bild erzeugt"); url = "/mini/api/images/file/" + list[0].file + "?t=" + TOKEN;
+    }
+    m.steps = [{ k: "done", t: "Fertig in " + Math.round((Date.now() - t0) / 1000) + " s" }];
+    m.content = `![${prompt.replace(/[\[\]]/g, "")}](${url})`;
+  } catch (e) { m.error = e.message.includes("installieren") || e.message.includes("Bildlaufzeit") ? "Bilder erzeugen ist noch nicht eingerichtet: in Einstellungen → Grafikkarte-Helfer „Einrichten“ (dieser PC) oder unter Erweiterungen „Bilder erzeugen“ (Mini-PC)." : e.message; }
+  finally { delete m.streaming; setBusy(false); renderChat(true); saveChats(); }
+}
+
+// ---------------------------------------------------------------- Musik
+async function loadMusic() {
+  let d; try { d = await mini("/api/music"); } catch (e) { $("#muMsg").textContent = e.message; return; }
+  $("#muGo").disabled = !d.installed;
+  if (!d.installed) $("#muMsg").innerHTML = 'Erst einmal die Erweiterung installieren (ca. 5,7 GB, baut sich auf dem Mini-PC selbst): <button class="btn sm pri" id="muInst">Musik installieren</button>';
+  if (!d.installed) $("#muInst").onclick = async () => { try { await mini("/api/ext/install", { id: "music" }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } };
+  const songs = d.songs || []; $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
+  $("#muList").innerHTML = songs.map((x) => `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.caption)}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-sdel="${x.id}" title="Löschen">✕</button></div><audio controls preload="none" src="/mini/api/music/${x.id}.mp3?t=${TOKEN}"></audio>${x.lyrics ? `<details><summary>Liedtext</summary>${esc(x.lyrics)}</details>` : ""}<div style="margin-top:6px"><a class="btn sm" download="${esc(x.caption.slice(0, 40))}.mp3" href="/mini/api/music/${x.id}.mp3?t=${TOKEN}"><svg class="ico"><use href="#i-dl"/></svg>MP3 speichern</a></div></div>`).join("") || '<p class="muted">Noch keine Songs.</p>';
+  $$("[data-sdel]").forEach((b) => b.onclick = async () => { if (!confirm("Song löschen?")) return; await mini("/api/music/delete", { id: b.dataset.sdel }); loadMusic(); });
+}
+$$("#muChips button").forEach((b) => b.onclick = () => { const c = $("#muCaption"); c.value = (c.value ? c.value + ", " : "") + b.textContent; });
+$("#muGo").onclick = async () => {
+  try { await mini("/api/music/generate", { caption: $("#muCaption").value, lyrics: $("#muLyrics").value, duration: +$("#muLen").value, language: "de" }); $("#muMsg").textContent = "Song wird erzeugt – das dauert auf dem Mini-PC einige Minuten. Fortschritt unten links und im Cockpit."; }
+  catch (e) { $("#muMsg").textContent = e.message; }
+};
+$("#muWrite").onclick = () => { const st = $("#muCaption").value || "fröhlicher deutscher Pop"; go("chat"); newChat(); $("#input").value = `Schreib mir einen deutschen Liedtext (Stil: ${st}) mit [Strophe], [Refrain] und [Bridge]. Nur den Text, ohne Erklärung.`; $("#input").focus(); };
+let lastJobName = "";
+setInterval(() => { const j = (S.st && S.st.job) || {}; if (lastJobName && !j.running && /^Song/.test(lastJobName)) { toast("Song fertig! 🎵"); if ($("#v-music").classList.contains("on")) loadMusic(); } lastJobName = j.running ? j.name : ""; }, 3000);
+
+// ---------------------------------------------------------------- Updates
+async function loadUpdates() {
+  try {
+    const d = await mini("/api/updates"); const newer = d.app_latest && d.app_latest !== d.app, ll = d.llama_latest && d.llama && d.llama_latest !== d.llama;
+    const html = `<span>Mini-PC (Studio)<br><span class="v">${esc(d.app)}${newer ? " → " + esc(d.app_latest) : ""}</span></span>${newer ? '<button class="btn sm pri" data-up="app">Aktualisieren</button>' : '<span class="tag ok">aktuell</span>'}
+      <span>KI-Laufzeit (llama.cpp)<br><span class="v">${esc(d.llama || "–")}${ll ? " → " + esc(d.llama_latest) : ""}</span></span>${ll ? '<button class="btn sm pri" data-up="all">Aktualisieren</button>' : '<span class="tag ok">aktuell</span>'}
+      <span>Ubuntu-Pakete<br><span class="v">${d.apt == null ? "unbekannt" : d.apt === 0 ? "keine offen" : d.apt + " verfügbar"}</span></span>${d.apt ? '<button class="btn sm" data-up="all">Installieren</button>' : '<span class="tag ok">aktuell</span>'}
+      <span>Windows-Programm<br><span class="v">${esc(S.ver || "")}</span></span><span class="tag ok">aktuell</span>`;
+    $("#updBox").innerHTML = html; $("#updList").innerHTML = `<div class="upd">${html}</div>`;
+    $$("[data-up]").forEach((b) => b.onclick = async () => { try { await mini(b.dataset.up === "app" ? "/api/app/update" : "/api/updates/run", { llama: true }); toast("Update gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
+  } catch (e) { $("#updBox").innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
+}
+
+// ---------------------------------------------------------------- Token-Rechner
+let CLOUD = [{ n: "Cloud-KI A", pin: 3, pout: 15, tps: 60 }, { n: "Cloud-KI B", pin: 1.25, pout: 10, tps: 80 }];
+try { CLOUD = JSON.parse(localStorage.getItem("bks-cloud")) || CLOUD; } catch (e) { /* */ }
+let ORDER = null;
+function cmpList() {
+  const ins = (S.models && S.models.installed) || []; const tps = (S.st && S.st.llama && S.st.llama.tps) || 0;
+  const loc = (ins.length ? ins : [{ name: "Lokale KI" }]).slice(0, 3).map((m) => ({ n: m.name.replace(/-Instruct.*|\.gguf$/i, ""), l: 1, tps: m.active && tps ? tps : /coder/i.test(m.name) ? 15 : /gpt-oss/i.test(m.name) ? 13 : 10, w: 45 }));
+  return [...loc, ...CLOUD.map((c) => ({ ...c, l: 0 }))];
+}
+function calc(a) { const i = +$("#cIn").textContent, o = +$("#cOut").textContent, m = +$("#perMonth").value || 0, ct = +$("#ct").value || 0; const sec = o / a.tps + (a.l ? i / 120 : 1); const cost = a.l ? (a.w * sec / 3600 / 1000 * ct / 100) : (i * a.pin + o * a.pout) / 1e6; return { sec, cost, month: cost * m }; }
+const eur = (x) => x < 0.01 ? de(x * 100, 3) + " ct" : de(x, 2) + " €";
+function renderCmp() {
+  const L = cmpList(); if (!ORDER || ORDER.length !== L.length) ORDER = L.map((_, i) => i);
+  const r = L.map(calc), maxM = Math.max(...r.map((x) => x.month), 1e-9), maxS = Math.max(...r.map((x) => x.sec)); const best = r.indexOf(r.reduce((a, b) => a.month < b.month ? a : b));
+  $("#cmp").style.gridTemplateColumns = `repeat(${Math.min(5, L.length)},1fr)`;
+  $("#cmp").innerHTML = ORDER.map((k) => { const a = L[k], x = r[k]; const ci = k - (L.length - CLOUD.length); return `<div class="ccard" draggable="true" data-k="${k}"><div class="hd"><b>${esc(a.n)}</b><span class="loc ${a.l ? "l" : "c"}">${a.l ? "lokal" : "Cloud"}</span><span class="grip">⋮⋮</span></div>
+    <div class="metric"><div class="mh">pro Antwort<b>${eur(x.cost)}</b></div></div>
+    <div class="metric"><div class="mh">pro Monat<b>${eur(x.month)}</b></div><div class="bar"><i style="width:${Math.max(2, x.month / maxM * 100)}%"></i></div></div>
+    <div class="metric"><div class="mh">Dauer<b>${x.sec.toFixed(0)} s</b></div><div class="bar alt"><i style="width:${x.sec / maxS * 100}%"></i></div></div>
+    <div class="metric"><div class="mh">${a.l ? "Strom" : "Preis / 1 Mio. (ein/aus)"}<b>${a.l ? a.w + " W" : `<span class="price" data-ci="${ci}">$${a.pin} / $${a.pout}</span>`}</b></div></div>
+    <div class="metric"><div class="mh">Daten verlassen das Haus<b>${a.l ? "nein" : "ja"}</b></div></div>${k === best ? '<span class="winner">💰 günstigste</span>' : ""}</div>`; }).join("");
+  let dragK = null;
+  $$(".ccard").forEach((c) => { c.ondragstart = () => { dragK = +c.dataset.k; c.classList.add("drag"); }; c.ondragend = () => c.classList.remove("drag"); c.ondragover = (e) => { e.preventDefault(); c.classList.add("over"); }; c.ondragleave = () => c.classList.remove("over"); c.ondrop = (e) => { e.preventDefault(); const to = +c.dataset.k, a = ORDER.indexOf(dragK), b = ORDER.indexOf(to); ORDER[a] = to; ORDER[b] = dragK; renderCmp(); }; });
+  $$(".price").forEach((p) => p.onclick = () => { const c = CLOUD[+p.dataset.ci]; const v = prompt("Name; Preis Eingabe; Preis Ausgabe (je 1 Mio. Tokens, $)", `${c.n}; ${c.pin}; ${c.pout}`); if (!v) return; const [n, a, b] = v.split(";").map((s) => s.trim()); Object.assign(c, { n: n || c.n, pin: +a || c.pin, pout: +b || c.pout }); localStorage.setItem("bks-cloud", JSON.stringify(CLOUD)); renderCmp(); });
+  drawBars(L, r); drawPie(L, r);
+}
+function drawBars(L, r) { const c = $("#bars"); const f = fit(c); if (!f) return; const [g, w, h] = f; g.clearRect(0, 0, w, h); const max = Math.max(...r.map((x) => x.sec)); const bh = Math.min(28, (h - 20) / L.length - 10), gap = 10;
+  ORDER.forEach((k, i) => { const y = 10 + i * (bh + gap), x0 = 150, bw = (w - x0 - 60) * r[k].sec / max; g.fillStyle = css("--muted"); g.font = "600 12.5px " + css("--fb"); g.textAlign = "right"; g.fillText(L[k].n.slice(0, 20), x0 - 10, y + bh / 2 + 4);
+    const gr = g.createLinearGradient(x0, 0, x0 + bw, 0); gr.addColorStop(0, hex(css("--a"))); gr.addColorStop(1, hex(css("--b"))); g.fillStyle = L[k].l ? gr : hex(css("--info")); g.beginPath(); g.roundRect(x0, y, Math.max(4, bw), bh, 8); g.fill(); g.fillStyle = css("--text"); g.textAlign = "left"; g.fillText(r[k].sec.toFixed(0) + " s", x0 + bw + 8, y + bh / 2 + 4); }); }
+function drawPie(L, r) { const c = $("#pie"), g = c.getContext("2d"); g.clearRect(0, 0, 200, 200); const tot = r.reduce((s, x) => s + x.month, 0) || 1; let a0 = -Math.PI / 2; const cols = [hex(css("--a")), hex(css("--b")), hex(css("--ok")), hex(css("--info")), hex(css("--warn"))];
+  r.forEach((x, i) => { const a1 = a0 + x.month / tot * Math.PI * 2; g.beginPath(); g.arc(100, 100, 90, a0, a1); g.arc(100, 100, 56, a1, a0, true); g.closePath(); g.fillStyle = cols[i % 5]; g.fill(); a0 = a1; });
+  g.fillStyle = css("--text"); g.font = "800 18px " + css("--fh"); g.textAlign = "center"; g.fillText(eur(tot), 100, 104); g.font = "12px " + css("--fb"); g.fillStyle = css("--muted"); g.fillText("alle zusammen", 100, 122);
+  $("#pieLeg").innerHTML = L.map((a, i) => `<div style="display:flex;gap:8px;align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:${cols[i % 5]}"></i>${esc(a.n)}<b style="margin-left:auto">${eur(r[i].month)}</b></div>`).join(""); }
+function tokCount() { $("#cIn").textContent = Math.max(1, Math.round($("#tokText").value.length / 4.2)); renderCmp(); }
+$("#tokText").oninput = tokCount; $("#perMonth").oninput = renderCmp; $("#ct").oninput = () => { saveCfg({ power_ct: +$("#ct").value || 32 }); renderCmp(); };
+$("#tokLast").onclick = () => { if (S.lastAnswer) { $("#cOut").textContent = Math.max(1, Math.round(S.lastAnswer.length / 4.2)); renderCmp(); } else toast("Noch keine Antwort in diesem Programmstart."); };
+
+// ---------------------------------------------------------------- Einstellungen
+function openSet(sec) { $("#setDlg").showModal(); showSec(sec || "allg"); fillSettings(); }
+function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(); }
+$$(".set nav .snav").forEach((b) => b.onclick = () => showSec(b.dataset.s));
+$("#openSettings").onclick = () => openSet("allg"); $("#designBtn").onclick = () => openSet("design"); $("#setDone").onclick = () => $("#setDlg").close();
+$("#quitBtn").onclick = () => playBye();
+$("#seeStart").onclick = () => { $("#setDlg").close(); replay(); };
+$("#seeEnd").onclick = () => { $("#setDlg").close(); const g = $("#goodbye"); g.hidden = false; requestAnimationFrame(() => g.classList.add("show")); setTimeout(() => g.classList.add("closing"), 2600); setTimeout(() => { g.classList.remove("show", "closing"); g.hidden = true; }, 4300); };
+function fillSettings() {
+  $$("[data-cfg]").forEach((el) => { const v = S.cfg[el.dataset.cfg]; el.value = el.hasAttribute("data-bool") ? String(v !== false) : (v ?? ""); });
+  $$("[data-cfgsw]").forEach((el) => el.classList.toggle("on", S.cfg[el.dataset.cfgsw] !== false && S.cfg[el.dataset.cfgsw] !== undefined));
+  $("#swShowThink").classList.toggle("on", S.cfg.show_think !== false);
+  const st = S.st || {}; $("#swSleep").classList.toggle("on", !!st.sleep_enabled); $("#sleepMin").value = String(st.sleep_minutes || 5);
+  $("#hostInfo").textContent = (S.cfg.host || "–") + (S.cfg.ip ? " · " + S.cfg.ip : "");
+  $("#wolInfo").textContent = S.cfg.mac ? "MAC " + S.cfg.mac.toUpperCase() : "MAC noch unbekannt – einmal verbinden";
+  $("#verInfo").textContent = "Windows-Programm " + (S.ver || "") + (st.version ? " · Mini-PC " + st.version : "");
+  const g = (S.gpus || []).find((x) => x.dedicated) || (S.gpus || [])[0];
+  $("#gpuName").textContent = g ? g.name : (S.gpus ? "Keine Grafikkarte gefunden" : "suche Grafikkarte …"); $("#gpuSub").textContent = g ? (g.dedicated ? "in diesem PC gefunden" : "Prozessor-Grafik") : "";
+  if (NATIVE()) local("/autostart_state", {}).then((d) => $("#swAutostart").classList.toggle("on", !!d.result)).catch(() => {});
+  renderThemes(); renderKiLevels();
+}
+$$("[data-cfg]").forEach((el) => el.onchange = () => { let v = el.value; if (el.hasAttribute("data-bool")) v = v === "true"; else if (el.type === "number") v = +v; saveCfg({ [el.dataset.cfg]: v }); if (el.dataset.cfg === "fontsize") document.body.dataset.fontsize = v; });
+$$("[data-cfgsw]").forEach((el) => el.onclick = () => { el.classList.toggle("on"); saveCfg({ [el.dataset.cfgsw]: el.classList.contains("on") }); });
+$("#swShowThink").onclick = () => { const on = !$("#swShowThink").classList.contains("on"); $("#swShowThink").classList.toggle("on", on); saveCfg({ show_think: on }); renderChat(); };
+$("#swAutostart").onclick = () => { const on = !$("#swAutostart").classList.contains("on"); $("#swAutostart").classList.toggle("on", on); local("/config", { autostart: on }).catch(() => {}); };
+$("#swSleep").onclick = async () => { const on = !$("#swSleep").classList.contains("on"); $("#swSleep").classList.toggle("on", on); try { await mini("/api/settings", { sleep_enabled: on }); } catch (e) { toast(e.message); } };
+$("#sleepMin").onchange = async () => { try { await mini("/api/settings", { sleep_minutes: +$("#sleepMin").value }); } catch (e) { toast(e.message); } };
+$("#wolTest").onclick = () => sys("wake");
+function renderThemes() {
+  $("#dz").innerHTML = THEMES.map(([t, s, n, d]) => `<button class="dcard ${document.body.dataset.theme === t ? "on" : ""}" data-t="${t}"><div data-theme="${t}" data-skin="${s}" style="background:var(--bg)"><div class="dmini"><div class="s"><i></i><i></i><i></i><i></i></div><div class="m"><i></i><i class="u"></i><i></i><b></b></div></div><div class="n" style="font-family:var(--fh)">${n}<small>${d}</small></div></div></button>`).join("");
+  $$(".dcard").forEach((b) => b.onclick = () => { applyTheme(b.dataset.t); saveCfg({ theme: b.dataset.t }); });
+}
+function renderKiLevels() {
+  const ins = (S.models && S.models.installed) || [];
+  $("#kiLevels").innerHTML = ins.map((m) => `<div class="row2"><div><b>${esc(m.name.replace(/-Instruct.*/i, ""))}</b><small>${esc(info(m.name)[1] || "")}</small></div><div class="seg r" data-f="${esc(m.file)}">${["low", "medium", "high"].map((l) => `<button data-l="${l}" class="${levelOf(m.file, m.name) === l ? "on" : ""}">${LEVEL_DE[l]}</button>`).join("")}</div></div>`).join("") || '<p class="muted">Noch keine KI installiert.</p>';
+  $$("#kiLevels .seg button").forEach((b) => b.onclick = () => { const f = b.parentElement.dataset.f; saveCfg({ levels: { ...(S.cfg.levels || {}), [f]: b.dataset.l } }); renderKiLevels(); renderPicker(false); });
+}
+async function loadDevices() {
+  try {
+    const { devices } = await mini("/api/devices", {});
+    $("#devs").innerHTML = devices.map((d) => `<div class="dev"><svg class="ico"><use href="#${/Taskleiste/.test(d.name) ? "i-tray" : /Android|iPhone/.test(d.name) ? "i-chat" : "i-globe"}"/></svg><div><b>${esc(/Taskleiste/.test(d.name) ? "Windows-Programm" : d.name)}</b><small>zuletzt aktiv ${new Date(d.seen * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</small></div>${d.current ? '<span class="tag ok" style="margin-left:auto">dieses Gerät</span>' : `<button class="btn sm" data-rv="${d.id}">Abmelden</button>`}</div>`).join("");
+    $$("[data-rv]").forEach((b) => b.onclick = async () => { try { await mini("/api/devices/revoke", { id: b.dataset.rv }); loadDevices(); } catch (e) { toast(e.message); } });
+  } catch (e) { $("#devs").innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
+$("#pwBtn").onclick = async () => { try { await mini("/api/password", { old: $("#pwOld").value, new: $("#pwNew").value, linux: true }); $("#pwMsg").textContent = "Passwort geändert – andere Geräte müssen sich neu anmelden."; $("#pwOld").value = $("#pwNew").value = ""; } catch (e) { $("#pwMsg").textContent = e.message; } };
+$("#logoutBtn").onclick = async () => { if (!confirm("Auf diesem PC abmelden?")) return; try { await mini("/api/logout", {}); } catch (e) { /* */ } await local("/logout", {}); $("#setDlg").close(); showGate("login"); };
+
+// ---------------------------------------------------------------- Start
+window.onShown = () => { poll(); };
+(async function init() {
+  try { const d = await local("/state"); S.cfg = d.config; S.ver = d.version; } catch (e) { /* */ }
+  applyTheme(S.cfg.theme || "himmel"); document.body.dataset.fontsize = S.cfg.fontsize || "normal";
+  $("#ct").value = S.cfg.power_ct || 32;
+  if (S.cfg.sidebar === "closed") $("#app").classList.add("collapsed");
+  if (S.cfg.anim_start === false) $("#splash").classList.add("leave"); else { $("#splash").onclick = leave; setTimeout(leave, 3400); }
+  try { S.chats = (await local("/chats")).chats || []; } catch (e) { S.chats = []; }
+  renderRecent(); renderChat(); tokCount();
+  go(S.cfg.start_page === "cockpit" ? "cockpit" : "chat");
+  await poll(); loadModels(true); setInterval(poll, 2500);
+  $("#input").focus();
+})();

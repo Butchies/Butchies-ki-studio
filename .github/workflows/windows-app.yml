@@ -1,0 +1,64 @@
+name: Windows-Programm (Butchies KI Studio)
+
+# Baut das Windows-Programm (Fenster + Taskleisten-Symbol) auf echtem Windows:
+# PyInstaller -> Selbsttest (--check-native) -> Inno-Setup -> GitHub-Release "app-v<VERSION>".
+# Download immer unter: https://github.com/Butchies/Butchies-ki-studio/releases/latest/download/Butchies-KI-Studio-Setup.exe
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/app/**'
+      - '.github/workflows/windows-app.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows/app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Programm bauen (PyInstaller)
+        run: |
+          python -m pip install --upgrade pip pyinstaller pywebview pystray pillow
+          python -m PyInstaller --onedir --noconsole --noconfirm --name Butchies-KI-Studio --icon app.ico `
+            --add-data "ui;ui" --collect-all webview --hidden-import clr --hidden-import pystray._win32 butchies_ki_studio.py
+          if (!(Test-Path dist\Butchies-KI-Studio\Butchies-KI-Studio.exe)) { exit 1 }
+
+      - name: Selbsttest auf Windows
+        run: |
+          $env:BKS_HOME = "$env:RUNNER_TEMP\bks"
+          $p = Start-Process -FilePath dist\Butchies-KI-Studio\Butchies-KI-Studio.exe -ArgumentList '--check-native' -PassThru -Wait -RedirectStandardOutput native.txt -RedirectStandardError native-err.txt
+          Get-Content native.txt, native-err.txt
+          if (!(Select-String -Path native.txt -Pattern 'native ok' -Quiet)) { exit 1 }
+
+      - name: WebView2-Installer holen
+        run: Invoke-WebRequest -UseBasicParsing 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile MicrosoftEdgeWebview2Setup.exe
+
+      - name: Installer bauen (Inno Setup)
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $ver = (Select-String -Path butchies_ki_studio.py -Pattern "^VERSION = '([^']+)'").Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$ver" installer.iss
+          if (!(Test-Path "dist\Butchies-KI-Studio-Setup.exe")) { exit 1 }
+          "VER=$ver" >> $env:GITHUB_ENV
+
+      - name: Als GitHub-Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "app-v$env:VER"
+          $notes = "Butchies KI Studio – Windows-Programm $env:VER`n`nInstallieren: Butchies-KI-Studio-Setup.exe herunterladen und doppelklicken (keine Adminrechte nötig)."
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { gh release upload $tag dist\Butchies-KI-Studio-Setup.exe --clobber }
+          else { gh release create $tag dist\Butchies-KI-Studio-Setup.exe --title "Windows-Programm $env:VER" --notes $notes --latest }

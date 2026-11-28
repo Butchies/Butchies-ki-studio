@@ -1,0 +1,847 @@
+"""Butchies KI Studio – Windows-Programm.
+
+Fenster (WebView2 über pywebview) + Symbol unten rechts in der Taskleiste (pystray) mit Live-Werten
+und Schnell-Fenster. Spricht mit dem Mini-PC (Butchies KI Studio Server) im Heimnetz.
+
+Aufbau:
+  * Ein kleiner lokaler Server (nur 127.0.0.1, mit Zufalls-Schlüssel) liefert die Oberfläche (ui/) und
+    reicht Anfragen unter /mini/... an den Mini-PC weiter. Die Anmeldung (Cookie) bleibt hier im Programm
+    gespeichert – einmal Passwort eingeben, dann dauerhaft angemeldet.
+  * Ein Hintergrund-Faden fragt alle 3 Sekunden den Status ab und merkt sich den Verlauf (1 Std. fein,
+    24 Std. minütlich) für Cockpit, Taskleisten-Symbol und Schnell-Fenster.
+
+Start ohne Fenster zum Testen:  python butchies_ki_studio.py --no-window [--port 8765]
+"""
+import collections, ctypes, http.client, json, os, re, secrets, socket, sys, threading, time
+import urllib.parse, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+APP_NAME = 'Butchies KI Studio'
+VERSION = '0.5.3'
+BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
+UI = BASE / 'ui'
+HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
+CONF = HOME / 'studio.json'
+CHATS = HOME / 'chats.json'
+TOKEN = secrets.token_urlsafe(24)
+LOCK = threading.RLock()
+
+DEFAULTS = {
+    'host': 'butchies-ki', 'ip': '', 'mac': '', 'cookie': '',
+    'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
+    'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
+    'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_code': False, 'gpu_pause_games': True,
+}
+PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
+
+
+# ---------------------------------------------------------------- Einstellungen
+def load_config():
+    cfg = dict(DEFAULTS)
+    try:
+        cfg.update(json.loads(CONF.read_text(encoding='utf-8')))
+    except (OSError, ValueError):
+        # Übernahme aus dem alten PowerShell-Taskleisten-Programm (Name/IP/MAC des Mini-PCs)
+        try:
+            old = json.loads((HOME / 'taskleiste.json').read_text(encoding='utf-8-sig'))
+            cfg.update({k: old.get(k) or cfg[k] for k in ('host', 'ip', 'mac')})
+        except (OSError, ValueError):
+            pass
+    return cfg
+
+
+def save_config(cfg):
+    HOME.mkdir(parents=True, exist_ok=True)
+    tmp = CONF.with_suffix('.tmp')
+    tmp.write_text(json.dumps(cfg, indent=1, ensure_ascii=False), encoding='utf-8')
+    os.replace(tmp, CONF)
+
+
+CFG = load_config()
+
+
+def update_config(**kw):
+    with LOCK:
+        CFG.update(kw)
+        save_config(CFG)
+
+
+# ---------------------------------------------------------------- Mini-PC
+def host_candidates():
+    host = (CFG.get('host') or 'butchies-ki').strip()
+    out = []
+    if CFG.get('ip'):
+        out.append(CFG['ip'])
+    if re.fullmatch(r'[\d.:]+', host) or '.' in host or ':' in host:
+        out.append(host)
+    else:
+        out += [host, host + '.local']
+    return list(dict.fromkeys(out))
+
+
+_good_host = [None]
+
+
+def mini_request(method, path, body=None, headers=None, timeout=6):
+    """Anfrage an den Mini-PC. Gibt (HTTPConnection, HTTPResponse) zurück – Aufrufer schließt."""
+    last = None
+    hosts = ([_good_host[0]] if _good_host[0] else []) + [h for h in host_candidates() if h != _good_host[0]]
+    for h in hosts:
+        hn, _, hp = h.partition(':')
+        conn = http.client.HTTPConnection(hn, int(hp or 80), timeout=timeout)
+        try:
+            hdr = {'User-Agent': 'ButchiesKI-Taskleiste/' + VERSION}
+            if CFG.get('cookie'):
+                hdr['Cookie'] = 'bki=' + CFG['cookie']
+            hdr.update(headers or {})
+            conn.request(method, path, body=body, headers=hdr)
+            resp = conn.getresponse()
+            _good_host[0] = h
+            remember_cookie(resp.getheader('Set-Cookie') or '')
+            return conn, resp
+        except (OSError, http.client.HTTPException) as e:
+            last = e
+            conn.close()
+    raise ConnectionError(str(last) if last else 'Mini-PC nicht erreichbar')
+
+
+def remember_cookie(header):
+    m = re.search(r'bki=([A-Za-z0-9_\-]*)', header or '')
+    if m and m.group(1) != CFG.get('cookie'):
+        update_config(cookie=m.group(1))
+
+
+def mini_json(method, path, data=None, timeout=6):
+    body = json.dumps(data).encode() if data is not None else None
+    conn, resp = mini_request(method, path, body, {'Content-Type': 'application/json'} if body else None, timeout)
+    try:
+        raw = resp.read()
+        try:
+            return resp.status, json.loads(raw or b'{}')
+        except ValueError:
+            return resp.status, {}
+    finally:
+        conn.close()
+
+
+def wake():
+    """Wake-on-LAN: Magisches Paket an die MAC des Mini-PCs (Broadcast im Heimnetz)."""
+    mac = re.sub(r'[^0-9a-fA-F]', '', CFG.get('mac') or '')
+    if len(mac) != 12:
+        return False
+    packet = b'\xff' * 6 + bytes.fromhex(mac) * 16
+    targets = {'255.255.255.255'}
+    if re.fullmatch(r'(\d+\.\d+\.\d+)\.\d+', CFG.get('ip') or ''):
+        targets.add(CFG['ip'].rsplit('.', 1)[0] + '.255')
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for t in targets:
+            for port in (9, 7):
+                try:
+                    s.sendto(packet, (t, port))
+                except OSError:
+                    pass
+    STATE['waking'] = time.time()
+    return True
+
+
+# ---------------------------------------------------------------- Status + Verlauf
+STATE = {'online': False, 'logged_in': None, 'status': None, 'error': '', 'since': 0, 'waking': 0, 'job_done': ''}
+HIST = collections.deque(maxlen=1200)        # 1 Std. alle 3 s
+HIST_MIN = collections.deque(maxlen=1440)    # 24 Std. pro Minute
+EVENTS = collections.deque(maxlen=60)        # Verlauf (Aufgewacht, Schlafen, Update …)
+_minute = {'key': 0, 'acc': []}
+
+
+def event(text, kind='info'):
+    EVENTS.appendleft({'t': time.time(), 'text': text, 'kind': kind})
+
+
+def sample_from(st):
+    mem = (st.get('mem_used') or 0) / max(1, st.get('mem_total') or 1) * 100
+    llama = st.get('llama') or {}
+    busy = (st.get('idle_seconds') or 99) < 10 and llama.get('state') == 'bereit'
+    return [round(time.time()), round(st.get('cpu') or 0, 1), round(mem, 1), st.get('temp') or 0,
+            (llama.get('tps') or 0) if busy else 0]
+
+
+def poll_loop(on_change=None):
+    prev_online, prev_job = None, ''
+    while True:
+        try:
+            code, st = mini_json('GET', '/api/status', timeout=4)
+            if code == 401:
+                with LOCK:
+                    STATE.update(online=True, logged_in=False, error='')
+                _, pub = mini_json('GET', '/api/state', timeout=4)
+                STATE['needs_password'] = bool(pub.get('needs_password'))
+            elif code == 200 and st.get('ok'):
+                s = sample_from(st)
+                with LOCK:
+                    STATE.update(online=True, logged_in=True, status=st, error='')
+                    HIST.append(s)
+                    key = s[0] // 60
+                    if _minute['key'] != key and _minute['acc']:
+                        acc = _minute['acc']
+                        HIST_MIN.append([_minute['key'] * 60] + [round(sum(x[i] for x in acc) / len(acc), 1) for i in range(1, 5)])
+                        _minute['acc'] = []
+                    _minute['key'] = key
+                    _minute['acc'].append(s)
+                if st.get('mac') and st['mac'] != CFG.get('mac') or st.get('ip') and st['ip'] != CFG.get('ip'):
+                    update_config(mac=st.get('mac') or CFG.get('mac'), ip=st.get('ip') or CFG.get('ip'))
+                job = (st.get('job') or {})
+                jname = job.get('name') or ''
+                if prev_job and not job.get('running') and jname == prev_job:
+                    STATE['job_done'] = jname
+                    event(jname + ' fertig', 'ok')
+                    if on_change:
+                        on_change('job', jname)
+                prev_job = jname if job.get('running') else ''
+            else:
+                with LOCK:
+                    STATE.update(online=True, error='Fehler %s' % code)
+        except ConnectionError as e:
+            with LOCK:
+                STATE.update(online=False, error=str(e))
+        if prev_online is not None and prev_online != STATE['online']:
+            event('Mini-PC ' + ('erreichbar' if STATE['online'] else 'schläft oder ist aus'), 'ok' if STATE['online'] else 'sleep')
+        prev_online = STATE['online']
+        if on_change:
+            on_change('status', None)
+        time.sleep(3 if STATE['online'] else 6)
+
+
+def history(seconds):
+    with LOCK:
+        if seconds <= 3600:
+            cut = time.time() - seconds
+            return [x for x in HIST if x[0] >= cut]
+        cut = time.time() - seconds
+        return [x for x in HIST_MIN if x[0] >= cut] + ([list(HIST[-1])] if HIST else [])
+
+
+def local_state():
+    with LOCK:
+        st = STATE.get('status') or {}
+        return {
+            'ok': True, 'version': VERSION, 'online': STATE['online'], 'logged_in': STATE['logged_in'],
+            'needs_password': STATE.get('needs_password', False), 'error': STATE['error'],
+            'waking': time.time() - STATE['waking'] < 120, 'status': st,
+            'config': {k: CFG.get(k) for k in PUBLIC_KEYS}, 'events': list(EVENTS)[:20],
+            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'gjob': dict(GJOB),
+        }
+
+
+# ---------------------------------------------------------------- Grafikkarten in diesem PC
+GPUS = [None]
+
+
+def detect_gpus():
+    if os.name != 'nt':
+        return []
+    try:
+        import subprocess
+        out = subprocess.run(['powershell', '-NoProfile', '-Command',
+                              'Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM | ConvertTo-Json'],
+                             capture_output=True, text=True, timeout=20, creationflags=0x08000000).stdout
+        data = json.loads(out or '[]')
+        data = data if isinstance(data, list) else [data]
+        res = []
+        for g in data:
+            name = (g.get('Name') or '').strip()
+            if not name or 'Basic' in name:
+                continue
+            dedicated = bool(re.search(r'RX\s*\d{4}|GeForce|RTX|GTX|Arc', name))
+            res.append({'name': name, 'dedicated': dedicated})
+        return res
+    except Exception:  # noqa: BLE001
+        return []
+
+
+
+# ---------------------------------------------------------------- Grafikkarte-Helfer (Bilder auf diesem PC)
+GPU_DIR = HOME / 'gpu'
+IMG_DIR = HOME / 'bilder'
+GJOB = {'running': False, 'name': '', 'percent': 0, 'text': '', 'error': ''}
+
+
+def gjob(p=None, text=None):
+    if p is not None:
+        GJOB['percent'] = int(max(0, min(100, p)))
+    if text is not None:
+        GJOB['text'] = text
+
+
+def http_get_json(url):
+    req = urllib.request.Request(url, headers={'User-Agent': 'ButchiesKIStudio/' + VERSION, 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode('utf-8'))
+
+
+def fetch(url, dest, p_from, p_to, label):
+    tmp = Path(str(dest) + '.part')
+    req = urllib.request.Request(url, headers={'User-Agent': 'ButchiesKIStudio/' + VERSION})
+    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, 'wb') as f:
+        total = int(r.headers.get('Content-Length') or 0)
+        done = 0
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+            done += len(chunk)
+            if total:
+                gjob(p_from + (p_to - p_from) * done / total, '%s: %.1f / %.1f GB' % (label, done / 1e9, total / 1e9))
+    os.replace(tmp, dest)
+
+
+def sd_exe():
+    for name in ('sd-cli.exe', 'sd.exe'):
+        hits = list((GPU_DIR / 'sd').rglob(name)) if (GPU_DIR / 'sd').exists() else []
+        if hits:
+            return hits[0]
+    return None
+
+
+def sd_model():
+    hits = list(GPU_DIR.glob('*.safetensors')) if GPU_DIR.exists() else []
+    return hits[0] if hits else None
+
+
+def gpu_ready():
+    return bool(sd_exe() and sd_model())
+
+
+def gpu_setup():
+    """stable-diffusion.cpp (Vulkan, läuft auf AMD/NVIDIA/Intel) + SD-Turbo-Modell auf diesen PC holen."""
+    import zipfile
+    GPU_DIR.mkdir(parents=True, exist_ok=True)
+    gjob(2, 'Suche stable-diffusion.cpp für Windows (Vulkan) …')
+    rel = http_get_json('https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest')
+    asset = next((a for a in rel.get('assets', []) if re.search(r'win', a['name'], re.I) and re.search(r'vulkan', a['name'], re.I)
+                  and re.search(r'x64', a['name'], re.I) and a['name'].endswith('.zip')), None)
+    if not asset:
+        raise RuntimeError('Kein Windows-Vulkan-Paket im neuesten stable-diffusion.cpp-Release gefunden')
+    z = GPU_DIR / asset['name']
+    fetch(asset['browser_download_url'], z, 3, 12, 'stable-diffusion.cpp')
+    target = GPU_DIR / 'sd'
+    if target.exists():
+        import shutil
+        shutil.rmtree(target, ignore_errors=True)
+    with zipfile.ZipFile(z) as zf:
+        zf.extractall(target)
+    z.unlink()
+    if not sd_exe():
+        raise RuntimeError('sd-cli.exe nicht im Paket gefunden')
+    gjob(13, 'Suche Bildmodell (SD Turbo) …')
+    info = http_get_json('https://huggingface.co/api/models/stabilityai/sd-turbo')
+    names = [x.get('rfilename', '') for x in info.get('siblings', [])]
+    pick = next((n for n in names if n.endswith('.safetensors') and '/' not in n and 'fp16' in n), None) or \
+        next((n for n in names if n.endswith('.safetensors') and '/' not in n), None)
+    if not pick:
+        raise RuntimeError('SD-Turbo-Modell nicht gefunden')
+    if not (GPU_DIR / pick).exists():
+        fetch('https://huggingface.co/stabilityai/sd-turbo/resolve/main/' + pick, GPU_DIR / pick, 14, 99, 'Bildmodell')
+    gjob(100, 'Fertig – Bilder entstehen jetzt auf deiner Grafikkarte')
+
+
+def gpu_image(prompt, width=512, height=512, steps=4):
+    import subprocess
+    IMG_DIR.mkdir(parents=True, exist_ok=True)
+    name = time.strftime('bild-%Y%m%d-%H%M%S-') + secrets.token_hex(3) + '.png'
+    out = IMG_DIR / name
+    exe = sd_exe()
+    gjob(5, 'Grafikkarte malt …')
+    p = subprocess.Popen([str(exe), '-m', str(sd_model()), '-p', prompt, '-W', str(width), '-H', str(height),
+                          '--steps', str(steps), '--cfg-scale', '1.0', '-o', str(out)], cwd=str(exe.parent),
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=0x08000000 if os.name == 'nt' else 0)
+    tail = []
+    for line in p.stdout:
+        tail = (tail + [line])[-20:]
+        m = re.search(r'(\d+)/(\d+)', line)
+        if m and int(m.group(2)):
+            gjob(10 + 85 * int(m.group(1)) / int(m.group(2)), 'Grafikkarte malt …')
+    if p.wait() or not out.exists():
+        raise RuntimeError('Bild fehlgeschlagen: ' + ''.join(tail)[-300:])
+    return name
+
+
+def run_gjob(name, fn, *args):
+    if GJOB['running']:
+        return False
+    GJOB.update(running=True, name=name, percent=0, text='', error='', result=None)
+
+    def go():
+        try:
+            GJOB['result'] = fn(*args)
+        except Exception as e:  # noqa: BLE001
+            GJOB['error'] = str(e)[:400]
+        finally:
+            GJOB['running'] = False
+    threading.Thread(target=go, daemon=True).start()
+    return True
+
+
+# ---------------------------------------------------------------- Chats (lokal gespeichert)
+def load_chats():
+    try:
+        return json.loads(CHATS.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+
+
+def save_chats(chats):
+    HOME.mkdir(parents=True, exist_ok=True)
+    tmp = CHATS.with_suffix('.tmp')
+    tmp.write_text(json.dumps(chats[:300], ensure_ascii=False), encoding='utf-8')
+    os.replace(tmp, CHATS)
+
+
+# ---------------------------------------------------------------- Lokaler Server
+MIME = {'.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+        '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8'}
+ACTIONS = {}      # vom Fenster-Teil gesetzt: show, hide_flyout, quit, autostart
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype='application/json; charset=utf-8', extra=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authed(self):
+        if self.headers.get('X-Token') == TOKEN:
+            return True
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        return (q.get('t') or [''])[0] == TOKEN       # für <audio src> (kann keine Kopfzeilen senden)
+
+    def _body(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        return self.rfile.read(n) if n else b''
+
+    def do_GET(self):
+        self.route('GET')
+
+    def do_POST(self):
+        self.route('POST')
+
+    def route(self, method):
+        path = urllib.parse.urlsplit(self.path).path
+        if path.startswith('/mini/'):
+            target = re.sub(r'([?&])t=[^&]*&?', r'\1', self.path[5:]).rstrip('?&')
+            return self.proxy(method, target) if self._authed() else self._send(403, {'ok': False})
+        if path.startswith('/local/'):
+            return self.local(method, path) if self._authed() or path == '/local/ping' else self._send(403, {'ok': False})
+        return self.static(path)
+
+    def static(self, path):
+        if path in ('/', ''):
+            path = '/index.html'
+        f = (UI / path.lstrip('/')).resolve()
+        if UI.resolve() not in f.parents or not f.is_file():
+            return self._send(404, b'nicht gefunden', 'text/plain')
+        self._send(200, f.read_bytes(), MIME.get(f.suffix, 'application/octet-stream'))
+
+    def local(self, method, path):
+        data = {}
+        if method == 'POST':
+            try:
+                data = json.loads(self._body() or b'{}')
+            except ValueError:
+                data = {}
+        if path == '/local/ping':
+            return self._send(200, {'ok': True, 'app': APP_NAME})
+        if path == '/local/show':
+            (ACTIONS.get('show') or (lambda: None))()
+            return self._send(200, {'ok': True})
+        if path == '/local/state':
+            return self._send(200, local_state())
+        if path == '/local/history':
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            secs = int((q.get('s') or ['600'])[0])
+            return self._send(200, {'ok': True, 'points': history(max(60, min(86400, secs)))})
+        if path == '/local/config' and method == 'POST':
+            clean = {k: v for k, v in data.items() if k in PUBLIC_KEYS}
+            update_config(**clean)
+            if 'autostart' in data and ACTIONS.get('autostart'):
+                ACTIONS['autostart'](bool(data['autostart']))
+            return self._send(200, {'ok': True, 'config': {k: CFG.get(k) for k in PUBLIC_KEYS}})
+        if path == '/local/wake':
+            return self._send(200, {'ok': wake()})
+        if path == '/local/chats':
+            if method == 'POST':
+                save_chats(data.get('chats') or [])
+                return self._send(200, {'ok': True})
+            return self._send(200, {'ok': True, 'chats': load_chats()})
+        if path == '/local/gpu_setup':
+            return self._send(200, {'ok': run_gjob('Grafikkarte einrichten', gpu_setup)})
+        if path == '/local/gpu_image':
+            prompt = str(data.get('prompt', '')).strip()[:1000]
+            if not prompt or not gpu_ready():
+                return self._send(400, {'ok': False, 'error': 'Grafikkarte nicht eingerichtet' if prompt else 'Bitte beschreiben, was auf dem Bild sein soll'})
+            w, h = int(data.get('width') or 512), int(data.get('height') or 512)
+            return self._send(200, {'ok': run_gjob('Bild', gpu_image, prompt, w, h, int(data.get('steps') or 4))})
+        if path.startswith('/local/bild/'):
+            f = (IMG_DIR / path.rsplit('/', 1)[1]).resolve()
+            if IMG_DIR.resolve() not in f.parents or not f.is_file():
+                return self._send(404, b'nicht gefunden', 'text/plain')
+            return self._send(200, f.read_bytes(), 'image/png')
+        if path == '/local/logout':
+            update_config(cookie='')
+            return self._send(200, {'ok': True})
+        if path in ('/local/quit', '/local/hide', '/local/hide_flyout', '/local/open', '/local/autostart_state'):
+            fn = ACTIONS.get(path.rsplit('/', 1)[1])
+            res = fn(data) if fn else None
+            return self._send(200, {'ok': True, 'result': res})
+        return self._send(404, {'ok': False})
+
+    def proxy(self, method, target):
+        body = self._body() if method == 'POST' else None
+        hdr = {'Content-Type': self.headers.get('Content-Type') or 'application/json'} if body is not None else {}
+        stream = target.startswith('/api/chat') or target.startswith('/api/stt') or target.startswith('/api/music/')
+        try:
+            conn, resp = mini_request(method, target, body, hdr, timeout=900 if stream else 30)
+        except ConnectionError:
+            return self._send(502, {'ok': False, 'error': 'Mini-PC nicht erreichbar – schläft er? Er wird geweckt …', 'offline': True})
+        try:
+            ctype = resp.getheader('Content-Type') or 'application/json'
+            if 'event-stream' in ctype:
+                self.send_response(resp.status)
+                self.send_header('Content-Type', ctype)
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Transfer-Encoding', 'chunked')
+                self.end_headers()
+                while True:
+                    line = resp.readline()
+                    if not line:
+                        break
+                    self.wfile.write(b'%x\r\n%s\r\n' % (len(line), line))
+                    self.wfile.flush()
+                self.wfile.write(b'0\r\n\r\n')
+                self.wfile.flush()
+            else:
+                self._send(resp.status, resp.read(), ctype)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            conn.close()
+
+
+def start_server(port=0):
+    srv = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    HOME.mkdir(parents=True, exist_ok=True)
+    (HOME / 'studio.port').write_text(str(srv.server_address[1]), encoding='ascii')
+    return srv.server_address[1]
+
+
+def other_instance():
+    """Läuft das Programm schon? Dann dort das Fenster zeigen und hier beenden."""
+    try:
+        port = int((HOME / 'studio.port').read_text(encoding='ascii').strip())
+        with urllib.request.urlopen('http://127.0.0.1:%d/local/ping' % port, timeout=1.5) as r:
+            if json.loads(r.read()).get('app') != APP_NAME:
+                return False
+        urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:%d/local/show' % port, data=b'{}', method='POST'), timeout=2)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+# ---------------------------------------------------------------- Taskleisten-Symbol
+THEME_COLORS = {'himmel': ('#0067c0', '#38a5f5'), 'sonne': ('#ea6a0c', '#ff9f43'), 'minze': ('#0b9a6d', '#2dd4a7'),
+                'lavendel': ('#6d3ae6', '#e0479e'), 'nacht': ('#38bdf8', '#818cf8')}
+
+
+def tray_image(text, state):
+    from PIL import Image, ImageDraw, ImageFont
+    size = 64
+    img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    a, b = THEME_COLORS.get(CFG.get('theme'), THEME_COLORS['himmel'])
+    if state == 'sleep':
+        a, b = '#6b7280', '#9ca3af'
+    elif state == 'error':
+        a, b = '#c42b1c', '#ef4444'
+    ca, cb = tuple(int(a[i:i + 2], 16) for i in (1, 3, 5)), tuple(int(b[i:i + 2], 16) for i in (1, 3, 5))
+    grad = Image.new('RGBA', (size, size))
+    for y in range(size):
+        t = y / (size - 1)
+        ImageDraw.Draw(grad).line([(0, y), (size, y)], fill=tuple(int(ca[i] + (cb[i] - ca[i]) * t) for i in range(3)) + (255,))
+    mask = Image.new('L', (size, size), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([2, 2, size - 3, size - 3], radius=16, fill=255)
+    img.paste(grad, (0, 0), mask)
+    font = None
+    for name in ('segoeuib.ttf', 'arialbd.ttf', 'DejaVuSans-Bold.ttf'):
+        try:
+            font = ImageFont.truetype(name, 34 if len(text) <= 2 else 26)
+            break
+        except OSError:
+            continue
+    font = font or ImageFont.load_default()
+    box = d.textbbox((0, 0), text, font=font)
+    d.text(((size - (box[2] - box[0])) / 2 - box[0], (size - (box[3] - box[1])) / 2 - box[1]), text, fill='white', font=font)
+    return img
+
+
+def tray_text():
+    st = STATE.get('status') or {}
+    if not STATE['online']:
+        return 'Zz', 'sleep', 'Mini-PC schläft oder ist aus'
+    if STATE['logged_in'] is False:
+        return '?', 'error', 'Bitte einmal anmelden'
+    cpu = int(round(st.get('cpu') or 0))
+    llama = st.get('llama') or {}
+    tip = '%s – Prozessor %d %%, %s' % (APP_NAME, cpu, 'KI bereit' if llama.get('state') == 'bereit' else 'KI: %s' % (llama.get('state') or '–'))
+    return str(min(cpu, 99)), 'ok', tip
+
+
+# ---------------------------------------------------------------- Fenster (nur Windows)
+NATIVE = [False]
+
+
+def autostart(on=None):
+    if os.name != 'nt':
+        return False
+    import winreg
+    key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Run', 0, winreg.KEY_ALL_ACCESS)
+    try:
+        if on is True:
+            winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, '"%s" --tray' % sys.executable)
+        elif on is False:
+            try:
+                winreg.DeleteValue(key, APP_NAME)
+            except OSError:
+                pass
+        try:
+            winreg.QueryValueEx(key, APP_NAME)
+            return True
+        except OSError:
+            return False
+    finally:
+        winreg.CloseKey(key)
+
+
+def work_area():
+    try:
+        from ctypes import wintypes
+        r = wintypes.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0)
+        scale = (ctypes.windll.user32.GetDpiForSystem() or 96) / 96
+        return r.left / scale, r.top / scale, r.right / scale, r.bottom / scale
+    except Exception:  # noqa: BLE001
+        return 0, 0, 1920, 1040
+
+
+def run_native(port, start_hidden=False):
+    import webview
+    import pystray
+    NATIVE[0] = True
+    url = 'http://127.0.0.1:%d/index.html#%s' % (port, TOKEN)
+    furl = 'http://127.0.0.1:%d/tray.html#%s' % (port, TOKEN)
+    quitting = [False]
+
+    class Api:
+        def quit(self):
+            do_quit()
+
+        def minimize(self):
+            main.minimize()
+
+    main = webview.create_window(APP_NAME, url, width=1400, height=900, min_size=(980, 640), js_api=Api(),
+                                 hidden=start_hidden, background_color='#f3f7fc', text_select=True)
+    fw, fh = 400, 470
+    l, t, r, b = work_area()
+    flyout = webview.create_window(APP_NAME + ' – Status', furl, width=fw, height=fh, x=int(r - fw - 12), y=int(b - fh - 12),
+                                   frameless=True, on_top=True, hidden=True, resizable=False, js_api=Api(),
+                                   background_color='#ffffff')
+    fly_open = [False]
+
+    def show_main(*_):
+        hide_flyout()
+        main.show()
+        main.restore()
+        try:
+            main.evaluate_js('window.onShown && window.onShown()')
+        except Exception:  # noqa: BLE001
+            pass
+
+    def hide_flyout(*_):
+        if fly_open[0]:
+            fly_open[0] = False
+            flyout.hide()
+
+    def toggle_flyout(*_):
+        if fly_open[0]:
+            return hide_flyout()
+        l, t, r, b = work_area()
+        flyout.move(int(r - fw - 12), int(b - fh - 12))
+        flyout.show()
+        fly_open[0] = True
+        try:
+            flyout.evaluate_js('window.onShown && window.onShown()')
+        except Exception:  # noqa: BLE001
+            pass
+
+    def do_quit(*_):
+        quitting[0] = True
+        try:
+            icon.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        for w in (flyout, main):
+            try:
+                w.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+        os._exit(0)
+
+    def on_closing():
+        if quitting[0]:
+            return True
+        if CFG.get('close_to_tray', True):
+            main.hide()
+            return False
+        # Abschied-Animation läuft im Fenster, danach ruft es api.quit()
+        try:
+            main.evaluate_js('window.playBye && window.playBye()')
+        except Exception:  # noqa: BLE001
+            return True
+        return False
+    main.events.closing += on_closing
+
+    def power(action):
+        def go(*_):
+            if action == 'wake':
+                wake()
+                return
+            try:
+                mini_json('POST', '/api/system/' + action, {})
+            except ConnectionError:
+                pass
+        return go
+
+    ACTIONS.update(show=lambda: show_main(), hide_flyout=lambda d=None: hide_flyout(), open=lambda d=None: show_main(),
+                   quit=lambda d=None: do_quit(), hide=lambda d=None: main.hide(), autostart=autostart,
+                   autostart_state=lambda d=None: autostart())
+
+    menu = pystray.Menu(
+        pystray.MenuItem('Schnell-Fenster', toggle_flyout, default=True, visible=False),
+        pystray.MenuItem(APP_NAME + ' öffnen', show_main),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem('Aufwecken', power('wake')),
+        pystray.MenuItem('Schlafen legen', power('sleep')),
+        pystray.MenuItem('Neu starten', power('reboot')),
+        pystray.MenuItem('Herunterfahren', power('shutdown')),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem('Beenden', lambda *_: (show_main(), main.evaluate_js('window.playBye && window.playBye()'))),
+    )
+    icon = pystray.Icon('ButchiesKI', tray_image('…', 'ok'), APP_NAME, menu)
+    last = [None]
+
+    def on_change(kind, info):
+        if kind == 'job' and CFG.get('notify', True):
+            try:
+                icon.notify(str(info) + ' ist fertig.', APP_NAME)
+            except Exception:  # noqa: BLE001
+                pass
+        txt, state, tip = tray_text()
+        key = (txt, state, CFG.get('theme'))
+        if key != last[0]:
+            last[0] = key
+            try:
+                icon.icon = tray_image(txt, state)
+            except Exception:  # noqa: BLE001
+                pass
+        icon.title = tip[:120]
+    POLL_HOOK[0] = on_change
+    icon.run_detached()
+    webview.start(gui='edgechromium', private_mode=False, storage_path=str(HOME / 'webview'))
+
+
+POLL_HOOK = [None]
+
+
+def check_native():
+    """Wird im GitHub-Build auf echtem Windows ausgeführt: alles da, was das Fenster braucht?"""
+    ok = True
+    for mod in ('webview', 'pystray', 'PIL'):
+        try:
+            __import__(mod)
+            print('ok  ', mod)
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            print('FEHLT', mod, e)
+    try:
+        HOME.mkdir(parents=True, exist_ok=True)
+        tray_image('42', 'ok').save(str(HOME / 'tray-test.png'))
+        tray_image('Zz', 'sleep')
+        print('ok   Taskleisten-Symbol')
+    except Exception as e:  # noqa: BLE001
+        ok = False
+        print('FEHLER Symbol', e)
+    for f in ('index.html', 'tray.html', 'fonts/outfit-latin-wght-normal.woff2'):
+        if not (UI / f).is_file():
+            ok = False
+            print('FEHLT', f)
+    print('native ok' if ok else 'native FEHLER')
+    return ok
+
+
+def retire_old_tray():
+    """Altes PowerShell-Taskleisten-Programm (bis 0.4.x) beenden und aus dem Autostart nehmen."""
+    if os.name != 'nt':
+        return
+    try:
+        import subprocess
+        subprocess.run(['powershell', '-NoProfile', '-Command',
+                        "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | "
+                        "Where-Object { $_.CommandLine -match 'Butchies-KI\\.ps1' } | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"],
+                       capture_output=True, timeout=20, creationflags=0x08000000)
+        startup = Path(os.environ.get('APPDATA', '')) / 'Microsoft/Windows/Start Menu/Programs/Startup/Butchies KI.lnk'
+        if startup.exists():
+            startup.unlink()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def main():
+    args = sys.argv[1:]
+    if '--check-native' in args:
+        sys.exit(0 if check_native() else 1)
+    port = int(args[args.index('--port') + 1]) if '--port' in args else 0
+    if '--no-window' not in args and other_instance():
+        return
+    port = start_server(port)
+    threading.Thread(target=lambda: poll_loop(lambda k, i: POLL_HOOK[0] and POLL_HOOK[0](k, i)), daemon=True).start()
+    threading.Thread(target=lambda: GPUS.__setitem__(0, detect_gpus()), daemon=True).start()
+    threading.Thread(target=retire_old_tray, daemon=True).start()
+    event(APP_NAME + ' gestartet', 'ok')
+    if '--no-window' in args or os.name != 'nt':
+        print('Oberfläche: http://127.0.0.1:%d/index.html#%s' % (port, TOKEN), flush=True)
+        try:
+            while True:
+                time.sleep(3600)
+        except KeyboardInterrupt:
+            return
+    run_native(port, start_hidden='--tray' in args)
+
+
+if __name__ == '__main__':
+    main()

@@ -169,7 +169,7 @@ $worker = {
   }
   function Anmelden {
     if (-not $sync.Password) { $sync.State = "anmelden"; return $false }
-    $r = Anfrage "POST" "/api/login" @{ password = $sync.Password } 5000
+    $r = Anfrage "POST" "/api/login" @{ password = $sync.Password; remember = $true } 5000
     if ($r.Code -eq 200) {
       $sync.LoginError = ""
       if ($sync.Remember) { $sync.AcceptedPassword = $sync.Password }
@@ -429,10 +429,16 @@ $BarWidth = 318.0
 function Brush($hex) { (New-Object Windows.Media.BrushConverter).ConvertFromString($hex) }
 
 function OeffneOberflaeche {
+  # weckt den Mini-PC (Weckseite) und öffnet die Oberfläche als eigenes Edge-Fenster
   $sync.Queue.Enqueue("wake") | Out-Null
-  $desktop = Join-Path $cfgDir "desktop-app\Butchies-KI-Studio.exe"
-  if (Test-Path $desktop) { Start-Process -FilePath $desktop }
-  else { [Windows.Forms.MessageBox]::Show("Die Desktop-App fehlt. Führe den aktuellen Butchies-KI-Installer aus.", "Butchies KI Studio") | Out-Null }
+  $acc = (WindowsDesign).Accent.TrimStart("#")
+  $url = "http://localhost:8765/?accent=$acc"
+  $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($edge) {
+    $prof = Join-Path $cfgDir "edge-profil"
+    $origins = "http://$($sync.Host),http://$($sync.Host).local" + $(if ($sync.Ip) { ",http://$($sync.Ip)" } else { "" })
+    Start-Process $edge -ArgumentList "--app=$url", "--user-data-dir=`"$prof`"", "--window-size=1400,900", "--unsafely-treat-insecure-origin-as-secure=$origins"
+  } else { Start-Process $url }
 }
 
 function ZeigeFenster {

@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 windows/downloads/
+windows/app/dist/
+windows/app/build/
+windows/app/*.spec
+__pycache__/

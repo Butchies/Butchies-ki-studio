@@ -25,7 +25,7 @@ import ipaddress
 import hmac
 import html
 import http.client
-import json
+import json, math
 import os
 import re
 import secrets
@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.4.34"
+VERSION = "0.5.4"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -65,15 +65,71 @@ USER_AGENT = "ButchiesKIStudio/" + VERSION
 # (passend zu "pattern"), damit kleine Namensänderungen nicht alles kaputt machen.
 CATALOG = [
     {
+        "id": "inkling-2-mini",
+        "name": "Inkling 2 Mini",
+        "repo": "ggml-org/Inkling-2-Mini-GGUF",
+        "pattern": "Inkling-2-Mini-IQ4_NL.gguf",
+        "size_gb": 17.6,
+        "desc": "Allrounder von Thinking Machines – stark beim Programmieren, liest Bilder. Apache 2.0.",
+        "default": True,
+        "recommended": True,
+        "temperature": 0.7,
+        "top_p": 0.95,
+        "mmproj": "mmproj-Inkling-2-Mini-Q8_0.gguf",
+        "mmproj_gb": 0.35,
+        "variants": [
+            {
+                "label": "IQ4_NL – ausgewogen",
+                "pattern": "Inkling-2-Mini-IQ4_NL.gguf",
+                "size_gb": 17.6,
+                "stars": 5,
+                "rec": True,
+                "speed": "8–12 W/s"
+            },
+            {
+                "label": "Q8_0 – beste Qualität",
+                "pattern": "Inkling-2-Mini-Q8_0.gguf",
+                "size_gb": 27.8,
+                "stars": 4,
+                "speed": "5–8 W/s"
+            }
+        ]
+    },
+    {
         "id": "qwen3-coder-30b",
         "name": "Qwen3-Coder 30B-A3B",
         "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
         "pattern": "Q4_K_M.gguf",
-        "size_gb": 17.3,
-        "desc": "Hauptmodell fürs Programmieren (Standard). MoE – läuft auf dem Prozessor gut.",
-        "default": True,
+        "size_gb": 18.6,
+        "desc": "Spezialist fürs Programmieren – am schnellsten auf dem Mini-PC. Apache 2.0.",
+        "default": False,
+        "recommended": True,
         "temperature": 0.7,
         "top_p": 0.8,
+        "variants": [
+            {
+                "label": "Q4_K_M – schnell",
+                "pattern": "Q4_K_M.gguf",
+                "size_gb": 18.6,
+                "stars": 5,
+                "rec": True,
+                "speed": "12–18 W/s"
+            },
+            {
+                "label": "Q6_K – genauer",
+                "pattern": "Q6_K.gguf",
+                "size_gb": 25.1,
+                "stars": 4,
+                "speed": "9–13 W/s"
+            },
+            {
+                "label": "Q8_0 – beste Qualität",
+                "pattern": "Q8_0.gguf",
+                "size_gb": 32.5,
+                "stars": 3,
+                "speed": "7–10 W/s"
+            }
+        ]
     },
     {
         "id": "gpt-oss-20b",
@@ -81,22 +137,21 @@ CATALOG = [
         "repo": "unsloth/gpt-oss-20b-GGUF",
         "pattern": "Q4_K_M.gguf",
         "size_gb": 11.6,
-        "desc": "Allrounder mit Denk-Modus, etwas kleiner und schneller.",
+        "desc": "Denkt gründlich, gut für Recherche – Denk-Stufe einstellbar. Apache 2.0.",
         "default": False,
         "temperature": 1.0,
         "top_p": 1.0,
-    },
-    {
-        "id": "qwen3-8b",
-        "name": "Qwen3 8B",
-        "repo": "Qwen/Qwen3-8B-GGUF",
-        "pattern": "Q4_K_M.gguf",
-        "size_gb": 5.0,
-        "desc": "Klein und schnell für kurze Fragen.",
-        "default": False,
-        "temperature": 0.7,
-        "top_p": 0.8,
-    },
+        "variants": [
+            {
+                "label": "Original (MXFP4)",
+                "pattern": "Q4_K_M.gguf",
+                "size_gb": 11.6,
+                "stars": 4,
+                "rec": True,
+                "speed": "12–15 W/s"
+            }
+        ]
+    }
 ]
 
 DEFAULT_CONFIG = {
@@ -177,9 +232,6 @@ STUDIO_BOTS = [
         "eckig, motivisch passend; Farbintensität klären. Bei reiner Schriftentfernung Motiv und Farben "
         "erhalten. 4K-Hauptvideo 3840×2160, Short 1080×1920; YouTube-Beschreibung auf Deutsch."
     )},
-    {"id": "yue", "name": "YuE2-Musikgenerator",
-     "desc": "Lokaler CPU-Test auf dem Linux-Mini-PC. Modelle lädt YuE2 beim ersten Render.",
-     "size_gb": 0, "speed": "langsam"},
     {"id": "video", "name": "Video & YouTube", "text": "Erstelle Storyboards, Shotlisten, Schnittpläne, Titel und Videobeschreibungen für das gewünschte Format."},
 ]
 
@@ -958,45 +1010,72 @@ def install_llama(p_from=0, p_to=100, upgrade_only=False):
 # --- Modelle -----------------------------------------------------------------
 
 def catalog_entry(mid):
+    base = str(mid).split("@", 1)[0]
     for m in CATALOG:
-        if m["id"] == mid:
+        if m["id"] == base:
             return m
     return None
+
+
+def catalog_variant(mid, variant=None):
+    """Katalog-Eintrag + gewählte Größen-Variante ("id@1" oder variant=1; sonst die empfohlene)."""
+    m = catalog_entry(mid)
+    if not m:
+        return None, None
+    vs = m.get("variants") or [{"label": m.get("pattern"), "pattern": m["pattern"], "size_gb": m.get("size_gb", 0), "rec": True}]
+    if variant is None and "@" in str(mid):
+        variant = str(mid).split("@", 1)[1]
+    try:
+        v = vs[int(variant)]
+    except (TypeError, ValueError, IndexError):
+        v = next((x for x in vs if x.get("rec")), vs[0])
+    return m, v
 
 
 def find_hf_file(repo, pattern):
     info = http_json("https://huggingface.co/api/models/" + repo)
     names = [s.get("rfilename", "") for s in info.get("siblings", [])]
     cands = [n for n in names if n.lower().endswith(pattern.lower()) and "/" not in n]
-    # "UD-"-Varianten (andere Quantisierung) nur, wenn nichts anderes passt
-    plain = [n for n in cands if "UD-" not in n]
+    # "UD-"-Varianten (andere Quantisierung) nur, wenn nichts anderes passt oder ausdrücklich gewünscht
+    plain = [n for n in cands if "UD-" not in n or "UD-" in pattern]
     pick = (plain or cands)
     if not pick:
         raise RuntimeError("Im Repo %s keine Datei *%s gefunden" % (repo, pattern))
     return sorted(pick, key=len)[0]
 
 
-def download_model(mid, p_from=0, p_to=100, activate=False):
-    m = catalog_entry(mid)
+def download_model(mid, p_from=0, p_to=100, activate=False, variant=None):
+    m, v = catalog_variant(mid, variant)
     if not m:
-        raise RuntimeError("Unbekanntes Modell: " + mid)
+        raise RuntimeError("Unbekanntes Modell: " + str(mid))
     JOB.progress(p_from, "Suche %s auf Hugging Face …" % m["name"])
-    fname = find_hf_file(m["repo"], m["pattern"])
+    fname = find_hf_file(m["repo"], v["pattern"])
+    proj = find_hf_file(m["repo"], m["mmproj"]) if m.get("mmproj") else ""
     os.makedirs(MODEL_DIR, exist_ok=True)
+    need = (v.get("size_gb") or m.get("size_gb", 0)) + (m.get("mmproj_gb", 0) if proj else 0)
     free = shutil.disk_usage(MODEL_DIR).free
-    if free < m["size_gb"] * 1e9 * 1.05:
-        raise RuntimeError("Zu wenig Platz auf der SSD (%s frei, %s nötig)" % (gb(free), "%.1f GB" % m["size_gb"]))
-    url = "https://huggingface.co/%s/resolve/main/%s" % (m["repo"], fname)
+    if free < need * 1e9 * 1.05:
+        raise RuntimeError("Zu wenig Platz auf der SSD (%s frei, %s nötig)" % (gb(free), "%.1f GB" % need))
     dest = os.path.join(MODEL_DIR, fname)
     span = p_to - p_from
+    part = 0.97 if proj else 1.0
 
     def prog(frac, done, total):
-        JOB.progress(p_from + span * frac, "%s: %s / %s" % (m["name"], gb(done), gb(total)))
+        JOB.progress(p_from + span * part * frac, "%s: %s / %s" % (m["name"], gb(done), gb(total)))
 
     if not os.path.exists(dest):
-        download(url, dest, prog)
+        download("https://huggingface.co/%s/resolve/main/%s" % (m["repo"], fname), dest, prog)
+    meta = {"id": m["id"], "name": m["name"], "repo": m["repo"], "variant": v.get("label", "")}
+    if proj:
+        # Bild-Teil (mmproj) liegt neben dem Modell, Name beginnt mit "mmproj-" -> taucht nicht als eigenes Modell auf
+        pdest = os.path.join(MODEL_DIR, proj if proj.startswith("mmproj") else "mmproj-" + proj)
+        if not os.path.exists(pdest):
+            JOB.progress(p_from + span * part, "%s: Bild-Teil laden …" % m["name"])
+            download("https://huggingface.co/%s/resolve/main/%s" % (m["repo"], proj), pdest,
+                     lambda f, d, t: JOB.progress(p_from + span * (part + (1 - part) * f), "Bild-Teil: %s / %s" % (gb(d), gb(t))))
+        meta["mmproj"] = os.path.basename(pdest)
     with open(dest + ".json", "w", encoding="utf-8") as f:
-        json.dump({"id": m["id"], "name": m["name"], "repo": m["repo"]}, f)
+        json.dump(meta, f)
     log("Modell bereit: %s (%s)" % (m["name"], fname))
     if activate or not CONFIG.get("active_model"):
         CONFIG["active_model"] = fname
@@ -1011,7 +1090,7 @@ def installed_models():
     except OSError:
         return out
     for fn in files:
-        if not fn.endswith(".gguf"):
+        if not fn.endswith(".gguf") or fn.startswith("mmproj"):
             continue
         meta = {}
         try:
@@ -1025,8 +1104,22 @@ def installed_models():
             "name": meta.get("name", fn),
             "size": os.path.getsize(os.path.join(MODEL_DIR, fn)),
             "active": fn == CONFIG.get("active_model"),
+            "variant": meta.get("variant", ""),
+            "vision": bool(meta.get("mmproj") and os.path.exists(os.path.join(MODEL_DIR, meta["mmproj"]))),
         })
     return out
+
+
+def active_mmproj():
+    """Bild-Teil (mmproj) des aktiven Modells, falls vorhanden – dann kann die Haupt-KI selbst Bilder lesen."""
+    fn = CONFIG.get("active_model") or ""
+    try:
+        with open(os.path.join(MODEL_DIR, fn + ".json"), encoding="utf-8") as f:
+            proj = json.load(f).get("mmproj") or ""
+    except (OSError, ValueError):
+        return ""
+    path = os.path.join(MODEL_DIR, os.path.basename(proj)) if proj else ""
+    return path if path and os.path.exists(path) else ""
 
 
 def model_meta(fn):
@@ -1062,7 +1155,7 @@ def first_setup(model_id=None):
         models, custom = [model_id], []
     installed = installed_models()
     have = {m["id"] for m in installed} | {m["file"] for m in installed}
-    todo = [m for m in models if m not in have] + [u for u in custom if os.path.basename(parse_hf_url(u)[2]) not in have]
+    todo = [m for m in models if m.split("@", 1)[0] not in have] + [u for u in custom if os.path.basename(parse_hf_url(u)[2]) not in have]
     n = max(1, len(todo))
     for i, item in enumerate(todo):
         a, b = 8 + 80 * i / n, 8 + 80 * (i + 1) / n
@@ -1149,6 +1242,9 @@ class Llama:
                     self.state = "nicht eingerichtet"
                     return
                 extra = ["-c", str(int(CONFIG.get("ctx", 16384)))]
+                proj = active_mmproj()
+                if proj:
+                    extra += ["--mmproj", proj]
             cmd = [
                 binary, "-m", path,
                 "--host", "127.0.0.1", "--port", str(self.port),
@@ -1281,9 +1377,12 @@ EXTENSIONS = [
     {"id": "images", "name": "Bilder erzeugen",
      "desc": "Bilder aus Text erzeugen (Stable Diffusion Turbo, 512×512). Auf dem Mini-PC langsam – grob eine halbe bis mehrere Minuten pro Bild.",
      "size_gb": 5.3, "speed": "langsam"},
-    {"id": "rea", "name": "REA – Reverse Engineer Anything",
-     "desc": "Installiert das lokale Analysewerkzeug auf dem Mini-PC. Die Nutzung erfolgt über die Linux-Konsole.",
-     "size_gb": 0, "speed": ""},
+    {"id": "music", "name": "Musik (ACE-Step 1.5)",
+     "desc": "Fertige Songs mit Gesang aus Liedtext und Stil – auch auf Deutsch. MIT-Lizenz, mit lizenzfreier Musik trainiert. Auf dem Mini-PC einige Minuten pro Song.",
+     "size_gb": 5.7, "speed": "mittel"},
+    {"id": "rea", "name": "Programme analysieren (REA)",
+     "desc": "Zieh eine .exe, .dll, .apk oder App in den Chat und frag, wie etwas funktioniert. Nur für eigene Software.",
+     "size_gb": 0.3, "speed": ""},
     {"id": "video", "name": "Videos erzeugen",
      "desc": "Kommt später. Ohne starke Grafikkarte würde ein kurzer Clip Stunden dauern.",
      "size_gb": 0, "speed": "coming_soon"},
@@ -1519,84 +1618,189 @@ def install_rea():
         os.rename(bundle, ext_path("rea"))
 
 
-YUE_SOURCE = "https://github.com/multimodal-art-projection/YuE.git@1116bea76032bee5668e5f097294d082fa0b84f0"
-YUE_SONGS = os.path.join(DATA_DIR, "songs")
+# ---------------------------------------------------------------------------
+# REA im Chat: REA läuft als MCP-Server (stdio, JSON-RPC). Die KI ruft ausgewählte Werkzeuge
+# auf (Datei öffnen, Texte/Funktionen suchen, Code entschlüsseln …) und bekommt die Ergebnisse.
+# ---------------------------------------------------------------------------
+UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
+REA_TOOLS = ("binary_session", "open_binary", "close_binary", "inspect_binary_layout", "inventory_artifact",
+             "inspect_artifact", "list_strings", "search_strings", "list_names", "list_procedures",
+             "search_procedures", "procedure_pseudo_code", "analyze_function", "procedure_callers",
+             "procedure_callees", "xrefs", "analyze_javascript_application", "trace_application_feature",
+             "get_evidence_bundle")
 
 
-def install_yue():
+class McpClient:
+    def __init__(self, cmd):
+        self.cmd = cmd
+        self.proc = None
+        self.lock = threading.Lock()
+        self.nid = 0
+        self.tools = []
+
+    def _send(self, msg):
+        self.proc.stdin.write((json.dumps(msg) + "\n").encode("utf-8"))
+        self.proc.stdin.flush()
+
+    def _call(self, method, params=None, timeout=600):
+        self.nid += 1
+        rid = self.nid
+        self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}})
+        end = time.time() + timeout
+        while time.time() < end:
+            line = self.proc.stdout.readline()
+            if not line:
+                raise RuntimeError("REA wurde beendet")
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("id") == rid:
+                if "error" in msg:
+                    raise RuntimeError(str(msg["error"].get("message", msg["error"]))[:500])
+                return msg.get("result", {})
+        raise RuntimeError("REA antwortet nicht (Zeitlimit)")
+
+    def start(self):
+        if self.proc and self.proc.poll() is None:
+            return
+        env = dict(os.environ, NO_COLOR="1")
+        os.makedirs(UPLOAD_DIR, exist_ok=True)
+        logf = open(os.path.join(DATA_DIR, "rea.log"), "ab")
+        self.proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logf,
+                                     env=env, cwd=UPLOAD_DIR, start_new_session=True)
+        self._call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                  "clientInfo": {"name": "butchies-ki-studio", "version": VERSION}}, 120)
+        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.tools = self._call("tools/list", {}, 60).get("tools", [])
+
+    def openai_tools(self):
+        with self.lock:
+            self.start()
+            out = []
+            for t in self.tools:
+                if t.get("name") in REA_TOOLS:
+                    out.append({"type": "function", "function": {
+                        "name": "rea_" + t["name"], "description": (t.get("description") or "")[:600],
+                        "parameters": t.get("inputSchema") or {"type": "object", "properties": {}}}})
+            return out
+
+    def call_tool(self, name, args):
+        with self.lock:
+            self.start()
+            res = self._call("tools/call", {"name": name, "arguments": args or {}}, 900)
+        parts = [c.get("text", "") for c in res.get("content", []) if c.get("type") == "text"]
+        text = "\n".join(parts) or json.dumps(res.get("structuredContent") or res, ensure_ascii=False)
+        return text[:12000] + ("\n… (gekürzt)" if len(text) > 12000 else ""), not res.get("isError")
+
+
+REA = McpClient([ext_path("rea", "rea"), "mcp"])
+REA_PROMPT = (
+    "\n\nDu kannst Programme mit REA-Werkzeugen (Namen beginnen mit rea_) untersuchen. Hochgeladene Dateien liegen "
+    "unter dem genannten Pfad auf dem Mini-PC. Öffne die Datei zuerst, arbeite dich dann gezielt vor (Texte, Funktionen, "
+    "Pseudocode) und erkläre am Ende verständlich auf Deutsch, wie es funktioniert – mit Belegen (Funktionsnamen, "
+    "Adressen, Strings). Nutze höchstens 8 Werkzeug-Aufrufe. Analysiere nur Software, die dem Nutzer gehört oder die er "
+    "untersuchen darf."
+)
+
+
+ACE_REPO = "https://github.com/ServeurpersoCom/acestep.cpp.git"
+ACE_HF = "Serveurperso/ACE-Step-1.5-GGUF"
+# Für den Mini-PC (nur Prozessor): kleines Sprachmodell 1.7B + Turbo-Synthese (8 Schritte)
+ACE_FILES = ["acestep-5Hz-lm-1.7B-Q8_0.gguf", "Qwen3-Embedding-0.6B-Q8_0.gguf",
+             "acestep-v15-turbo-Q8_0.gguf", "vae-BF16.gguf"]
+SONGS = os.path.join(DATA_DIR, "songs")
+
+
+def ace_bin(name):
+    return find_file(ext_path("music", "acestep.cpp", "build"), [name])
+
+
+def install_music():
     if DRYRUN:
-        raise RuntimeError("YuE2-Installation ist im Testmodus deaktiviert.")
-    if ext_installed("yue"):
-        return
-    JOB.progress(5, "Bereite Python für YuE2 vor …")
-    code, output = run(["apt-get", "install", "-y", "python3.12-venv", "time"], timeout=600)
-    if code:
-        raise RuntimeError("Linux-Pakete für YuE2: " + output[-600:])
-    root = ext_path("yue")
-    os.makedirs(root, exist_ok=True)
-    env_dir = os.path.join(root, "venv")
-    python = os.path.join(env_dir, "bin", "python")
-    commands = [
-        (20, ["python3.12", "-m", "venv", env_dir]),
-        (35, [python, "-m", "pip", "install", "--index-url", "https://download.pytorch.org/whl/cpu", "torch==2.10.0"]),
-        (60, [python, "-m", "pip", "install", "git+" + YUE_SOURCE]),
-        (85, [python, "-m", "yue2.cli", "--help"]),
-    ]
-    for progress, command in commands:
-        JOB.progress(progress, "Installiere und prüfe YuE2 (CPU) …")
-        code, output = run(command, timeout=1800)
-        if code:
-            raise RuntimeError("YuE2-Installation fehlgeschlagen: " + output[-700:])
-    if not os.access(os.path.join(env_dir, "bin", "yue2"), os.X_OK):
-        raise RuntimeError("YuE2-Kommando fehlt nach der Installation.")
-    ext_mark("yue", {"device": "cpu"})
+        raise RuntimeError("Musik-Installation ist im Testmodus deaktiviert.")
+    d = ext_path("music")
+    os.makedirs(d, exist_ok=True)
+    apt_install(["build-essential", "cmake", "git", "libopenblas-dev", "pkg-config"], 1, 10)
+    src = ext_path("music", "acestep.cpp")
+    if os.path.isdir(src):
+        shutil.rmtree(src)
+    JOB.progress(11, "Lade ACE-Step-Quelltext …")
+    if run_streaming(["git", "clone", "--depth", "1", "--recurse-submodules", "--shallow-submodules", ACE_REPO, src],
+                     lambda l: None) != 0:
+        raise RuntimeError("git clone acestep.cpp fehlgeschlagen")
+    JOB.progress(15, "Baue ACE-Step (dauert einige Minuten) …")
+    if run_streaming(["cmake", "-S", src, "-B", os.path.join(src, "build"), "-DCMAKE_BUILD_TYPE=Release",
+                      "-DGGML_BLAS=ON", "-DGGML_BLAS_VENDOR=OpenBLAS"], lambda l: None) != 0:
+        raise RuntimeError("cmake (acestep.cpp) fehlgeschlagen")
+
+    def on_line(line):
+        m = re.search(r"\[\s*(\d+)%\]", line)
+        if m:
+            JOB.progress(15 + 40 * int(m.group(1)) / 100, "Baue ACE-Step … %s %%" % m.group(1))
+
+    if run_streaming(["cmake", "--build", os.path.join(src, "build"), "-j", str(os.cpu_count() or 4), "--config", "Release"],
+                     on_line) != 0:
+        raise RuntimeError("Bauen von acestep.cpp fehlgeschlagen")
+    if not ace_bin("ace-lm") or not ace_bin("ace-synth"):
+        raise RuntimeError("ace-lm / ace-synth wurden nicht gebaut")
+    models = ext_path("music", "models")
+    os.makedirs(models, exist_ok=True)
+    for i, fn in enumerate(ACE_FILES):
+        hf_download(ACE_HF, fn, models, 56 + 43 * i / len(ACE_FILES), 56 + 43 * (i + 1) / len(ACE_FILES), "Musik-Modell " + fn)
+    ext_mark("music", {"files": ACE_FILES})
 
 
-def render_yue(name):
-    if DRYRUN or not ext_installed("yue"):
-        raise RuntimeError("YuE2 ist nicht für einen Render eingerichtet.")
-    os.makedirs(YUE_SONGS, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".render-", dir=YUE_SONGS) as work:
-        request = os.path.join(work, "request.json")
-        output_dir = os.path.join(work, "song")
-        stats = os.path.join(work, "stats")
-        with open(request, "w", encoding="utf-8") as handle:
-            json.dump({"style": "English, melodic house, 125 BPM, warm soulful female alto, clean bass",
-                       "lyrics": "[Chorus]\nFeel the rhythm in the night\nLet it carry us tonight",
-                       "cot": "off", "seed": 831001}, handle)
-        command = ["/usr/bin/time", "-f", "%e %M", "-o", stats,
-                   ext_path("yue", "venv", "bin", "yue2"), "generate",
-                   "--request", request, "--device", "cpu", "--output", output_dir]
-        env = dict(os.environ, HF_HOME=ext_path("yue", "models"),
-                   OMP_NUM_THREADS=str(min(8, os.cpu_count() or 1)))
-        JOB.progress(10, "YuE2 lädt bei Bedarf Modelle und rendert den Refrain …")
-        output_log = os.path.join(DATA_DIR, "yue2.log")
-        with open(output_log, "wb") as handle:
-            with subprocess.Popen(command, env=env, stdout=handle, stderr=subprocess.STDOUT,
-                                  start_new_session=True) as process:
-                try:
-                    result = process.wait(timeout=7200)
-                except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    raise RuntimeError("YuE2 hat das Zeitlimit von zwei Stunden erreicht.")
-        audio = os.path.join(output_dir, "audio.flac")
-        if result or not os.path.isfile(audio):
-            raise RuntimeError("YuE2 hat keine Audiodatei erzeugt. Details im Serverprotokoll yue2.log.")
-        wav = os.path.join(work, "audio.wav")
-        code, output = run([ext_path("yue", "venv", "bin", "python"), "-c",
-                           "import soundfile as sf,sys; a,r=sf.read(sys.argv[1]); sf.write(sys.argv[2],a,r)",
-                           audio, wav], timeout=120)
-        if code:
-            raise RuntimeError("WAV-Konvertierung fehlgeschlagen: " + output[-500:])
-        seconds, kib = read_file(stats).split()
-        with open(os.path.join(work, "result.json"), "w", encoding="utf-8") as handle:
-            json.dump({"file": name + ".wav", "seconds": float(seconds), "peak_mib": round(int(kib) / 1024)}, handle)
-        os.replace(wav, os.path.join(YUE_SONGS, name + ".wav"))
-        os.replace(os.path.join(work, "result.json"), os.path.join(YUE_SONGS, "latest.json"))
+def song_list():
+    try:
+        rows = [json.loads(read_file(os.path.join(SONGS, f), "{}")) for f in os.listdir(SONGS) if f.endswith(".json")]
+    except OSError:
+        return []
+    return sorted([r for r in rows if r.get("id")], key=lambda r: -r.get("created", 0))
+
+
+def render_song(sid, caption, lyrics, duration, language):
+    """ACE-Step: 1) Sprachmodell plant Text + Musik-Codes, 2) Synthese macht daraus eine MP3."""
+    if DRYRUN or not ext_installed("music"):
+        raise RuntimeError("Die Musik-Erweiterung ist nicht eingerichtet.")
+    os.makedirs(SONGS, exist_ok=True)
+    started = time.time()
+    with tempfile.TemporaryDirectory(prefix=".song-", dir=SONGS) as work:
+        req = os.path.join(work, "request.json")
+        with open(req, "w", encoding="utf-8") as f:
+            json.dump({"caption": caption, "lyrics": lyrics, "duration": float(duration),
+                       "vocal_language": language, "output_format": "mp3", "mp3_bitrate": 192}, f, ensure_ascii=False)
+        env = dict(os.environ, OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))
+        logf = os.path.join(DATA_DIR, "musik.log")
+        steps = [(5, 45, "Plane Melodie und Text …", ace_bin("ace-lm"), req),
+                 (45, 98, "Singe und spiele den Song ein …", ace_bin("ace-synth"), os.path.join(work, "request0.json"))]
+        for p_from, p_to, label, binary, request in steps:
+            JOB.progress(p_from, label)
+            with open(logf, "ab") as log_handle:
+                proc = subprocess.Popen([binary, "--models", ext_path("music", "models"), "--request", request],
+                                        stdout=log_handle, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+                t0 = time.time()
+                while proc.poll() is None:
+                    ACTIVITY.touch()
+                    # grobe Schätzung: Fortschritt läuft langsam gegen das Ende des Abschnitts
+                    frac = 1 - math.exp(-(time.time() - t0) / max(60.0, float(duration) * 2))
+                    JOB.progress(p_from + (p_to - p_from) * frac, label)
+                    time.sleep(2)
+                if proc.returncode:
+                    raise RuntimeError("ACE-Step ist mit Fehler %s beendet – Details in musik.log" % proc.returncode)
+        mp3 = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.endswith(".mp3")), None)
+        if not mp3:
+            raise RuntimeError("ACE-Step hat keine MP3 erzeugt – Details in musik.log")
+        os.replace(mp3, os.path.join(SONGS, sid + ".mp3"))
+    meta = {"id": sid, "caption": caption, "lyrics": lyrics, "duration": duration, "created": time.time(),
+            "seconds": round(time.time() - started)}
+    with open(os.path.join(SONGS, sid + ".json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False)
+    log("Song fertig: %s (%d s Rechenzeit)" % (caption[:60], meta["seconds"]))
 
 
 INSTALLERS = {"vision": install_vision, "stt": install_stt, "tts": install_tts,
-              "images": install_images, "rea": install_rea, "yue": install_yue}
+              "images": install_images, "rea": install_rea, "music": install_music}
 
 
 def uninstall_ext(eid):
@@ -1613,8 +1817,6 @@ def ext_list():
         x["installed"] = ext_installed(e["id"])
         if e["id"] == "vision":
             x["state"] = VISION.state
-        if e["id"] == "rea" and x["installed"]:
-            x["desc"] = "Start über die Linux-Konsole mit " + ext_path("rea", "rea")
         out.append(x)
     return out
 
@@ -1913,8 +2115,19 @@ def refresh_catalog():
 def studio_update_source():
     official = "Butchies/Butchies-ki-studio"
     repo = CONFIG.get("update_repo") or official
-    ref = "fix/0.4.8-studio-login" if repo.lower() == official.lower() else "main"
-    return repo, ref
+    return repo, "main"
+
+
+def version_tuple(v):
+    """'0.5.3' -> (0, 5, 3); Unlesbares gilt als 0, damit nie versehentlich 'neuer'."""
+    try:
+        return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4]) or (0,)
+    except ValueError:
+        return (0,)
+
+
+def is_newer(latest, current=None):
+    return version_tuple(latest) > version_tuple(current or VERSION)
 
 
 def check_updates():
@@ -1928,7 +2141,7 @@ def check_updates():
     except Exception as e:  # noqa: BLE001
         err.append("llama.cpp: %s" % e)
     repo, ref = studio_update_source()
-    UPDATE_INFO["app_latest"] = ""
+    UPDATE_INFO["app_latest"] = ""   # nur gesetzt, wenn auf GitHub wirklich eine NEUERE Version liegt
     try:
         if repo.lower() == "butchies/butchies-ki-studio" and not CONFIG.get("github_token"):
             url = "https://raw.githubusercontent.com/%s/refs/heads/%s/VERSION" % (repo, ref)
@@ -1940,7 +2153,8 @@ def check_updates():
             latest = r.read(80).decode().strip()
             if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", latest):
                 raise ValueError("GitHub hat keine gültige VERSION geliefert")
-            UPDATE_INFO["app_latest"] = latest
+            # Sperre: ältere oder gleiche Versionen werden nie als Update angeboten
+            UPDATE_INFO["app_latest"] = latest if is_newer(latest) else ""
     except Exception as e:  # noqa: BLE001
         err.append("Butchies KI Studio (%s): %s" % (repo, e))
     UPDATE_INFO["checked"] = time.time()
@@ -2012,6 +2226,12 @@ def update_app():
     code, out = run(["python3", "-m", "py_compile", os.path.join(srv, "server.py")])
     if code != 0:
         raise RuntimeError("Neue Version ist fehlerhaft, Update abgebrochen: " + out[:300])
+    m = re.search(r'^VERSION = "([^"]+)"', read_file(os.path.join(srv, "server.py"), ""), re.M)
+    pkg_version = m.group(1) if m else "0"
+    if not is_newer(pkg_version):
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise RuntimeError("Update gesperrt: Auf GitHub liegt %s, installiert ist %s – ältere oder gleiche Versionen "
+                           "werden nie installiert." % (pkg_version, VERSION))
     JOB.progress(70, "Sichere aktuelle Version …")
     bak = APP_DIR.rstrip("/") + ".bak"
     new = APP_DIR.rstrip("/") + ".new"
@@ -2054,40 +2274,116 @@ def rollback_app():
 # HTTP-Server
 # ---------------------------------------------------------------------------
 
-SESSIONS = {}
-SESSION_TTL = 30 * 24 * 3600
+# Anmeldungen: jedes Gerät bekommt einen eigenen Schlüssel, der auf der SSD
+# gespeichert wird (überlebt Neustarts, Updates und Ruhezustand). Gemerkte
+# Geräte bleiben dauerhaft angemeldet – die Frist verlängert sich bei jeder Nutzung.
+SESSION_TTL = 400 * 24 * 3600          # verlängert sich bei jeder Nutzung
+SHORT_TTL = 12 * 3600                  # ohne „angemeldet bleiben“
 SESSION_PATH = os.path.join(DATA_DIR, "remembered-sessions.json")
 _session_lock = threading.Lock()
+_session_cache = None
+
+
+def _normalize_session(value):
+    if isinstance(value, (int, float)):     # altes Format (0.4.3x): nur Ablaufzeit
+        return {"exp": float(value), "remember": True, "name": "Gerät", "created": 0, "seen": 0}
+    return value if isinstance(value, dict) else None
 
 
 def remembered_sessions():
-    try:
-        with open(SESSION_PATH, encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, ValueError):
-        return {}
+    global _session_cache
+    if _session_cache is None:
+        try:
+            with open(SESSION_PATH, encoding="utf-8") as f:
+                raw = json.load(f)
+        except (FileNotFoundError, ValueError):
+            raw = {}
+        _session_cache = {k: v for k, v in ((k, _normalize_session(v)) for k, v in raw.items()) if v}
+    return _session_cache
 
 
 def save_remembered_sessions(records):
+    global _session_cache
     os.makedirs(DATA_DIR, exist_ok=True)
+    now = time.time()
+    records = {k: v for k, v in records.items() if v.get("exp", 0) > now}
     tmp = SESSION_PATH + ".tmp"
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         json.dump(records, f)
     os.replace(tmp, SESSION_PATH)
+    _session_cache = records
 
 
 def token_digest(token):
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
+def device_name(user_agent):
+    ua = user_agent or ""
+    if "ButchiesKI-Taskleiste" in ua:
+        return "Windows-Taskleiste"
+    system = next((n for k, n in (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"),
+                                  ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux")) if k in ua), "Gerät")
+    browser = next((n for k, n in (("Edg/", "Edge"), ("SamsungBrowser", "Samsung Internet"), ("Firefox", "Firefox"),
+                                   ("Chrome", "Chrome"), ("Safari", "Safari")) if k in ua), "")
+    return (browser + " auf " + system) if browser else system
+
+
+def create_session(remember, user_agent):
+    tok = secrets.token_urlsafe(32)
+    now = time.time()
+    with _session_lock:
+        records = dict(remembered_sessions())
+        records[token_digest(tok)] = {"exp": now + (SESSION_TTL if remember else SHORT_TTL),
+                                      "remember": bool(remember), "name": device_name(user_agent),
+                                      "created": now, "seen": now}
+        save_remembered_sessions(records)
+    return tok
+
+
+def check_session(tok):
+    """Gültige Sitzung? Verlängert gemerkte Geräte (höchstens einmal pro Stunde gespeichert)."""
+    key = token_digest(tok)
+    now = time.time()
+    with _session_lock:
+        rec = remembered_sessions().get(key)
+        if not rec or rec.get("exp", 0) <= now:
+            return False
+        if now - rec.get("seen", 0) > 3600:
+            records = dict(remembered_sessions())
+            rec = dict(rec, seen=now)
+            if rec.get("remember"):
+                rec["exp"] = now + SESSION_TTL
+            records[key] = rec
+            save_remembered_sessions(records)
+            return "refreshed" if rec.get("remember") else True
+        return True
+
+
+def list_devices(current_tok):
+    cur = token_digest(current_tok) if current_tok else ""
+    out = []
+    for key, rec in remembered_sessions().items():
+        out.append({"id": key[:16], "name": rec.get("name", "Gerät"), "remember": rec.get("remember", True),
+                    "created": rec.get("created", 0), "seen": rec.get("seen", 0), "current": key == cur})
+    return sorted(out, key=lambda d: (not d["current"], -d["seen"]))
+
+
+def revoke_device(device_id):
+    with _session_lock:
+        records = {k: v for k, v in remembered_sessions().items() if not k.startswith(device_id)}
+        changed = len(records) != len(remembered_sessions())
+        if changed:
+            save_remembered_sessions(records)
+        return changed
+
+
 def revoke_sessions(token=None):
     with _session_lock:
         if token is None:
-            SESSIONS.clear()
             save_remembered_sessions({})
             return
-        SESSIONS.pop(token, None)
-        records = remembered_sessions()
+        records = dict(remembered_sessions())
         if records.pop(token_digest(token), None) is not None:
             save_remembered_sessions(records)
 
@@ -2154,7 +2450,7 @@ def active_reasoning_method():
     process = LLAMA.proc
     model = LLAMA.model or ""
     if (LLAMA.state != "bereit" or not process or
-            not re.search(r"gpt[-_ ]?oss", model, re.IGNORECASE)):
+            not re.search(r"gpt[-_ ]?oss|inkling", model, re.IGNORECASE)):
         return ""
     return probe_reasoning(LLAMA.port, process.pid, model)
 
@@ -2220,25 +2516,23 @@ class Handler(BaseHTTPRequestHandler):
         if not m:
             return None
         tok = m.group(1)
-        with _session_lock:
-            now = time.time()
-            if SESSIONS.get(tok, 0) > now or remembered_sessions().get(token_digest(tok), 0) > now:
-                return tok
-            SESSIONS.pop(tok, None)
-        return None
+        result = check_session(tok)
+        if result == "refreshed":
+            self._cookie_refresh = tok       # Cookie im Browser mitverlängern
+        return tok if result else None
 
-    def new_session_header(self, remember=False):
-        tok = secrets.token_urlsafe(32)
-        now = time.time()
-        cookie = "bki=%s; Path=/; HttpOnly; SameSite=Strict" % tok
-        with _session_lock:
-            if remember:
-                records = {key: exp for key, exp in remembered_sessions().items() if exp > now}
-                records[token_digest(tok)] = now + SESSION_TTL
-                save_remembered_sessions(records)
-                cookie += "; Max-Age=%d" % SESSION_TTL
-            else:
-                SESSIONS[tok] = now + 12 * 3600
+    def end_headers(self):
+        tok = getattr(self, "_cookie_refresh", None)
+        if tok:
+            self._cookie_refresh = None
+            self.send_header("Set-Cookie", "bki=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d" % (tok, SESSION_TTL))
+        super().end_headers()
+
+    def new_session_header(self, remember=True):
+        tok = create_session(remember, self.headers.get("User-Agent", ""))
+        cookie = "bki=%s; Path=/; HttpOnly; SameSite=Lax" % tok
+        if remember:
+            cookie += "; Max-Age=%d" % SESSION_TTL
         return {"Set-Cookie": cookie}
 
     # --- GET ---------------------------------------------------------------
@@ -2352,16 +2646,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ext":
             return self.send_json({"ok": True, "ext": ext_list()})
         if path == "/api/music":
-            return self.send_json({"installed": ext_installed("yue"),
-                                   "latest": json.loads(read_file(os.path.join(YUE_SONGS, "latest.json"), "null"))})
-        if re.fullmatch(r"/api/music/[a-f0-9]{24}\.wav", path):
+            return self.send_json({"ok": True, "installed": ext_installed("music"), "songs": song_list()})
+        if re.fullmatch(r"/api/music/[a-f0-9]{24}\.mp3", path):
             try:
-                handle = open(os.path.join(YUE_SONGS, path.rsplit("/", 1)[1]), "rb")
+                handle = open(os.path.join(SONGS, path.rsplit("/", 1)[1]), "rb")
             except FileNotFoundError:
-                return self.error("Audiodatei nicht gefunden", 404)
+                return self.error("Song nicht gefunden", 404)
             with handle:
                 self.send_response(200)
-                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Type", "audio/mpeg")
                 self.send_header("Content-Length", str(os.fstat(handle.fileno()).st_size))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -2413,7 +2706,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.error("Passwort ist schon gesetzt", 403)
                 set_ui_password(pw)
             log("Passwort für die Oberfläche festgelegt")
-            return self.send_json({"ok": True}, extra_headers=self.new_session_header(data.get("remember") is True))
+            return self.send_json({"ok": True}, extra_headers=self.new_session_header(data.get("remember", True) is not False))
         if path == "/api/login/reset":
             pw = str(data.get("password", ""))
             if error := password_error(pw):
@@ -2431,14 +2724,14 @@ class Handler(BaseHTTPRequestHandler):
                 os.unlink(RECOVERY_PATH)
                 set_ui_password(pw)
                 revoke_sessions()
-                headers = self.new_session_header(data.get("remember") is True)
+                headers = self.new_session_header(data.get("remember", True) is not False)
             return self.send_json({"ok": True}, extra_headers=headers)
         if path == "/api/login":
             time.sleep(0.5)  # bremst Raten
             with _password_lock:
                 if not check_password(str(data.get("password", ""))):
                     return self.error("Falsches Passwort", 401)
-                headers = self.new_session_header(data.get("remember") is True)
+                headers = self.new_session_header(data.get("remember", True) is not False)
             ACTIVITY.touch()
             return self.send_json({"ok": True}, extra_headers=headers)
 
@@ -2448,20 +2741,44 @@ class Handler(BaseHTTPRequestHandler):
         ACTIVITY.touch()
 
         if path == "/api/logout":
+            self._cookie_refresh = None
             revoke_sessions(tok)
             return self.send_json({"ok": True}, extra_headers={
-                "Set-Cookie": "bki=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict",
+                "Set-Cookie": "bki=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
             })
         if path == "/api/activity":
             return self.send_json({"ok": True})
+        if path == "/api/devices":
+            return self.send_json({"ok": True, "devices": list_devices(tok)})
+        if path == "/api/devices/revoke":
+            did = str(data.get("id", ""))
+            if len(did) < 8 or not revoke_device(did):
+                return self.error("Gerät nicht gefunden", 404)
+            return self.send_json({"ok": True})
         if path == "/api/chat":
             return self.chat(data)
+        if path == "/api/upload":
+            # Datei für Programm-Analysen (REA) auf den Mini-PC legen
+            name = re.sub(r"[^\w.\-]+", "_", os.path.basename(str(data.get("name", "datei"))))[:120] or "datei"
+            try:
+                raw = base64.b64decode(str(data.get("data", "")), validate=True)
+            except ValueError:
+                return self.error("Datei unlesbar")
+            if not raw or len(raw) > 20_000_000:
+                return self.error("Datei leer oder größer als 20 MB")
+            folder = os.path.join(UPLOAD_DIR, secrets.token_hex(6))
+            os.makedirs(folder, exist_ok=True)
+            dest = os.path.join(folder, name)
+            with open(dest, "wb") as f:
+                f.write(raw)
+            return self.send_json({"ok": True, "path": dest, "size": len(raw)})
         if path == "/api/models/download":
             mid = str(data.get("id", ""))
             if not catalog_entry(mid):
                 return self.error("Unbekanntes Modell")
             m = catalog_entry(mid)
-            ok = JOB.start("Modell laden: " + m["name"], download_model, mid, 0, 100, bool(data.get("activate")))
+            ok = JOB.start("Modell laden: " + m["name"], download_model, mid, 0, 100, bool(data.get("activate")),
+                           data.get("variant"))
             return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
         if path == "/api/models/activate":
             fn = os.path.basename(str(data.get("file", "")))
@@ -2595,7 +2912,9 @@ class Handler(BaseHTTPRequestHandler):
                     if p.returncode != 0:
                         return self.error("Linux-Passwort konnte nicht geändert werden: " + p.stderr.strip())
             log("Passwort geändert" + (" (auch Linux/SSH)" if data.get("linux") else ""))
-            return self.send_json({"ok": True})
+            self._cookie_refresh = None
+            # andere Geräte sind abgemeldet, dieses Gerät bleibt angemeldet
+            return self.send_json({"ok": True}, extra_headers=self.new_session_header(True))
         if path == "/api/setup/run":
             model_id = data.get("model") or None
             if model_id is not None and (not isinstance(model_id, str) or not catalog_entry(model_id)):
@@ -2633,7 +2952,7 @@ class Handler(BaseHTTPRequestHandler):
             eid = str(data.get("id", ""))
             if eid not in INSTALLERS:
                 return self.error("Unbekannte Erweiterung")
-            if eid in ("rea", "yue"):
+            if eid in ("rea", "music"):
                 with JOB.lock:
                     if JOB.running:
                         return self.error("Es läuft schon eine Aufgabe", 409)
@@ -2641,11 +2960,30 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 uninstall_ext(eid)
             return self.send_json({"ok": True})
-        if path == "/api/music/test":
-            if not ext_installed("yue"):
-                return self.error("Bitte zuerst YuE2 installieren", 409)
-            ok = JOB.start("YuE2-Test-Refrain", render_yue, secrets.token_hex(12))
+        if path == "/api/music/generate":
+            if not ext_installed("music"):
+                return self.error("Bitte zuerst die Erweiterung „Musik (ACE-Step 1.5)“ installieren", 409)
+            caption = str(data.get("caption", "")).strip()[:500]
+            if not caption:
+                return self.error("Bitte den Stil beschreiben (z. B. „deutscher Pop, Sommer, weibliche Stimme, 110 BPM“)")
+            lyrics = str(data.get("lyrics", ""))[:4000]
+            try:
+                duration = max(10, min(300, int(data.get("duration", 120))))
+            except (TypeError, ValueError):
+                duration = 120
+            lang = str(data.get("language", "de"))[:5]
+            ok = JOB.start("Song: " + caption[:40], render_song, secrets.token_hex(12), caption, lyrics, duration, lang)
             return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+        if path == "/api/music/delete":
+            sid = str(data.get("id", ""))
+            if not re.fullmatch(r"[a-f0-9]{24}", sid):
+                return self.error("Ungültiger Song")
+            for ext in (".mp3", ".json"):
+                try:
+                    os.unlink(os.path.join(SONGS, sid + ext))
+                except FileNotFoundError:
+                    pass
+            return self.send_json({"ok": True})
         if path == "/api/images/generate":
             prompt = str(data.get("prompt", "")).strip()
             engine = data.get("engine", "local")
@@ -2741,16 +3079,75 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error(str(e), 500)
 
     # --- Chat (Streaming an llama-server weiterreichen) --------------------
+    def rea_loop(self, payload, emit):
+        """Werkzeug-Schleife mit REA. True = Antwort komplett gesendet; False = normal weiter streamen."""
+        try:
+            tools = REA.openai_tools()
+        except Exception as error:  # noqa: BLE001
+            emit(studio_tool={"name": "REA starten", "state": "err", "info": str(error)[:200]})
+            return False
+        msgs = payload["messages"]
+        msgs[0] = dict(msgs[0], content=msgs[0]["content"] + REA_PROMPT)
+        for _ in range(8):
+            body = {k: v for k, v in payload.items() if k not in ("stream", "stream_options")}
+            body.update(stream=False, tools=tools, tool_choice="auto")
+            with ACTIVITY:
+                conn = http.client.HTTPConnection("127.0.0.1", LLAMA.port, timeout=900)
+                try:
+                    conn.request("POST", "/v1/chat/completions", body=json.dumps(body),
+                                 headers={"Content-Type": "application/json"})
+                    resp = conn.getresponse()
+                    raw = resp.read()
+                finally:
+                    conn.close()
+            if resp.status != 200:
+                emit(studio_tool={"name": "KI", "state": "err", "info": raw[:200].decode("utf-8", "replace")})
+                return False
+            msg = (json.loads(raw).get("choices") or [{}])[0].get("message") or {}
+            if msg.get("reasoning_content"):
+                emit(choices=[{"delta": {"reasoning_content": msg["reasoning_content"] + "\n"}}])
+            calls = msg.get("tool_calls") or []
+            if not calls:
+                text = msg.get("content") or ""
+                for i in range(0, len(text), 40):
+                    emit(choices=[{"delta": {"content": text[i:i + 40]}}])
+                emit(studio_step="done")
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+                return True
+            msgs.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+            for c in calls:
+                fn = (c.get("function") or {})
+                name = fn.get("name", "")
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                except ValueError:
+                    args = {}
+                short = ", ".join("%s=%s" % (k, str(v)[:40]) for k, v in list(args.items())[:3])
+                emit(studio_tool={"name": name.replace("rea_", "REA: "), "args": short, "state": "run"})
+                t0 = time.time()
+                try:
+                    out, ok = REA.call_tool(name[4:] if name.startswith("rea_") else name, args)
+                except Exception as error:  # noqa: BLE001
+                    out, ok = "Fehler: %s" % error, False
+                emit(studio_tool={"name": name.replace("rea_", "REA: "), "args": short,
+                                  "state": "ok" if ok else "err", "secs": round(time.time() - t0, 1)})
+                msgs.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": out})
+                ACTIVITY.touch()
+        msgs.append({"role": "user", "content": "Fasse jetzt deine Ergebnisse verständlich zusammen."})
+        return False
+
     def chat(self, data):
         msgs = data.get("messages") or []
         if not isinstance(msgs, list) or not msgs:
             return self.error("Keine Nachricht")
         has_images = any(isinstance(m, dict) and m.get("images") for m in msgs)
-        engine = VISION if has_images else LLAMA
-        if has_images and not ext_installed("vision"):
-            return self.error("Für Bilder bitte zuerst die Erweiterung „Bilder verstehen“ installieren")
+        main_sees = bool(active_mmproj())
+        engine = VISION if has_images and not main_sees else LLAMA
+        if has_images and not main_sees and not ext_installed("vision"):
+            return self.error("Diese KI kann keine Bilder lesen. Nimm Inkling 2 Mini (liest Bilder) oder installiere „Bilder verstehen“.")
         if engine.state != "bereit" and not engine.healthy():
-            if has_images:
+            if has_images and not main_sees:
                 VISION.ensure_running()
             return self.error("Die KI ist noch nicht bereit (%s)" % engine.state, 503)
         bot, effort, query = route_chat(data, msgs)
@@ -2811,14 +3208,22 @@ class Handler(BaseHTTPRequestHandler):
                         clean.append({"role": m["role"], "content": parts})
                     else:
                         clean.append({"role": m["role"], "content": m["content"]})
-            meta = model_meta(CONFIG.get("active_model", "")) if not has_images else {}
+            meta = model_meta(CONFIG.get("active_model", "")) if engine is LLAMA else {}
             payload = {
                 "messages": clean, "stream": True, "stream_options": {"include_usage": True},
                 "temperature": meta.get("temperature", 0.7),
                 "top_p": meta.get("top_p", 0.8),
             }
-            effort_fields = reasoning_fields(active_reasoning_method(), effort) if not has_images and effort in REASONING_LEVELS else {}
+            effort_fields = reasoning_fields(active_reasoning_method(), effort) if engine is LLAMA and effort in REASONING_LEVELS else {}
             payload.update(effort_fields)
+            if data.get("tools_rea") and engine is LLAMA:
+                if not ext_installed("rea"):
+                    return fail("Für Programm-Analysen bitte zuerst die Erweiterung REA installieren.", 409)
+                if not started:
+                    start_stream()
+                    emit(studio_mode="work")
+                if self.rea_loop(payload, emit):
+                    return
             if mode == "work":
                 emit(studio_step="generate")
             with ACTIVITY:

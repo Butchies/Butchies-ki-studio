@@ -1,20 +1,121 @@
 {
-  "version": 1,
-  "updated": "2026-11-22",
-  "hinweis": "Modell-Katalog für Installer und Mini-PC. Neue Modelle hier eintragen – Installer und Mini-PC holen die Liste automatisch.",
-  "models": [
-    {"id": "qwen3-coder-30b", "name": "Qwen3-Coder 30B-A3B", "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "pattern": "Q4_K_M.gguf",
-     "size_gb": 17.3, "desc": "Programmieren – stärkstes für den Mini-PC", "default": true, "temperature": 0.7, "top_p": 0.8},
-    {"id": "gpt-oss-20b", "name": "gpt-oss-20b", "repo": "unsloth/gpt-oss-20b-GGUF", "pattern": "Q4_K_M.gguf",
-     "size_gb": 11.6, "desc": "Allrounder mit Denk-Modus, etwas schneller", "default": false, "temperature": 1.0, "top_p": 1.0},
-    {"id": "qwen3-8b", "name": "Qwen3 8B", "repo": "Qwen/Qwen3-8B-GGUF", "pattern": "Q4_K_M.gguf",
-     "size_gb": 5.0, "desc": "klein und schnell für kurze Fragen", "default": false, "temperature": 0.7, "top_p": 0.8}
-  ],
-  "extensions": [
-    {"id": "yue", "name": "YuE2-Musikgenerator (CPU-Test)", "desc": "Linux-Erweiterung für einen Test-Refrain. Modelle werden beim ersten Render geladen."},
-    {"id": "vision", "name": "Bilder verstehen (Qwen2.5-VL 7B)", "size_gb": 6.1, "desc": "Screenshots und Fotos erklären"},
-    {"id": "stt", "name": "Sprache → Text (Whisper)", "size_gb": 0.6, "desc": "Diktieren statt tippen"},
-    {"id": "tts", "name": "Text → Sprache (Piper)", "size_gb": 0.1, "desc": "Antworten vorlesen"},
-    {"id": "images", "name": "Bilder erzeugen (SD Turbo)", "size_gb": 5.3, "desc": "langsam auf dem Mini-PC"}
-  ]
+ "version": 2,
+ "updated": "2026-11-28",
+ "hinweis": "Modell-Katalog für Installer und Mini-PC. Jedes Modell mit Größen-Varianten; rec = Empfehlung für Ryzen 9 5900HX / 64 GB.",
+ "models": [
+  {
+   "id": "inkling-2-mini",
+   "name": "Inkling 2 Mini",
+   "repo": "ggml-org/Inkling-2-Mini-GGUF",
+   "pattern": "Inkling-2-Mini-IQ4_NL.gguf",
+   "size_gb": 17.6,
+   "desc": "Allrounder von Thinking Machines – stark beim Programmieren, liest Bilder. Apache 2.0.",
+   "default": true,
+   "recommended": true,
+   "temperature": 0.7,
+   "top_p": 0.95,
+   "mmproj": "mmproj-Inkling-2-Mini-Q8_0.gguf",
+   "mmproj_gb": 0.35,
+   "variants": [
+    {
+     "label": "IQ4_NL – ausgewogen",
+     "pattern": "Inkling-2-Mini-IQ4_NL.gguf",
+     "size_gb": 17.6,
+     "stars": 5,
+     "rec": true,
+     "speed": "8–12 W/s"
+    },
+    {
+     "label": "Q8_0 – beste Qualität",
+     "pattern": "Inkling-2-Mini-Q8_0.gguf",
+     "size_gb": 27.8,
+     "stars": 4,
+     "speed": "5–8 W/s"
+    }
+   ]
+  },
+  {
+   "id": "qwen3-coder-30b",
+   "name": "Qwen3-Coder 30B-A3B",
+   "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
+   "pattern": "Q4_K_M.gguf",
+   "size_gb": 18.6,
+   "desc": "Spezialist fürs Programmieren – am schnellsten auf dem Mini-PC. Apache 2.0.",
+   "default": false,
+   "recommended": true,
+   "temperature": 0.7,
+   "top_p": 0.8,
+   "variants": [
+    {
+     "label": "Q4_K_M – schnell",
+     "pattern": "Q4_K_M.gguf",
+     "size_gb": 18.6,
+     "stars": 5,
+     "rec": true,
+     "speed": "12–18 W/s"
+    },
+    {
+     "label": "Q6_K – genauer",
+     "pattern": "Q6_K.gguf",
+     "size_gb": 25.1,
+     "stars": 4,
+     "speed": "9–13 W/s"
+    },
+    {
+     "label": "Q8_0 – beste Qualität",
+     "pattern": "Q8_0.gguf",
+     "size_gb": 32.5,
+     "stars": 3,
+     "speed": "7–10 W/s"
+    }
+   ]
+  },
+  {
+   "id": "gpt-oss-20b",
+   "name": "gpt-oss-20b",
+   "repo": "unsloth/gpt-oss-20b-GGUF",
+   "pattern": "Q4_K_M.gguf",
+   "size_gb": 11.6,
+   "desc": "Denkt gründlich, gut für Recherche – Denk-Stufe einstellbar. Apache 2.0.",
+   "default": false,
+   "temperature": 1.0,
+   "top_p": 1.0,
+   "variants": [
+    {
+     "label": "Original (MXFP4)",
+     "pattern": "Q4_K_M.gguf",
+     "size_gb": 11.6,
+     "stars": 4,
+     "rec": true,
+     "speed": "12–15 W/s"
+    }
+   ]
+  }
+ ],
+ "extensions": [
+  {
+   "id": "vision",
+   "name": "Bilder verstehen (Qwen2.5-VL 7B)",
+   "size_gb": 6.1,
+   "desc": "Nur nötig ohne Inkling 2 Mini – Inkling liest Bilder selbst"
+  },
+  {
+   "id": "stt",
+   "name": "Sprache → Text (Whisper)",
+   "size_gb": 0.6,
+   "desc": "Diktieren statt tippen"
+  },
+  {
+   "id": "tts",
+   "name": "Text → Sprache (Piper)",
+   "size_gb": 0.1,
+   "desc": "Antworten vorlesen"
+  },
+  {
+   "id": "images",
+   "name": "Bilder erzeugen (SD Turbo)",
+   "size_gb": 5.3,
+   "desc": "Bilder im Chat erzeugen"
+  }
+ ]
 }

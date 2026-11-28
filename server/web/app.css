@@ -409,3 +409,9 @@ details summary{cursor:pointer;color:var(--soft);margin:8px 0}
 :root[data-design]:not([data-design="system"]) .topbar :is(.brand,.nav,.sidebar-toggle,.studio-host) { color: var(--text); }
 :root[data-design]:not([data-design="system"]) .studio-welcome h1 { color: var(--text); }
 :root[data-design]:not([data-design="system"]) .msg.user { background: var(--active); }
+
+/* Angemeldete Geräte */
+.device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.device-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border: 1px solid var(--line2); border-radius: 8px; }
+.device-list li div { display: grid; gap: 2px; }

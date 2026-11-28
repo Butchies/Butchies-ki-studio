@@ -4,6 +4,14 @@ on:
   push:
     branches: [main, fix/0.4.8-studio-login]
   workflow_dispatch:
+  # nach jedem neuen Windows-Programm erneut bauen, damit es in der Setup.exe steckt
+  workflow_run:
+    workflows: ["Windows-Programm (Butchies KI Studio)"]
+    types: [completed]
+
+concurrency:
+  group: setup-exe
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -13,6 +21,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Neuestes Windows-Programm holen (wird mit eingebaut)
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern "Butchies-KI-Studio-Setup.exe" --dir "$env:RUNNER_TEMP\app" --clobber
+          if (!(Test-Path "$env:RUNNER_TEMP\app\Butchies-KI-Studio-Setup.exe")) { throw "Windows-Programm nicht gefunden" }
       - name: PowerShell-Dateien auf Fehler prüfen
         shell: powershell
         run: |
@@ -27,11 +44,6 @@ jobs:
         run: |
           Set-PSRepository PSGallery -InstallationPolicy Trusted
           Install-Module ps2exe -Scope CurrentUser -Force
-      - name: Windows-Desktop-App bauen
-        shell: powershell
-        run: |
-          dotnet publish windows/Desktop/Butchies-KI-Studio.csproj -c Release -o "$env:RUNNER_TEMP\studio-desktop"
-          if ($LASTEXITCODE -ne 0) { throw "Desktop-Build fehlgeschlagen." }
       - name: Paket in Setup einbetten
         shell: powershell
         run: |
@@ -40,7 +52,8 @@ jobs:
           Copy-Item -Recurse installer, server -Destination $tmp
           Copy-Item VERSION, modelle.json, Anleitung.pdf, ANLEITUNG.md -Destination $tmp
           Copy-Item windows\Butchies-KI.ps1 "$tmp\windows\"
-          Copy-Item -Recurse "$env:RUNNER_TEMP\studio-desktop" "$tmp\windows\desktop-app"
+          Copy-Item windows\logo.ico "$tmp\windows\"
+          Copy-Item "$env:RUNNER_TEMP\app\Butchies-KI-Studio-Setup.exe" "$tmp\windows\"
           $zip = Join-Path $env:RUNNER_TEMP "payload.zip"
           Compress-Archive -Path $tmp -DestinationPath $zip -Force
           $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($zip))
@@ -73,5 +86,6 @@ jobs:
           git add download/Butchies-KI-Setup.exe download/update.json
           git commit -m "Setup.exe automatisch gebaut"
           if ($LASTEXITCODE -ne 0) { throw "Download-Commit fehlgeschlagen." }
-          git push
+          git pull --rebase origin main
+          git push origin HEAD:main
           if ($LASTEXITCODE -ne 0) { throw "GitHub-Download konnte nicht veröffentlicht werden." }
