@@ -1,7 +1,7 @@
 #cloud-config
 # Butchies KI Studio – automatische Installation von Ubuntu Server 24.04 LTS
 #
-# Diese Datei liegt im Hauptverzeichnis des USB-Sticks. Der Stick-Bauer setzt
+# Diese Datei liegt im Hauptverzeichnis des USB-Sticks. Der Setup-Assistent setzt
 # in grub.cfg den Startparameter "autoinstall", dadurch läuft alles ohne Fragen.
 #
 # WICHTIG: __DISK__ und __PWHASH__ werden erst auf dem Mini-PC von early.sh ersetzt.

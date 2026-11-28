@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.4.34"
+VERSION = "0.4.35"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2054,40 +2054,116 @@ def rollback_app():
 # HTTP-Server
 # ---------------------------------------------------------------------------
 
-SESSIONS = {}
-SESSION_TTL = 30 * 24 * 3600
+# Anmeldungen: jedes Gerät bekommt einen eigenen Schlüssel, der auf der SSD
+# gespeichert wird (überlebt Neustarts, Updates und Ruhezustand). Gemerkte
+# Geräte bleiben dauerhaft angemeldet – die Frist verlängert sich bei jeder Nutzung.
+SESSION_TTL = 400 * 24 * 3600          # verlängert sich bei jeder Nutzung
+SHORT_TTL = 12 * 3600                  # ohne „angemeldet bleiben“
 SESSION_PATH = os.path.join(DATA_DIR, "remembered-sessions.json")
 _session_lock = threading.Lock()
+_session_cache = None
+
+
+def _normalize_session(value):
+    if isinstance(value, (int, float)):     # altes Format (0.4.3x): nur Ablaufzeit
+        return {"exp": float(value), "remember": True, "name": "Gerät", "created": 0, "seen": 0}
+    return value if isinstance(value, dict) else None
 
 
 def remembered_sessions():
-    try:
-        with open(SESSION_PATH, encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, ValueError):
-        return {}
+    global _session_cache
+    if _session_cache is None:
+        try:
+            with open(SESSION_PATH, encoding="utf-8") as f:
+                raw = json.load(f)
+        except (FileNotFoundError, ValueError):
+            raw = {}
+        _session_cache = {k: v for k, v in ((k, _normalize_session(v)) for k, v in raw.items()) if v}
+    return _session_cache
 
 
 def save_remembered_sessions(records):
+    global _session_cache
     os.makedirs(DATA_DIR, exist_ok=True)
+    now = time.time()
+    records = {k: v for k, v in records.items() if v.get("exp", 0) > now}
     tmp = SESSION_PATH + ".tmp"
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         json.dump(records, f)
     os.replace(tmp, SESSION_PATH)
+    _session_cache = records
 
 
 def token_digest(token):
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
+def device_name(user_agent):
+    ua = user_agent or ""
+    if "ButchiesKI-Taskleiste" in ua:
+        return "Windows-Taskleiste"
+    system = next((n for k, n in (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"),
+                                  ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux")) if k in ua), "Gerät")
+    browser = next((n for k, n in (("Edg/", "Edge"), ("SamsungBrowser", "Samsung Internet"), ("Firefox", "Firefox"),
+                                   ("Chrome", "Chrome"), ("Safari", "Safari")) if k in ua), "")
+    return (browser + " auf " + system) if browser else system
+
+
+def create_session(remember, user_agent):
+    tok = secrets.token_urlsafe(32)
+    now = time.time()
+    with _session_lock:
+        records = dict(remembered_sessions())
+        records[token_digest(tok)] = {"exp": now + (SESSION_TTL if remember else SHORT_TTL),
+                                      "remember": bool(remember), "name": device_name(user_agent),
+                                      "created": now, "seen": now}
+        save_remembered_sessions(records)
+    return tok
+
+
+def check_session(tok):
+    """Gültige Sitzung? Verlängert gemerkte Geräte (höchstens einmal pro Stunde gespeichert)."""
+    key = token_digest(tok)
+    now = time.time()
+    with _session_lock:
+        rec = remembered_sessions().get(key)
+        if not rec or rec.get("exp", 0) <= now:
+            return False
+        if now - rec.get("seen", 0) > 3600:
+            records = dict(remembered_sessions())
+            rec = dict(rec, seen=now)
+            if rec.get("remember"):
+                rec["exp"] = now + SESSION_TTL
+            records[key] = rec
+            save_remembered_sessions(records)
+            return "refreshed" if rec.get("remember") else True
+        return True
+
+
+def list_devices(current_tok):
+    cur = token_digest(current_tok) if current_tok else ""
+    out = []
+    for key, rec in remembered_sessions().items():
+        out.append({"id": key[:16], "name": rec.get("name", "Gerät"), "remember": rec.get("remember", True),
+                    "created": rec.get("created", 0), "seen": rec.get("seen", 0), "current": key == cur})
+    return sorted(out, key=lambda d: (not d["current"], -d["seen"]))
+
+
+def revoke_device(device_id):
+    with _session_lock:
+        records = {k: v for k, v in remembered_sessions().items() if not k.startswith(device_id)}
+        changed = len(records) != len(remembered_sessions())
+        if changed:
+            save_remembered_sessions(records)
+        return changed
+
+
 def revoke_sessions(token=None):
     with _session_lock:
         if token is None:
-            SESSIONS.clear()
             save_remembered_sessions({})
             return
-        SESSIONS.pop(token, None)
-        records = remembered_sessions()
+        records = dict(remembered_sessions())
         if records.pop(token_digest(token), None) is not None:
             save_remembered_sessions(records)
 
@@ -2220,25 +2296,23 @@ class Handler(BaseHTTPRequestHandler):
         if not m:
             return None
         tok = m.group(1)
-        with _session_lock:
-            now = time.time()
-            if SESSIONS.get(tok, 0) > now or remembered_sessions().get(token_digest(tok), 0) > now:
-                return tok
-            SESSIONS.pop(tok, None)
-        return None
+        result = check_session(tok)
+        if result == "refreshed":
+            self._cookie_refresh = tok       # Cookie im Browser mitverlängern
+        return tok if result else None
 
-    def new_session_header(self, remember=False):
-        tok = secrets.token_urlsafe(32)
-        now = time.time()
-        cookie = "bki=%s; Path=/; HttpOnly; SameSite=Strict" % tok
-        with _session_lock:
-            if remember:
-                records = {key: exp for key, exp in remembered_sessions().items() if exp > now}
-                records[token_digest(tok)] = now + SESSION_TTL
-                save_remembered_sessions(records)
-                cookie += "; Max-Age=%d" % SESSION_TTL
-            else:
-                SESSIONS[tok] = now + 12 * 3600
+    def end_headers(self):
+        tok = getattr(self, "_cookie_refresh", None)
+        if tok:
+            self._cookie_refresh = None
+            self.send_header("Set-Cookie", "bki=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d" % (tok, SESSION_TTL))
+        super().end_headers()
+
+    def new_session_header(self, remember=True):
+        tok = create_session(remember, self.headers.get("User-Agent", ""))
+        cookie = "bki=%s; Path=/; HttpOnly; SameSite=Lax" % tok
+        if remember:
+            cookie += "; Max-Age=%d" % SESSION_TTL
         return {"Set-Cookie": cookie}
 
     # --- GET ---------------------------------------------------------------
@@ -2413,7 +2487,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.error("Passwort ist schon gesetzt", 403)
                 set_ui_password(pw)
             log("Passwort für die Oberfläche festgelegt")
-            return self.send_json({"ok": True}, extra_headers=self.new_session_header(data.get("remember") is True))
+            return self.send_json({"ok": True}, extra_headers=self.new_session_header(data.get("remember", True) is not False))
         if path == "/api/login/reset":
             pw = str(data.get("password", ""))
             if error := password_error(pw):
@@ -2431,14 +2505,14 @@ class Handler(BaseHTTPRequestHandler):
                 os.unlink(RECOVERY_PATH)
                 set_ui_password(pw)
                 revoke_sessions()
-                headers = self.new_session_header(data.get("remember") is True)
+                headers = self.new_session_header(data.get("remember", True) is not False)
             return self.send_json({"ok": True}, extra_headers=headers)
         if path == "/api/login":
             time.sleep(0.5)  # bremst Raten
             with _password_lock:
                 if not check_password(str(data.get("password", ""))):
                     return self.error("Falsches Passwort", 401)
-                headers = self.new_session_header(data.get("remember") is True)
+                headers = self.new_session_header(data.get("remember", True) is not False)
             ACTIVITY.touch()
             return self.send_json({"ok": True}, extra_headers=headers)
 
@@ -2448,11 +2522,19 @@ class Handler(BaseHTTPRequestHandler):
         ACTIVITY.touch()
 
         if path == "/api/logout":
+            self._cookie_refresh = None
             revoke_sessions(tok)
             return self.send_json({"ok": True}, extra_headers={
-                "Set-Cookie": "bki=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict",
+                "Set-Cookie": "bki=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
             })
         if path == "/api/activity":
+            return self.send_json({"ok": True})
+        if path == "/api/devices":
+            return self.send_json({"ok": True, "devices": list_devices(tok)})
+        if path == "/api/devices/revoke":
+            did = str(data.get("id", ""))
+            if len(did) < 8 or not revoke_device(did):
+                return self.error("Gerät nicht gefunden", 404)
             return self.send_json({"ok": True})
         if path == "/api/chat":
             return self.chat(data)
@@ -2595,7 +2677,9 @@ class Handler(BaseHTTPRequestHandler):
                     if p.returncode != 0:
                         return self.error("Linux-Passwort konnte nicht geändert werden: " + p.stderr.strip())
             log("Passwort geändert" + (" (auch Linux/SSH)" if data.get("linux") else ""))
-            return self.send_json({"ok": True})
+            self._cookie_refresh = None
+            # andere Geräte sind abgemeldet, dieses Gerät bleibt angemeldet
+            return self.send_json({"ok": True}, extra_headers=self.new_session_header(True))
         if path == "/api/setup/run":
             model_id = data.get("model") or None
             if model_id is not None and (not isinstance(model_id, str) or not catalog_entry(model_id)):

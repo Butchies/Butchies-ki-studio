@@ -22,14 +22,14 @@ Offline-KI fürs Programmieren auf deinem Mini-PC, bedient komplett aus der Fern
 ```
 installer/   automatische Ubuntu-Installation (autoinstall.yaml, early.sh, late.sh, Statusseite)
 server/      Butchies KI Studio (Server + Browser-Oberfläche + Systemdienste)
-windows/     Stick-Bauer und Taskleisten-Programm für deinen Windows-PC
+windows/     Setup-Assistent und Taskleisten-Programm für deinen Windows-PC
 ```
 
 ---
 
 ## 1. Setup-Assistent (am Windows-PC) – empfohlen
 
-`windows\Setup.bat` doppelklicken (oder `Butchies-KI-Setup.exe`). Der Assistent führt durch 9 Schritte:
+`Butchies-KI-Setup.exe` (Ordner `download/` auf GitHub) doppelklicken. Der Assistent führt durch 9 Schritte:
 Systemprüfung → Windows-Teil (Taskleiste, Verknüpfungen, Deinstallations-Eintrag) → USB-Stick (vorhandenen abgleichen
 oder neuen erstellen) → **KI-Auswahl** (Liste wird live von GitHub/Hugging Face geholt; Modelle wahlweise gleich auf den
 Stick, dann komplett offline, Stick ab 32 GB) → Zugangsdaten → Online-Prüfung → Stick erstellen (mit Stick-Test und
@@ -38,21 +38,6 @@ Abschlussprüfung) → Fertig (Installation des Mini-PCs live mitverfolgen).
 Der **KI-Autopilot** oben rechts erledigt alles, was keine Entscheidung braucht, selbst – Schalter aus = alles von Hand.
 Ein Stick wird **nur** gelöscht, wenn du den Haken „Ich habe verstanden“ setzt.
 Einmal geladene Dateien werden gemerkt (Offline-Modus für weitere Sticks).
-
-## 1b. Stick bauen ohne Assistent (Alternative)
-
-1. Paket **komplett** entpacken (alle drei Ordner müssen nebeneinander liegen).
-2. USB-Stick einstecken.
-3. `windows\Stick-Bauer.bat` doppelklicken → Administratorrechte bestätigen.
-4. Fragen beantworten:
-   - Name des Mini-PCs (Standard `butchies-ki`)
-   - Benutzername für Linux/SSH (Standard `butchies`)
-   - Passwort (mind. 8 Zeichen)
-5. Der Stick-Bauer lädt Ubuntu Server 24.04 (ca. 3 GB, Prüfsumme wird geprüft), löscht den Stick
-   (du musst **JA** eintippen) und kopiert alles drauf – mit Fortschritt in 5-%-Schritten.
-
-Hast du die Ubuntu-ISO schon? Dann in PowerShell (als Admin):
-`.\Stick-Bauer.ps1 -IsoPfad "D:\ubuntu-24.04.x-live-server-amd64.iso"`
 
 ## 2. Mini-PC installieren (einmal hingehen)
 
@@ -75,7 +60,10 @@ beim Einschalten) und den Stick wählen.
 ## 3. Erste Anmeldung
 
 1. Browser: **http://butchies-ki.local** (oder dein gewählter Name)
-2. Passwort für die Oberfläche festlegen (mind. 8 Zeichen).
+2. Mit dem Passwort aus dem Setup-Assistenten anmelden – **ein Passwort für alles** (Oberfläche und SSH).
+   Der Haken „Auf diesem Gerät angemeldet bleiben“ ist schon gesetzt: Jedes Gerät muss das Passwort nur
+   **einmal** eingeben und bleibt dann dauerhaft angemeldet – auch nach Updates, Neustart und Ruhezustand.
+   Unter **Einstellungen → Konto & Geräte** siehst du alle angemeldeten Geräte und kannst einzelne abmelden.
 3. Oben erscheint ein Ladebalken: die KI-Laufzeit (llama.cpp) und das Modell
    **Qwen3-Coder 30B-A3B** (ca. 17 GB) werden heruntergeladen. Danach steht oben „KI: bereit“.
 
@@ -83,7 +71,7 @@ Ab dann läuft alles offline. Internet braucht er nur noch für Updates und neue
 
 ## 4. Taskleisten-Programm (am Windows-PC)
 
-1. `windows\Butchies-KI-installieren.bat` doppelklicken (keine Adminrechte nötig).
+1. Wird vom Setup-Assistenten automatisch eingerichtet (Schritt „Windows-Teil“).
 2. Unten rechts erscheint das **Butchies-KI-Symbol** (falls versteckt: über den Pfeil **^** in die Taskleiste ziehen):
    - **grün + Zahl** = wach, Zahl = Prozessor-Auslastung in %
    - **Akzentfarbe + Zahl** = KI arbeitet

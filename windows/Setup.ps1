@@ -736,7 +736,7 @@ $xaml = @'
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
           <StackPanel><TextBlock Text="Name im Heimnetz" Foreground="#5C5C5C" Margin="0,0,0,4"/><TextBox x:Name="TbHost" Text="butchies-ki"/></StackPanel>
           <StackPanel Grid.Column="2"><TextBlock Text="Benutzer (Linux/SSH)" Foreground="#5C5C5C" Margin="0,0,0,4"/><TextBox x:Name="TbUser" Text="butchies"/></StackPanel>
-          <StackPanel Grid.Column="4"><TextBlock Text="Linux-/SSH-Passwort (mind. 8 Zeichen)" Foreground="#5C5C5C" Margin="0,0,0,4"/><PasswordBox x:Name="Pw1"/></StackPanel>
+          <StackPanel Grid.Column="4"><TextBlock Text="Passwort für Oberfläche + SSH (mind. 8 Zeichen)" Foreground="#5C5C5C" Margin="0,0,0,4"/><PasswordBox x:Name="Pw1"/></StackPanel>
         </Grid>
         <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><TextBlock Text="Passwort wiederholen:" Foreground="#5C5C5C" VerticalAlignment="Center" Margin="0,0,8,0"/><PasswordBox x:Name="Pw2" Width="220"/></StackPanel>
         <Border x:Name="WarnBox" Margin="0,16,0,0" Background="#FDE7E9" BorderBrush="#F1BBBC" BorderThickness="1" CornerRadius="8" Padding="14,10">
@@ -852,7 +852,7 @@ function StudioMode($mode) {
     "reset" { "Erzeuge auf dem Linux-Server einen Einmalcode und lege ein neues Passwort fest." }
     "success" { "Die Verbindung mit deinem Studio wurde bestätigt." }
     "probe" { "Der Installer prüft die Verbindung zum Studio-Server." }
-    default { "Gib dein Passwort für die Oberfläche ein." }
+    default { "Gib dein Passwort ein (das gleiche wie im Installer)." }
   }
   $ui.StudioPasswordLabel.Text = if ($mode -eq "login") { "Passwort" } else { "Neues Passwort" }
   $ui.StudioSubmit.Content = switch ($mode) {

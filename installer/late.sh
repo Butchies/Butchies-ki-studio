@@ -24,6 +24,7 @@ in_target() { curtin in-target --target="$T" -- "$@"; }
 echo "=== Butchies late.sh $(date) ==="
 # shellcheck disable=SC1091
 . "$B/config.env"
+export BKI_USERNAME BKI_PASSWORD
 status 86 "Kopiere Butchies KI Studio auf die SSD …"
 
 install -d -m 755 "$T/opt/butchies-ki" "$T/var/lib/butchies-ki"
@@ -32,13 +33,21 @@ cp -r "$B/server/." "$T/opt/butchies-ki/"
 chmod 755 "$T/opt/butchies-ki/server.py" "$T/opt/butchies-ki/wol-enable.sh"
 cp "$B/server/systemd/"*.service "$B/server/systemd/"*.timer "$T/etc/systemd/system/"
 
-cat > "$T/etc/butchies-ki/config.json" <<EOF
-{
-  "username": "$BKI_USERNAME",
-  "sleep_enabled": true,
-  "sleep_minutes": 5
-}
-EOF
+# Ein Passwort für alles: das Installer-Passwort gilt auch für die Oberfläche
+# (gleiches PBKDF2-Format wie server.py hash_password)
+umask 077
+python3 - "$T/etc/butchies-ki/config.json" <<'PY' || echo "WARNUNG: config.json nicht geschrieben"
+import hashlib, json, os, secrets, sys
+cfg = {"username": os.environ.get("BKI_USERNAME", ""), "sleep_enabled": True, "sleep_minutes": 5}
+pw = os.environ.get("BKI_PASSWORD", "")
+if len(pw) >= 4 and pw != "0000":
+    salt = secrets.token_hex(16)
+    cfg["ui_password"] = {"salt": salt, "hash": hashlib.pbkdf2_hmac(
+        "sha256", pw.encode("utf-8"), bytes.fromhex(salt), 200_000).hex()}
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    json.dump(cfg, f, indent=2)
+PY
+umask 022
 chmod 600 "$T/etc/butchies-ki/config.json"
 
 # Im Installer gewählte KI-Modelle und Erweiterungen (lädt der Mini-PC bei der Ersteinrichtung)

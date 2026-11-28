@@ -169,7 +169,7 @@ $worker = {
   }
   function Anmelden {
     if (-not $sync.Password) { $sync.State = "anmelden"; return $false }
-    $r = Anfrage "POST" "/api/login" @{ password = $sync.Password } 5000
+    $r = Anfrage "POST" "/api/login" @{ password = $sync.Password; remember = $true } 5000
     if ($r.Code -eq 200) {
       $sync.LoginError = ""
       if ($sync.Remember) { $sync.AcceptedPassword = $sync.Password }
