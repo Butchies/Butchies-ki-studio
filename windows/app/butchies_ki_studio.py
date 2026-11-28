@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.5.2'
+VERSION = '0.5.3'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -230,7 +230,7 @@ def local_state():
             'needs_password': STATE.get('needs_password', False), 'error': STATE['error'],
             'waking': time.time() - STATE['waking'] < 120, 'status': st,
             'config': {k: CFG.get(k) for k in PUBLIC_KEYS}, 'events': list(EVENTS)[:20],
-            'native': NATIVE[0], 'gpus': GPUS[0],
+            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'gjob': dict(GJOB),
         }
 
 
@@ -258,6 +258,130 @@ def detect_gpus():
         return res
     except Exception:  # noqa: BLE001
         return []
+
+
+
+# ---------------------------------------------------------------- Grafikkarte-Helfer (Bilder auf diesem PC)
+GPU_DIR = HOME / 'gpu'
+IMG_DIR = HOME / 'bilder'
+GJOB = {'running': False, 'name': '', 'percent': 0, 'text': '', 'error': ''}
+
+
+def gjob(p=None, text=None):
+    if p is not None:
+        GJOB['percent'] = int(max(0, min(100, p)))
+    if text is not None:
+        GJOB['text'] = text
+
+
+def http_get_json(url):
+    req = urllib.request.Request(url, headers={'User-Agent': 'ButchiesKIStudio/' + VERSION, 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode('utf-8'))
+
+
+def fetch(url, dest, p_from, p_to, label):
+    tmp = Path(str(dest) + '.part')
+    req = urllib.request.Request(url, headers={'User-Agent': 'ButchiesKIStudio/' + VERSION})
+    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, 'wb') as f:
+        total = int(r.headers.get('Content-Length') or 0)
+        done = 0
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+            done += len(chunk)
+            if total:
+                gjob(p_from + (p_to - p_from) * done / total, '%s: %.1f / %.1f GB' % (label, done / 1e9, total / 1e9))
+    os.replace(tmp, dest)
+
+
+def sd_exe():
+    for name in ('sd-cli.exe', 'sd.exe'):
+        hits = list((GPU_DIR / 'sd').rglob(name)) if (GPU_DIR / 'sd').exists() else []
+        if hits:
+            return hits[0]
+    return None
+
+
+def sd_model():
+    hits = list(GPU_DIR.glob('*.safetensors')) if GPU_DIR.exists() else []
+    return hits[0] if hits else None
+
+
+def gpu_ready():
+    return bool(sd_exe() and sd_model())
+
+
+def gpu_setup():
+    """stable-diffusion.cpp (Vulkan, läuft auf AMD/NVIDIA/Intel) + SD-Turbo-Modell auf diesen PC holen."""
+    import zipfile
+    GPU_DIR.mkdir(parents=True, exist_ok=True)
+    gjob(2, 'Suche stable-diffusion.cpp für Windows (Vulkan) …')
+    rel = http_get_json('https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest')
+    asset = next((a for a in rel.get('assets', []) if re.search(r'win', a['name'], re.I) and re.search(r'vulkan', a['name'], re.I)
+                  and re.search(r'x64', a['name'], re.I) and a['name'].endswith('.zip')), None)
+    if not asset:
+        raise RuntimeError('Kein Windows-Vulkan-Paket im neuesten stable-diffusion.cpp-Release gefunden')
+    z = GPU_DIR / asset['name']
+    fetch(asset['browser_download_url'], z, 3, 12, 'stable-diffusion.cpp')
+    target = GPU_DIR / 'sd'
+    if target.exists():
+        import shutil
+        shutil.rmtree(target, ignore_errors=True)
+    with zipfile.ZipFile(z) as zf:
+        zf.extractall(target)
+    z.unlink()
+    if not sd_exe():
+        raise RuntimeError('sd-cli.exe nicht im Paket gefunden')
+    gjob(13, 'Suche Bildmodell (SD Turbo) …')
+    info = http_get_json('https://huggingface.co/api/models/stabilityai/sd-turbo')
+    names = [x.get('rfilename', '') for x in info.get('siblings', [])]
+    pick = next((n for n in names if n.endswith('.safetensors') and '/' not in n and 'fp16' in n), None) or \
+        next((n for n in names if n.endswith('.safetensors') and '/' not in n), None)
+    if not pick:
+        raise RuntimeError('SD-Turbo-Modell nicht gefunden')
+    if not (GPU_DIR / pick).exists():
+        fetch('https://huggingface.co/stabilityai/sd-turbo/resolve/main/' + pick, GPU_DIR / pick, 14, 99, 'Bildmodell')
+    gjob(100, 'Fertig – Bilder entstehen jetzt auf deiner Grafikkarte')
+
+
+def gpu_image(prompt, width=512, height=512, steps=4):
+    import subprocess
+    IMG_DIR.mkdir(parents=True, exist_ok=True)
+    name = time.strftime('bild-%Y%m%d-%H%M%S-') + secrets.token_hex(3) + '.png'
+    out = IMG_DIR / name
+    exe = sd_exe()
+    gjob(5, 'Grafikkarte malt …')
+    p = subprocess.Popen([str(exe), '-m', str(sd_model()), '-p', prompt, '-W', str(width), '-H', str(height),
+                          '--steps', str(steps), '--cfg-scale', '1.0', '-o', str(out)], cwd=str(exe.parent),
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=0x08000000 if os.name == 'nt' else 0)
+    tail = []
+    for line in p.stdout:
+        tail = (tail + [line])[-20:]
+        m = re.search(r'(\d+)/(\d+)', line)
+        if m and int(m.group(2)):
+            gjob(10 + 85 * int(m.group(1)) / int(m.group(2)), 'Grafikkarte malt …')
+    if p.wait() or not out.exists():
+        raise RuntimeError('Bild fehlgeschlagen: ' + ''.join(tail)[-300:])
+    return name
+
+
+def run_gjob(name, fn, *args):
+    if GJOB['running']:
+        return False
+    GJOB.update(running=True, name=name, percent=0, text='', error='', result=None)
+
+    def go():
+        try:
+            GJOB['result'] = fn(*args)
+        except Exception as e:  # noqa: BLE001
+            GJOB['error'] = str(e)[:400]
+        finally:
+            GJOB['running'] = False
+    threading.Thread(target=go, daemon=True).start()
+    return True
 
 
 # ---------------------------------------------------------------- Chats (lokal gespeichert)
@@ -363,6 +487,19 @@ class Handler(BaseHTTPRequestHandler):
                 save_chats(data.get('chats') or [])
                 return self._send(200, {'ok': True})
             return self._send(200, {'ok': True, 'chats': load_chats()})
+        if path == '/local/gpu_setup':
+            return self._send(200, {'ok': run_gjob('Grafikkarte einrichten', gpu_setup)})
+        if path == '/local/gpu_image':
+            prompt = str(data.get('prompt', '')).strip()[:1000]
+            if not prompt or not gpu_ready():
+                return self._send(400, {'ok': False, 'error': 'Grafikkarte nicht eingerichtet' if prompt else 'Bitte beschreiben, was auf dem Bild sein soll'})
+            w, h = int(data.get('width') or 512), int(data.get('height') or 512)
+            return self._send(200, {'ok': run_gjob('Bild', gpu_image, prompt, w, h, int(data.get('steps') or 4))})
+        if path.startswith('/local/bild/'):
+            f = (IMG_DIR / path.rsplit('/', 1)[1]).resolve()
+            if IMG_DIR.resolve() not in f.parents or not f.is_file():
+                return self._send(404, b'nicht gefunden', 'text/plain')
+            return self._send(200, f.read_bytes(), 'image/png')
         if path == '/local/logout':
             update_config(cookie='')
             return self._send(200, {'ok': True})

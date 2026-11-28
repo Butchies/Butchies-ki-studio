@@ -119,6 +119,7 @@
      <textarea id="input" placeholder="Wie kann ich helfen? Bilder und Textdateien einfach hineinziehen …"></textarea>
      <div class="row">
       <button class="ibtn" id="attachBtn" title="Datei oder Bild anhängen"><svg class="ico"><use href="#i-plus"/></svg></button>
+      <button class="ibtn" id="imgMode" title="Bild erzeugen: Text eingeben, Enter – es wird gemalt"><svg class="ico"><use href="#i-img"/></svg></button>
       <input type="file" id="fileIn" multiple hidden accept="image/*,.txt,.md,.py,.ps1,.js,.html,.css,.json,.csv,.log,.xml,.yml,.yaml,.ini,.bat,.sh,.cs,.c,.cpp,.h,.java,.ts">
       <span class="grow"></span>
       <button class="mpick" id="mpick"><span id="mName">–</span> <span class="lvl" id="mLvl"></span><svg class="ico" style="width:14px"><use href="#i-chev"/></svg></button>
@@ -305,10 +306,11 @@
    <div class="row2"><div>Denken im Chat anzeigen<small>Zugeklappt mit Dauer, aufklappbar</small></div><span class="sw r on" id="swShowThink"></span></div>
   </section>
   <section id="s-gpu"><h3>Grafikkarte-Helfer</h3><p class="muted">Ist dieser PC an, soll deine Grafikkarte schwere Aufgaben rechnen – sonst übernimmt der Mini-PC.</p>
-   <div class="gpu" id="gpuBox"><div class="gi"><svg class="ico" style="width:24px;height:24px"><use href="#i-gpu"/></svg></div><div><b id="gpuName">suche Grafikkarte …</b><br><span class="muted" style="font-size:12.5px" id="gpuSub"></span></div><span class="tag warn" style="margin-left:auto">kommt im nächsten Schritt</span></div>
-   <div class="row2"><div>Bilder erzeugen<small>SD Turbo auf der Grafikkarte</small></div><span class="sw r" data-cfgsw="gpu_images"></span></div>
-   <div class="row2"><div>Musik (ACE-Step 1.5)<small>Song in Minuten statt über Nacht</small></div><span class="sw r" data-cfgsw="gpu_music"></span></div>
-   <div class="row2"><div>Programmieren-Beschleuniger<small>kleine Hilfs-KI auf der Grafikkarte</small></div><span class="sw r" data-cfgsw="gpu_code"></span></div>
+   <div class="gpu" id="gpuBox"><div class="gi"><svg class="ico" style="width:24px;height:24px"><use href="#i-gpu"/></svg></div><div><b id="gpuName">suche Grafikkarte …</b><br><span class="muted" style="font-size:12.5px" id="gpuSub"></span></div><span style="margin-left:auto;display:flex;gap:8px;align-items:center"><span class="tag" id="gpuTag">–</span><button class="btn sm pri" id="gpuSetup">Einrichten</button></span></div>
+   <div class="job" id="gpuJob" hidden><div class="h"><b id="gpuJobName"></b><span id="gpuJobPct"></span></div><div class="blocks" id="gpuJobBlocks"></div><div class="muted" style="font-size:12px;margin-top:4px" id="gpuJobText"></div></div>
+   <div class="row2"><div>Bilder erzeugen<small>SD Turbo auf deiner Grafikkarte (ca. 1–2 s pro Bild) – sonst auf dem Mini-PC</small></div><span class="sw r" data-cfgsw="gpu_images"></span></div>
+   <div class="row2"><div>Musik (ACE-Step 1.5) <span class="tag warn">kommt später</span><small>Song in Minuten statt über Nacht – vorerst rechnet der Mini-PC</small></div><span class="sw r" data-cfgsw="gpu_music"></span></div>
+   <div class="row2"><div>Programmieren-Beschleuniger <span class="tag warn">kommt später</span><small>kleine Hilfs-KI auf der Grafikkarte</small></div><span class="sw r" data-cfgsw="gpu_code"></span></div>
    <div class="row2"><div>Nur wenn ich nicht spiele<small>Pausiert, sobald ein Spiel im Vollbild läuft</small></div><span class="sw r" data-cfgsw="gpu_pause_games"></span></div>
   </section>
   <section id="s-pc"><h3>Mini-PC &amp; Strom</h3><p class="muted">Ruhezustand und Aufwecken.</p>

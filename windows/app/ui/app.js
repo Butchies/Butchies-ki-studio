@@ -56,6 +56,7 @@ let lastSt = 0;
 async function poll() {
   try {
     const d = await local("/state");
+    S.gpuReady = d.gpu_ready; S.gjob = d.gjob; renderGpu();
     S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.ver = d.version;
     if (d.online && d.logged_in === false) showGate(d.needs_password ? "setup" : "login");
     else if (!d.online && !S.st) showGate("offline");
@@ -179,7 +180,7 @@ addEventListener("keydown", (e) => { if (e.ctrlKey && e.key.toLowerCase() === "n
 function md(src, live) {
   const blocksOut = []; let s = String(src || "");
   s = s.replace(/```([\w+#.-]*)[^\n]*\n([\s\S]*?)(```|$)/g, (m, lang, code, end) => { blocksOut.push({ lang: lang || "", code: code.replace(/\n$/, ""), open: end !== "```" }); return "\u0000" + (blocksOut.length - 1) + "\u0000"; });
-  const inline = (t) => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<i>$2</i>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  const inline = (t) => esc(t).replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, '<img class="gen" src="$2" alt="$1">').replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<i>$2</i>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
   const lines = s.split("\n"); let out = "", list = null, para = [];
   const flushP = () => { if (para.length) { out += "<p>" + para.map(inline).join("<br>") + "</p>"; para = []; } };
   const flushL = () => { if (list) { out += `<${list.t}>` + list.items.map((i) => "<li>" + inline(i) + "</li>").join("") + `</${list.t}>`; list = null; } };
@@ -320,6 +321,7 @@ function setBusy(b) { S.busy = b; $("#sendBtn").innerHTML = b ? '<svg class="ico
 
 async function send(text, again) {
   if (S.busy) return;
+  if (imgMode && !again) { const p = (text ?? $("#input").value).trim(); if (!p) return; $("#input").value = ""; return makeImage(p); }
   let c = curChat();
   if (!again) {
     text = (text ?? $("#input").value).trim(); if (!text && !ATT.length) return;
@@ -434,6 +436,43 @@ async function loadExt() {
 ;
   $$("[data-in]").forEach((b) => b.onclick = async () => { try { await mini("/api/ext/install", { id: b.dataset.in }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
   $$("[data-rm]").forEach((b) => b.onclick = async () => { if (!confirm("Erweiterung entfernen?")) return; try { await mini("/api/ext/remove", { id: b.dataset.rm }); loadExt(); } catch (e) { toast(e.message); } });
+}
+
+// ---------------------------------------------------------------- Bilder (Grafikkarte oder Mini-PC)
+let imgMode = false;
+$("#imgMode").onclick = () => { imgMode = !imgMode; $("#imgMode").classList.toggle("on", imgMode); $("#input").placeholder = imgMode ? "Beschreibe das Bild (am besten auf Englisch) – Enter malt es …" : "Wie kann ich helfen? Bilder und Textdateien einfach hineinziehen …"; $("#input").focus(); };
+function renderGpu() {
+  const g = S.gjob || {}; const box = $("#gpuJob"); if (!box) return;
+  const g0 = (S.gpus || []).find((x) => x.dedicated);
+  $("#gpuTag").textContent = S.gpuReady ? "bereit" : g0 ? "nicht eingerichtet" : "keine Grafikkarte";
+  $("#gpuTag").className = "tag " + (S.gpuReady ? "ok" : "warn");
+  $("#gpuSetup").hidden = !!S.gpuReady || !!g.running; $("#gpuSetup").textContent = "Einrichten (ca. 3 GB)";
+  box.hidden = !(g.running || g.error) || g.name === "Bild";
+  $("#gpuJobName").textContent = g.error ? "Fehler: " + g.error : g.name; $("#gpuJobPct").textContent = g.running ? g.percent + " %" : ""; $("#gpuJobText").textContent = g.text || ""; blocks($("#gpuJobBlocks"), g.percent || 0);
+}
+$("#gpuSetup").onclick = async () => { try { await local("/gpu_setup", {}); toast("Grafikkarte wird eingerichtet – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
+async function makeImage(prompt) {
+  let c = curChat();
+  if (!c) { c = { id: uid(), title: "Bild: " + prompt.slice(0, 40), created: Date.now(), messages: [] }; S.chats.unshift(c); S.cur = c.id; }
+  c.messages.push({ role: "user", content: "Bild: " + prompt, display: "🖼 " + prompt });
+  const useGpu = S.gpuReady && S.cfg.gpu_images !== false;
+  const m = { role: "assistant", content: "", steps: [{ k: "img", t: useGpu ? "Deine Grafikkarte malt …" : "Der Mini-PC malt …" }], streaming: true, model: useGpu ? "SD Turbo · Grafikkarte" : "SD Turbo · Mini-PC" };
+  c.messages.push(m); renderRecent(); renderChat(); setBusy(true);
+  const t0 = Date.now();
+  try {
+    let url;
+    if (useGpu) {
+      await local("/gpu_image", { prompt });
+      for (;;) { await new Promise((r) => setTimeout(r, 700)); const d = await local("/state"); const g = d.gjob; m.steps[0].t = "Deine Grafikkarte malt … " + (g.percent || 0) + " %"; renderChat(true); if (!g.running) { if (g.error) throw new Error(g.error); url = "/local/bild/" + g.result + "?t=" + TOKEN; break; } }
+    } else {
+      await mini("/api/images/generate", { prompt, engine: "local", steps: 2 });
+      for (;;) { await new Promise((r) => setTimeout(r, 2000)); await poll(); const j = (S.st && S.st.job) || {}; m.steps[0].t = "Der Mini-PC malt … " + (j.percent || 0) + " %"; renderChat(true); if (!j.running) { if (j.error) throw new Error(j.error); break; } }
+      const list = (await mini("/api/images")).images || []; if (!list.length) throw new Error("Kein Bild erzeugt"); url = "/mini/api/images/file/" + list[0].file + "?t=" + TOKEN;
+    }
+    m.steps = [{ k: "done", t: "Fertig in " + Math.round((Date.now() - t0) / 1000) + " s" }];
+    m.content = `![${prompt.replace(/[\[\]]/g, "")}](${url})`;
+  } catch (e) { m.error = e.message.includes("installieren") || e.message.includes("Bildlaufzeit") ? "Bilder erzeugen ist noch nicht eingerichtet: in Einstellungen → Grafikkarte-Helfer „Einrichten“ (dieser PC) oder unter Erweiterungen „Bilder erzeugen“ (Mini-PC)." : e.message; }
+  finally { delete m.streaming; setBusy(false); renderChat(true); saveChats(); }
 }
 
 // ---------------------------------------------------------------- Musik
