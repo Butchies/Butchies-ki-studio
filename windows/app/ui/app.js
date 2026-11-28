@@ -57,7 +57,7 @@ async function poll() {
   try {
     const d = await local("/state");
     S.gpuReady = d.gpu_ready; S.gjob = d.gjob; renderGpu();
-    S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.ver = d.version;
+    S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.ver = d.version; S.appVer = d.app_version; S.appUpd = d.app_update || {};
     if (d.online && d.logged_in === false) showGate(d.needs_password ? "setup" : "login");
     else if (!d.online && !S.st) showGate("offline");
     else hideGate();
@@ -495,14 +495,19 @@ let lastJobName = "";
 setInterval(() => { const j = (S.st && S.st.job) || {}; if (lastJobName && !j.running && /^Song/.test(lastJobName)) { toast("Song fertig! 🎵"); if ($("#v-music").classList.contains("on")) loadMusic(); } lastJobName = j.running ? j.name : ""; }, 3000);
 
 // ---------------------------------------------------------------- Updates
+function vt(v) { const n = String(v || "0").match(/\d+/g) || [0]; return n.slice(0, 3).map(Number).concat([0, 0, 0]).slice(0, 3); }
+function vNewer(a, b) { const x = vt(a), y = vt(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; }
 async function loadUpdates() {
+  const au = S.appUpd || {}, wu = { cur: S.appVer || S.ver || "", latest: au.latest || "", state: au.state || "" };
   try {
-    const d = await mini("/api/updates"); const newer = d.app_latest && d.app_latest !== d.app, ll = d.llama_latest && d.llama && d.llama_latest !== d.llama;
+    const d = await mini("/api/updates"); const newer = d.app_latest && vNewer(d.app_latest, d.app), ll = d.llama_latest && d.llama && d.llama_latest !== d.llama;
     const html = `<span>Mini-PC (Studio)<br><span class="v">${esc(d.app)}${newer ? " → " + esc(d.app_latest) : ""}</span></span>${newer ? '<button class="btn sm pri" data-up="app">Aktualisieren</button>' : '<span class="tag ok">aktuell</span>'}
       <span>KI-Laufzeit (llama.cpp)<br><span class="v">${esc(d.llama || "–")}${ll ? " → " + esc(d.llama_latest) : ""}</span></span>${ll ? '<button class="btn sm pri" data-up="all">Aktualisieren</button>' : '<span class="tag ok">aktuell</span>'}
       <span>Ubuntu-Pakete<br><span class="v">${d.apt == null ? "unbekannt" : d.apt === 0 ? "keine offen" : d.apt + " verfügbar"}</span></span>${d.apt ? '<button class="btn sm" data-up="all">Installieren</button>' : '<span class="tag ok">aktuell</span>'}
-      <span>Windows-Programm<br><span class="v">${esc(S.ver || "")}</span></span><span class="tag ok">aktuell</span>`;
+      <span>Windows-Programm<br><span class="v">${esc(wu.cur)}${wu.latest ? " → " + esc(wu.latest) : ""}</span></span>${wu.latest ? `<button class="btn sm pri" data-wup>${wu.state === "lädt" || wu.state === "installiert" ? "wird installiert …" : "Jetzt aktualisieren"}</button>` : '<span class="tag ok">aktuell</span>'}
+      <span>Update-Sperre<br><span class="v">ältere Versionen werden nie installiert</span></span><span class="tag ok">an</span>`;
     $("#updBox").innerHTML = html; $("#updList").innerHTML = `<div class="upd">${html}</div>`;
+    $$("[data-wup]").forEach((b) => b.onclick = async () => { try { await local("/app_update", {}); toast("Windows-Programm wird aktualisiert – es startet gleich neu."); } catch (e) { toast(e.message); } });
     $$("[data-up]").forEach((b) => b.onclick = async () => { try { await mini(b.dataset.up === "app" ? "/api/app/update" : "/api/updates/run", { llama: true }); toast("Update gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
   } catch (e) { $("#updBox").innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
 }
@@ -565,7 +570,7 @@ function fillSettings() {
   if (NATIVE()) local("/autostart_state", {}).then((d) => $("#swAutostart").classList.toggle("on", !!d.result)).catch(() => {});
   renderThemes(); renderKiLevels();
 }
-$$("[data-cfg]").forEach((el) => el.onchange = () => { let v = el.value; if (el.hasAttribute("data-bool")) v = v === "true"; else if (el.type === "number") v = +v; saveCfg({ [el.dataset.cfg]: v }); if (el.dataset.cfg === "fontsize") document.body.dataset.fontsize = v; });
+$$("[data-cfg]").forEach((el) => el.onchange = () => { let v = el.value; if (el.hasAttribute("data-bool")) v = v === "true"; else if (el.type === "number") v = +v; saveCfg({ [el.dataset.cfg]: v }); if (el.dataset.cfg === "auto_update") mini("/api/updates/auto", { on: v }).catch(() => {}); if (el.dataset.cfg === "fontsize") document.body.dataset.fontsize = v; });
 $$("[data-cfgsw]").forEach((el) => el.onclick = () => { el.classList.toggle("on"); saveCfg({ [el.dataset.cfgsw]: el.classList.contains("on") }); });
 $("#swShowThink").onclick = () => { const on = !$("#swShowThink").classList.contains("on"); $("#swShowThink").classList.toggle("on", on); saveCfg({ show_think: on }); renderChat(); };
 $("#swAutostart").onclick = () => { const on = !$("#swAutostart").classList.contains("on"); $("#swAutostart").classList.toggle("on", on); local("/config", { autostart: on }).catch(() => {}); };

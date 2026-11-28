@@ -34,6 +34,7 @@ DEFAULTS = {
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
     'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_code': False, 'gpu_pause_games': True,
+    'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
 
@@ -227,6 +228,7 @@ def local_state():
     with LOCK:
         st = STATE.get('status') or {}
         return {
+            'app_version': VERSION, 'app_update': dict(APP_UPDATE),
             'ok': True, 'version': VERSION, 'online': STATE['online'], 'logged_in': STATE['logged_in'],
             'needs_password': STATE.get('needs_password', False), 'error': STATE['error'],
             'waking': time.time() - STATE['waking'] < 120, 'status': st,
@@ -490,6 +492,16 @@ class Handler(BaseHTTPRequestHandler):
             if 'autostart' in data and ACTIONS.get('autostart'):
                 ACTIONS['autostart'](bool(data['autostart']))
             return self._send(200, {'ok': True, 'config': {k: CFG.get(k) for k in PUBLIC_KEYS}})
+        if path == '/local/app_update' and method == 'POST':
+            def go():
+                try:
+                    best = app_update_check()
+                    if best:
+                        app_update_install(*best)
+                except Exception as e:  # noqa: BLE001
+                    APP_UPDATE['error'] = str(e)[:200]
+            threading.Thread(target=go, daemon=True).start()
+            return self._send(200, {'ok': True})
         if path == '/local/wake':
             return self._send(200, {'ok': wake()})
         if path == '/local/chats':
@@ -650,6 +662,93 @@ def tray_text():
     return str(min(cpu, 99)), 'ok', tip
 
 
+
+# ---------------------------------------------------------------- Selbst-Update (Windows-Programm)
+REPO = 'Butchies/Butchies-ki-studio'
+APP_UPDATE = {'latest': '', 'state': '', 'checked': 0, 'error': ''}
+VISIBLE = [False]
+
+
+def vtuple(v):
+    return tuple(int(x) for x in re.findall(r'\d+', str(v or '0'))[:3]) or (0,)
+
+
+def app_update_check():
+    """Neueste app-v*-Version auf GitHub. Sperre: nur echt NEUERE Versionen zählen."""
+    req = urllib.request.Request('https://api.github.com/repos/%s/releases?per_page=30' % REPO,
+                                 headers={'User-Agent': 'ButchiesKIStudio/' + VERSION, 'Accept': 'application/vnd.github+json'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        rels = json.loads(r.read())
+    best = None
+    for rel in rels:
+        tag = rel.get('tag_name') or ''
+        if not tag.startswith('app-v') or rel.get('draft') or rel.get('prerelease'):
+            continue
+        asset = next((a for a in rel.get('assets') or [] if a.get('name') == 'Butchies-KI-Studio-Setup.exe'), None)
+        if asset and (best is None or vtuple(tag[5:]) > vtuple(best[0])):
+            best = (tag[5:], asset)
+    APP_UPDATE['checked'] = time.time()
+    if best and vtuple(best[0]) > vtuple(VERSION):
+        APP_UPDATE['latest'] = best[0]
+        return best
+    APP_UPDATE['latest'] = ''
+    return None
+
+
+def app_update_install(ver, asset):
+    import hashlib
+    import subprocess
+    d = HOME / 'update'
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / ('Butchies-KI-Studio-Setup-%s.exe' % ver)
+    APP_UPDATE['state'] = 'lädt'
+    req = urllib.request.Request(asset['browser_download_url'], headers={'User-Agent': 'ButchiesKIStudio/' + VERSION})
+    h = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=300) as r, open(f, 'wb') as out:
+        while True:
+            b = r.read(1 << 20)
+            if not b:
+                break
+            h.update(b)
+            out.write(b)
+    want = (asset.get('digest') or '').split(':')[-1].lower()
+    if want and h.hexdigest() != want:
+        f.unlink()
+        raise RuntimeError('Prüfsumme passt nicht – Update verworfen')
+    if asset.get('size') and f.stat().st_size != asset['size']:
+        f.unlink()
+        raise RuntimeError('Download unvollständig')
+    APP_UPDATE['state'] = 'installiert'
+    event('Windows-Programm wird auf %s aktualisiert …' % ver, 'ok')
+    log_path = d / 'install.log'
+    # Der Installer beendet dieses Programm selbst (--quit) und startet danach die neue Version (Symbol unten rechts)
+    subprocess.Popen([str(f), '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=%s' % log_path],
+                     creationflags=0x00000008 | 0x00000200, close_fds=True)
+
+
+def app_update_loop():
+    if os.name != 'nt' or not getattr(sys, 'frozen', False):
+        return
+    time.sleep(30)
+    while True:
+        wait = 6 * 3600
+        if CFG.get('auto_update', True):
+            try:
+                best = app_update_check()
+                APP_UPDATE['error'] = ''
+                if best:
+                    if VISIBLE[0]:
+                        APP_UPDATE['state'] = 'wartet'   # nicht mitten in der Arbeit – sobald das Fenster zu ist
+                        wait = 600
+                    else:
+                        app_update_install(*best)
+                        wait = 3600
+            except Exception as e:  # noqa: BLE001
+                APP_UPDATE['error'] = str(e)[:200]
+                wait = 1800
+        time.sleep(wait)
+
+
 # ---------------------------------------------------------------- Fenster (nur Windows)
 NATIVE = [False]
 
@@ -691,6 +790,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
     import webview
     import pystray
     NATIVE[0] = True
+    VISIBLE[0] = not start_hidden
     url = 'http://127.0.0.1:%d/index.html#%s' % (port, TOKEN)
     furl = 'http://127.0.0.1:%d/tray.html#%s' % (port, TOKEN)
     quitting = [False]
@@ -713,6 +813,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
 
     def show_main(*_):
         hide_flyout()
+        VISIBLE[0] = True
         main.show()
         main.restore()
         try:
@@ -765,6 +866,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
         if quitting[0]:
             return True
         if CFG.get('close_to_tray', True):
+            VISIBLE[0] = False
             main.hide()
             return False
         # Abschied-Animation läuft im Fenster, danach ruft es api.quit()
@@ -784,7 +886,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
         return go
 
     ACTIONS.update(show=lambda: show_main(), hide_flyout=lambda d=None: hide_flyout(), open=lambda d=None: show_main(),
-                   quit=lambda d=None: do_quit(), flyout=lambda d=None: toggle_flyout() if not fly_open[0] else None, hide=lambda d=None: main.hide(), autostart=autostart,
+                   quit=lambda d=None: do_quit(), flyout=lambda d=None: toggle_flyout() if not fly_open[0] else None, hide=lambda d=None: (VISIBLE.__setitem__(0, False), main.hide()), autostart=autostart,
                    autostart_state=lambda d=None: autostart())
 
     menu = pystray.Menu(
@@ -887,6 +989,7 @@ def main():
     threading.Thread(target=lambda: poll_loop(lambda k, i: POLL_HOOK[0] and POLL_HOOK[0](k, i)), daemon=True).start()
     threading.Thread(target=lambda: GPUS.__setitem__(0, detect_gpus()), daemon=True).start()
     threading.Thread(target=retire_old_tray, daemon=True).start()
+    threading.Thread(target=app_update_loop, daemon=True).start()
     event(APP_NAME + ' gestartet', 'ok')
     if '--no-window' in args or os.name != 'nt':
         print('Oberfläche: http://127.0.0.1:%d/index.html#%s' % (port, TOKEN), flush=True)

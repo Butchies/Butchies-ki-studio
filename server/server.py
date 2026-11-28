@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.5.4"
+VERSION = "0.6.0"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2164,10 +2164,6 @@ def check_updates():
         (" – " + UPDATE_INFO["error"]) if err else ""))
 
 
-def version_tuple(v):
-    return tuple(int(x) for x in re.findall(r"\d+", v or "0"))
-
-
 def llama_upgrade_available(installed, candidate):
     if not candidate or installed == candidate:
         return False
@@ -2193,14 +2189,41 @@ def updates_available():
     return out
 
 
+def auto_update_now(reason):
+    """Automatisch aktualisieren, wenn eine NEUERE Version da ist und gerade nichts läuft."""
+    if not CONFIG.get("auto_update", True) or not UPDATE_INFO.get("app_latest"):
+        return
+    if not is_newer(UPDATE_INFO["app_latest"]):
+        return
+    if JOB.running:
+        return
+    log("Automatisches Update (%s): %s -> %s" % (reason, VERSION, UPDATE_INFO["app_latest"]))
+    JOB.start("Butchies KI Studio automatisch aktualisieren", update_app)
+
+
 def update_check_thread():
     time.sleep(20)
+    last_night = None
+    first = True
     while True:
         try:
             check_updates()
+            if first:
+                auto_update_now("Start")
         except Exception as e:  # noqa: BLE001
             log("Update-Prüfung fehlgeschlagen: %s" % e)
-        time.sleep(3600)
+        first = False
+        # danach stündlich prüfen, installieren nur nachts um 3 Uhr (oder beim nächsten Start)
+        for _ in range(60):
+            time.sleep(60)
+            now = time.localtime()
+            if now.tm_hour == 3 and last_night != now.tm_yday:
+                last_night = now.tm_yday
+                try:
+                    check_updates()
+                    auto_update_now("3 Uhr")
+                except Exception as e:  # noqa: BLE001
+                    log("Nächtliches Update fehlgeschlagen: %s" % e)
 
 
 def update_app():
@@ -2250,8 +2273,22 @@ def update_app():
     shutil.rmtree(tmp, ignore_errors=True)
     JOB.progress(95, "Starte neu …")
     log("Butchies KI Studio aktualisiert – Neustart des Dienstes")
+    arm_rollback_watchdog()
     threading.Thread(target=lambda: (time.sleep(3), run(["systemctl", "daemon-reload"]),
                                      run(["systemctl", "restart", "butchies-ki"])), daemon=True).start()
+
+
+def arm_rollback_watchdog():
+    """Läuft unabhängig vom Dienst: Ist die neue Version nach 3 Min. nicht erreichbar, zurück zur Sicherung."""
+    bak = APP_DIR.rstrip("/") + ".bak"
+    script = (
+        "for i in 1 2 3 4 5 6; do sleep 30; "
+        "curl -fsS -m 5 http://127.0.0.1:%d/api/ping >/dev/null && exit 0; done; "
+        "[ -d '%s' ] || exit 1; "
+        "rm -rf '%s.broken'; mv '%s' '%s.broken' && mv '%s' '%s' && "
+        "systemctl restart butchies-ki && logger 'Butchies KI: Update fehlgeschlagen, alte Version wiederhergestellt'"
+    ) % (PORT, bak, APP_DIR.rstrip("/"), APP_DIR.rstrip("/"), APP_DIR.rstrip("/"), bak, APP_DIR.rstrip("/"))
+    run(["systemd-run", "--unit=butchies-ki-rollback-%d" % int(time.time()), "--collect", "/bin/sh", "-c", script])
 
 
 def rollback_app():
@@ -2639,7 +2676,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "apt": apt_upgradable(), "llama": llama_version(),
                                    "llama_latest": UPDATE_INFO["llama_latest"], "app": VERSION,
                                    "app_latest": UPDATE_INFO["app_latest"], "checked": UPDATE_INFO["checked"],
-                                   "check_error": UPDATE_INFO["error"],
+                                   "check_error": UPDATE_INFO["error"], "auto_update": CONFIG.get("auto_update", True),
                                    "rollback": os.path.isdir(APP_DIR.rstrip("/") + ".bak"),
                                    "repo": CONFIG.get("update_repo") or "Butchies/Butchies-ki-studio",
                                    "reboot_required": os.path.exists("/var/run/reboot-required")})
@@ -2931,6 +2968,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/app/update":
             ok = JOB.start("Butchies KI Studio aktualisieren", update_app)
             return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+        if path == "/api/updates/auto":
+            CONFIG["auto_update"] = bool(data.get("on", True))
+            save_config(CONFIG)
+            return self.send_json({"ok": True, "auto_update": CONFIG["auto_update"]})
         if path == "/api/app/rollback":
             ok = JOB.start("Vorherige Version wiederherstellen", rollback_app)
             return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
