@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.5.3"
+VERSION = "0.5.4"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2115,8 +2115,19 @@ def refresh_catalog():
 def studio_update_source():
     official = "Butchies/Butchies-ki-studio"
     repo = CONFIG.get("update_repo") or official
-    ref = "fix/0.4.8-studio-login" if repo.lower() == official.lower() else "main"
-    return repo, ref
+    return repo, "main"
+
+
+def version_tuple(v):
+    """'0.5.3' -> (0, 5, 3); Unlesbares gilt als 0, damit nie versehentlich 'neuer'."""
+    try:
+        return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4]) or (0,)
+    except ValueError:
+        return (0,)
+
+
+def is_newer(latest, current=None):
+    return version_tuple(latest) > version_tuple(current or VERSION)
 
 
 def check_updates():
@@ -2130,7 +2141,7 @@ def check_updates():
     except Exception as e:  # noqa: BLE001
         err.append("llama.cpp: %s" % e)
     repo, ref = studio_update_source()
-    UPDATE_INFO["app_latest"] = ""
+    UPDATE_INFO["app_latest"] = ""   # nur gesetzt, wenn auf GitHub wirklich eine NEUERE Version liegt
     try:
         if repo.lower() == "butchies/butchies-ki-studio" and not CONFIG.get("github_token"):
             url = "https://raw.githubusercontent.com/%s/refs/heads/%s/VERSION" % (repo, ref)
@@ -2142,7 +2153,8 @@ def check_updates():
             latest = r.read(80).decode().strip()
             if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", latest):
                 raise ValueError("GitHub hat keine gültige VERSION geliefert")
-            UPDATE_INFO["app_latest"] = latest
+            # Sperre: ältere oder gleiche Versionen werden nie als Update angeboten
+            UPDATE_INFO["app_latest"] = latest if is_newer(latest) else ""
     except Exception as e:  # noqa: BLE001
         err.append("Butchies KI Studio (%s): %s" % (repo, e))
     UPDATE_INFO["checked"] = time.time()
@@ -2214,6 +2226,12 @@ def update_app():
     code, out = run(["python3", "-m", "py_compile", os.path.join(srv, "server.py")])
     if code != 0:
         raise RuntimeError("Neue Version ist fehlerhaft, Update abgebrochen: " + out[:300])
+    m = re.search(r'^VERSION = "([^"]+)"', read_file(os.path.join(srv, "server.py"), ""), re.M)
+    pkg_version = m.group(1) if m else "0"
+    if not is_newer(pkg_version):
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise RuntimeError("Update gesperrt: Auf GitHub liegt %s, installiert ist %s – ältere oder gleiche Versionen "
+                           "werden nie installiert." % (pkg_version, VERSION))
     JOB.progress(70, "Sichere aktuelle Version …")
     bak = APP_DIR.rstrip("/") + ".bak"
     new = APP_DIR.rstrip("/") + ".new"
