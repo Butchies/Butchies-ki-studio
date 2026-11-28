@@ -59,7 +59,7 @@ beim Einschalten) und den Stick wählen.
 
 ## 3. Erste Anmeldung
 
-1. Browser: **http://butchies-ki.local** (oder dein gewählter Name)
+1. Browser: **http://butchies-ki** (oder dein gewählter Name)
 2. Mit dem Passwort aus dem Setup-Assistenten anmelden – **ein Passwort für alles** (Oberfläche und SSH).
    Der Haken „Auf diesem Gerät angemeldet bleiben“ ist schon gesetzt: Jedes Gerät muss das Passwort nur
    **einmal** eingeben und bleibt dann dauerhaft angemeldet – auch nach Updates, Neustart und Ruhezustand.
@@ -96,10 +96,10 @@ Am Handy: Wake-on-LAN-App nehmen, die MAC-Adresse steht in der Oberfläche unter
 
 | Was | Wo |
 |---|---|
-| Oberfläche | http://butchies-ki.local |
+| Oberfläche | http://butchies-ki |
 | Updates, Neustart, Herunterfahren, Protokoll | Oberfläche → **System** |
 | Modelle laden/wechseln/löschen | Oberfläche → **Modelle** |
-| Kommandozeile (Notfall) | `ssh butchies@butchies-ki.local` (in Windows-Terminal/PowerShell) |
+| Kommandozeile (Notfall) | `ssh butchies@butchies-ki` (in Windows-Terminal/PowerShell) |
 | Dienst neu starten | `sudo systemctl restart butchies-ki` |
 | Protokoll ansehen | `journalctl -u butchies-ki -f` |
 
@@ -148,7 +148,7 @@ BIOS öffnen: beim Einschalten **Entf** oder **F2** drücken.
 | Problem | Lösung |
 |---|---|
 | `butchies-ki-setup.local` geht nicht | IP des Mini-PCs im Router nachsehen (Gerät „ubuntu-server“) und direkt öffnen |
-| `butchies-ki.local` geht nicht | IP im Router nachsehen (Gerät „butchies-ki“) und `http://IP` öffnen |
+| `butchies-ki` geht nicht | IP im Router nachsehen (Gerät „butchies-ki“) und `http://IP` öffnen |
 | Installation bricht ab | Statusseite zeigt den Grund. Protokoll im Ordner `butchies-protokoll` auf dem Stick |
 | Stick „wurde schon benutzt“ | Passwort wurde nach der Installation gelöscht → Stick neu bauen |
 | KI stürzt ab | *Einstellungen → KI-Laufzeit: Nur Prozessor (CPU)* |

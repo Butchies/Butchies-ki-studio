@@ -436,7 +436,7 @@ function OeffneOberflaeche {
   $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
   if ($edge) {
     $prof = Join-Path $cfgDir "edge-profil"
-    $origins = "http://$($sync.Host).local" + $(if ($sync.Ip) { ",http://$($sync.Ip)" } else { "" })
+    $origins = "http://$($sync.Host),http://$($sync.Host).local" + $(if ($sync.Ip) { ",http://$($sync.Ip)" } else { "" })
     Start-Process $edge -ArgumentList "--app=$url", "--user-data-dir=`"$prof`"", "--window-size=1400,900", "--unsafely-treat-insecure-origin-as-secure=$origins"
   } else { Start-Process $url }
 }

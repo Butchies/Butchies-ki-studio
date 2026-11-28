@@ -278,7 +278,7 @@ switch ($task) {
     $l = $sh.CreateShortcut((Join-Path $dir "Butchies KI.lnk"))
     if ($edge) {
       $l.TargetPath = $edge
-      $l.Arguments = "--app=http://localhost:8765/ --user-data-dir=`"$($sync.Home)\edge-profil`" --window-size=1400,900 --unsafely-treat-insecure-origin-as-secure=http://$host2.local"
+      $l.Arguments = "--app=http://localhost:8765/ --user-data-dir=`"$($sync.Home)\edge-profil`" --window-size=1400,900 --unsafely-treat-insecure-origin-as-secure=http://$host2,http://$host2.local"
     } else { $l.TargetPath = "http://localhost:8765/" }
     $ico = Join-Path $sync.Home "logo.ico"
     if (Test-Path $ico) { $l.IconLocation = "$ico,0" } elseif ($edge) { $l.IconLocation = "$edge,0" }

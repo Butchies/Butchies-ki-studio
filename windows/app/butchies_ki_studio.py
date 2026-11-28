@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.5.1'
+VERSION = '0.5.2'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -77,7 +77,7 @@ def host_candidates():
     if re.fullmatch(r'[\d.:]+', host) or '.' in host or ':' in host:
         out.append(host)
     else:
-        out += [host + '.local', host]
+        out += [host, host + '.local']
     return list(dict.fromkeys(out))
 
 

@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.5.2"
+VERSION = "0.5.3"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1380,9 +1380,9 @@ EXTENSIONS = [
     {"id": "music", "name": "Musik (ACE-Step 1.5)",
      "desc": "Fertige Songs mit Gesang aus Liedtext und Stil – auch auf Deutsch. MIT-Lizenz, mit lizenzfreier Musik trainiert. Auf dem Mini-PC einige Minuten pro Song.",
      "size_gb": 5.7, "speed": "mittel"},
-    {"id": "rea", "name": "REA – Reverse Engineer Anything",
-     "desc": "Installiert das lokale Analysewerkzeug auf dem Mini-PC. Die Nutzung erfolgt über die Linux-Konsole.",
-     "size_gb": 0, "speed": ""},
+    {"id": "rea", "name": "Programme analysieren (REA)",
+     "desc": "Zieh eine .exe, .dll, .apk oder App in den Chat und frag, wie etwas funktioniert. Nur für eigene Software.",
+     "size_gb": 0.3, "speed": ""},
     {"id": "video", "name": "Videos erzeugen",
      "desc": "Kommt später. Ohne starke Grafikkarte würde ein kurzer Clip Stunden dauern.",
      "size_gb": 0, "speed": "coming_soon"},
@@ -1618,6 +1618,92 @@ def install_rea():
         os.rename(bundle, ext_path("rea"))
 
 
+# ---------------------------------------------------------------------------
+# REA im Chat: REA läuft als MCP-Server (stdio, JSON-RPC). Die KI ruft ausgewählte Werkzeuge
+# auf (Datei öffnen, Texte/Funktionen suchen, Code entschlüsseln …) und bekommt die Ergebnisse.
+# ---------------------------------------------------------------------------
+UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
+REA_TOOLS = ("binary_session", "open_binary", "close_binary", "inspect_binary_layout", "inventory_artifact",
+             "inspect_artifact", "list_strings", "search_strings", "list_names", "list_procedures",
+             "search_procedures", "procedure_pseudo_code", "analyze_function", "procedure_callers",
+             "procedure_callees", "xrefs", "analyze_javascript_application", "trace_application_feature",
+             "get_evidence_bundle")
+
+
+class McpClient:
+    def __init__(self, cmd):
+        self.cmd = cmd
+        self.proc = None
+        self.lock = threading.Lock()
+        self.nid = 0
+        self.tools = []
+
+    def _send(self, msg):
+        self.proc.stdin.write((json.dumps(msg) + "\n").encode("utf-8"))
+        self.proc.stdin.flush()
+
+    def _call(self, method, params=None, timeout=600):
+        self.nid += 1
+        rid = self.nid
+        self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}})
+        end = time.time() + timeout
+        while time.time() < end:
+            line = self.proc.stdout.readline()
+            if not line:
+                raise RuntimeError("REA wurde beendet")
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("id") == rid:
+                if "error" in msg:
+                    raise RuntimeError(str(msg["error"].get("message", msg["error"]))[:500])
+                return msg.get("result", {})
+        raise RuntimeError("REA antwortet nicht (Zeitlimit)")
+
+    def start(self):
+        if self.proc and self.proc.poll() is None:
+            return
+        env = dict(os.environ, NO_COLOR="1")
+        os.makedirs(UPLOAD_DIR, exist_ok=True)
+        logf = open(os.path.join(DATA_DIR, "rea.log"), "ab")
+        self.proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logf,
+                                     env=env, cwd=UPLOAD_DIR, start_new_session=True)
+        self._call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                  "clientInfo": {"name": "butchies-ki-studio", "version": VERSION}}, 120)
+        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.tools = self._call("tools/list", {}, 60).get("tools", [])
+
+    def openai_tools(self):
+        with self.lock:
+            self.start()
+            out = []
+            for t in self.tools:
+                if t.get("name") in REA_TOOLS:
+                    out.append({"type": "function", "function": {
+                        "name": "rea_" + t["name"], "description": (t.get("description") or "")[:600],
+                        "parameters": t.get("inputSchema") or {"type": "object", "properties": {}}}})
+            return out
+
+    def call_tool(self, name, args):
+        with self.lock:
+            self.start()
+            res = self._call("tools/call", {"name": name, "arguments": args or {}}, 900)
+        parts = [c.get("text", "") for c in res.get("content", []) if c.get("type") == "text"]
+        text = "\n".join(parts) or json.dumps(res.get("structuredContent") or res, ensure_ascii=False)
+        return text[:12000] + ("\n… (gekürzt)" if len(text) > 12000 else ""), not res.get("isError")
+
+
+REA = McpClient([ext_path("rea", "rea"), "mcp"])
+REA_PROMPT = (
+    "\n\nDu kannst Programme mit REA-Werkzeugen (Namen beginnen mit rea_) untersuchen. Hochgeladene Dateien liegen "
+    "unter dem genannten Pfad auf dem Mini-PC. Öffne die Datei zuerst, arbeite dich dann gezielt vor (Texte, Funktionen, "
+    "Pseudocode) und erkläre am Ende verständlich auf Deutsch, wie es funktioniert – mit Belegen (Funktionsnamen, "
+    "Adressen, Strings). Nutze höchstens 8 Werkzeug-Aufrufe. Analysiere nur Software, die dem Nutzer gehört oder die er "
+    "untersuchen darf."
+)
+
+
 ACE_REPO = "https://github.com/ServeurpersoCom/acestep.cpp.git"
 ACE_HF = "Serveurperso/ACE-Step-1.5-GGUF"
 # Für den Mini-PC (nur Prozessor): kleines Sprachmodell 1.7B + Turbo-Synthese (8 Schritte)
@@ -1731,8 +1817,6 @@ def ext_list():
         x["installed"] = ext_installed(e["id"])
         if e["id"] == "vision":
             x["state"] = VISION.state
-        if e["id"] == "rea" and x["installed"]:
-            x["desc"] = "Start über die Linux-Konsole mit " + ext_path("rea", "rea")
         out.append(x)
     return out
 
@@ -2348,7 +2432,7 @@ def active_reasoning_method():
     process = LLAMA.proc
     model = LLAMA.model or ""
     if (LLAMA.state != "bereit" or not process or
-            not re.search(r"gpt[-_ ]?oss", model, re.IGNORECASE)):
+            not re.search(r"gpt[-_ ]?oss|inkling", model, re.IGNORECASE)):
         return ""
     return probe_reasoning(LLAMA.port, process.pid, model)
 
@@ -2655,6 +2739,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True})
         if path == "/api/chat":
             return self.chat(data)
+        if path == "/api/upload":
+            # Datei für Programm-Analysen (REA) auf den Mini-PC legen
+            name = re.sub(r"[^\w.\-]+", "_", os.path.basename(str(data.get("name", "datei"))))[:120] or "datei"
+            try:
+                raw = base64.b64decode(str(data.get("data", "")), validate=True)
+            except ValueError:
+                return self.error("Datei unlesbar")
+            if not raw or len(raw) > 20_000_000:
+                return self.error("Datei leer oder größer als 20 MB")
+            folder = os.path.join(UPLOAD_DIR, secrets.token_hex(6))
+            os.makedirs(folder, exist_ok=True)
+            dest = os.path.join(folder, name)
+            with open(dest, "wb") as f:
+                f.write(raw)
+            return self.send_json({"ok": True, "path": dest, "size": len(raw)})
         if path == "/api/models/download":
             mid = str(data.get("id", ""))
             if not catalog_entry(mid):
@@ -2962,6 +3061,64 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error(str(e), 500)
 
     # --- Chat (Streaming an llama-server weiterreichen) --------------------
+    def rea_loop(self, payload, emit):
+        """Werkzeug-Schleife mit REA. True = Antwort komplett gesendet; False = normal weiter streamen."""
+        try:
+            tools = REA.openai_tools()
+        except Exception as error:  # noqa: BLE001
+            emit(studio_tool={"name": "REA starten", "state": "err", "info": str(error)[:200]})
+            return False
+        msgs = payload["messages"]
+        msgs[0] = dict(msgs[0], content=msgs[0]["content"] + REA_PROMPT)
+        for _ in range(8):
+            body = {k: v for k, v in payload.items() if k not in ("stream", "stream_options")}
+            body.update(stream=False, tools=tools, tool_choice="auto")
+            with ACTIVITY:
+                conn = http.client.HTTPConnection("127.0.0.1", LLAMA.port, timeout=900)
+                try:
+                    conn.request("POST", "/v1/chat/completions", body=json.dumps(body),
+                                 headers={"Content-Type": "application/json"})
+                    resp = conn.getresponse()
+                    raw = resp.read()
+                finally:
+                    conn.close()
+            if resp.status != 200:
+                emit(studio_tool={"name": "KI", "state": "err", "info": raw[:200].decode("utf-8", "replace")})
+                return False
+            msg = (json.loads(raw).get("choices") or [{}])[0].get("message") or {}
+            if msg.get("reasoning_content"):
+                emit(choices=[{"delta": {"reasoning_content": msg["reasoning_content"] + "\n"}}])
+            calls = msg.get("tool_calls") or []
+            if not calls:
+                text = msg.get("content") or ""
+                for i in range(0, len(text), 40):
+                    emit(choices=[{"delta": {"content": text[i:i + 40]}}])
+                emit(studio_step="done")
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+                return True
+            msgs.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+            for c in calls:
+                fn = (c.get("function") or {})
+                name = fn.get("name", "")
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                except ValueError:
+                    args = {}
+                short = ", ".join("%s=%s" % (k, str(v)[:40]) for k, v in list(args.items())[:3])
+                emit(studio_tool={"name": name.replace("rea_", "REA: "), "args": short, "state": "run"})
+                t0 = time.time()
+                try:
+                    out, ok = REA.call_tool(name[4:] if name.startswith("rea_") else name, args)
+                except Exception as error:  # noqa: BLE001
+                    out, ok = "Fehler: %s" % error, False
+                emit(studio_tool={"name": name.replace("rea_", "REA: "), "args": short,
+                                  "state": "ok" if ok else "err", "secs": round(time.time() - t0, 1)})
+                msgs.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": out})
+                ACTIVITY.touch()
+        msgs.append({"role": "user", "content": "Fasse jetzt deine Ergebnisse verständlich zusammen."})
+        return False
+
     def chat(self, data):
         msgs = data.get("messages") or []
         if not isinstance(msgs, list) or not msgs:
@@ -3041,6 +3198,14 @@ class Handler(BaseHTTPRequestHandler):
             }
             effort_fields = reasoning_fields(active_reasoning_method(), effort) if engine is LLAMA and effort in REASONING_LEVELS else {}
             payload.update(effort_fields)
+            if data.get("tools_rea") and engine is LLAMA:
+                if not ext_installed("rea"):
+                    return fail("Für Programm-Analysen bitte zuerst die Erweiterung REA installieren.", 409)
+                if not started:
+                    start_stream()
+                    emit(studio_mode="work")
+                if self.rea_loop(payload, emit):
+                    return
             if mode == "work":
                 emit(studio_step="generate")
             with ACTIVITY:
