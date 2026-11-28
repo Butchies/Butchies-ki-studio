@@ -322,14 +322,18 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
   $appExe = Join-Path $env:LOCALAPPDATA "Programs\Butchies KI Studio\Butchies-KI-Studio.exe"
   $appOk = $false
   try {
-    $appSetup = Join-Path $sync.Cache "Butchies-KI-Studio-Setup.exe"
-    Invoke-WebRequest -UseBasicParsing "https://github.com/Butchies/Butchies-ki-studio/releases/latest/download/Butchies-KI-Studio-Setup.exe" -OutFile $appSetup -TimeoutSec 300
+    # steckt in der Setup.exe – nur falls nicht, aus dem Internet holen
+    $appSetup = Join-Path $src "windows\Butchies-KI-Studio-Setup.exe"
+    if (-not (Test-Path $appSetup)) {
+      $appSetup = Join-Path $sync.Cache "Butchies-KI-Studio-Setup.exe"
+      Invoke-WebRequest -UseBasicParsing "https://github.com/Butchies/Butchies-ki-studio/releases/latest/download/Butchies-KI-Studio-Setup.exe" -OutFile $appSetup -TimeoutSec 300
+    }
     $p = Start-Process -FilePath $appSetup -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="desktopicon,autostart"' -PassThru -Wait
     $appOk = ($p.ExitCode -eq 0) -and (Test-Path $appExe)
   } catch { $appOk = $false }
   $sync.AppExe = if ($appOk) { $appExe } else { "" }
   if ($appOk) { Row app ok "Windows-Programm »Butchies KI Studio«" "installiert – Symbol unten rechts" }
-  else { Row app info "Windows-Programm »Butchies KI Studio«" "gerade nicht ladbar – bisheriges Taskleisten-Programm bleibt" }
+  else { Row app info "Windows-Programm »Butchies KI Studio«" "konnte nicht installiert werden – bisheriges Taskleisten-Programm bleibt" }
   Pct 97
   if ($appOk) {
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
