@@ -28,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo $env:GITHUB_REPOSITORY --pattern "Butchies-KI-Studio-Setup.exe" --dir "$env:RUNNER_TEMPpp" --clobber
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern "Butchies-KI-Studio-Setup.exe" --dir "$env:RUNNER_TEMP\app" --clobber
           if (!(Test-Path "$env:RUNNER_TEMP\app\Butchies-KI-Studio-Setup.exe")) { throw "Windows-Programm nicht gefunden" }
       - name: PowerShell-Dateien auf Fehler prüfen
         shell: powershell
