@@ -245,26 +245,23 @@ switch ($task) {
     } finally { $handler.Dispose() }
   } finally { $protocol.Dispose() }
   $sh = New-Object -ComObject WScript.Shell
-  $sourceDesktop = Join-Path $src "windows\desktop-app"
-  if (-not (Test-Path (Join-Path $sourceDesktop "Butchies-KI-Studio.exe"))) {
-    throw "Desktop-App fehlt im Paket. Verwende die veröffentlichte Setup.exe."
-  }
-  $desktopDir = Join-Path $sync.Home "desktop-app"
-  Get-Process -Name "Butchies-KI-Studio" -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -eq (Join-Path $desktopDir "Butchies-KI-Studio.exe") } |
-    Stop-Process -ErrorAction Stop
-  New-Item -ItemType Directory -Force -Path $desktopDir | Out-Null
-  Copy-Item -Path (Join-Path $sourceDesktop "*") -Destination $desktopDir -Recurse -Force
-  $desktop = Join-Path $desktopDir "Butchies-KI-Studio.exe"
-  Row desktop ok "Butchies KI Desktop" "Eigenes Windows-Fenster"; Pct 50
+  Copy-Item -Force (Join-Path $src "windows\logo.ico") (Join-Path $sync.Home "logo.ico") -ErrorAction SilentlyContinue
+  # Alte Desktop-App (0.4.31–0.4.34) entfernen – die Oberfläche öffnet jetzt im Edge-Fenster
+  $oldDesktop = Join-Path $sync.Home "desktop-app"
+  Get-Process -Name "Butchies-KI-Studio" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  if (Test-Path $oldDesktop) { Remove-Item $oldDesktop -Recurse -Force -ErrorAction SilentlyContinue }
+  $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
   Row lnk spin "Desktop-Verknüpfung und Startmenü"
   $startMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "Butchies KI"
   New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
   foreach ($dir in @([Environment]::GetFolderPath("Desktop"), $startMenu)) {
     $l = $sh.CreateShortcut((Join-Path $dir "Butchies KI.lnk"))
-    $l.TargetPath = $desktop
-    $l.Arguments = ""
-    $l.IconLocation = "$desktop,0"
+    if ($edge) {
+      $l.TargetPath = $edge
+      $l.Arguments = "--app=http://localhost:8765/ --user-data-dir=`"$($sync.Home)\edge-profil`" --window-size=1400,900 --unsafely-treat-insecure-origin-as-secure=http://$host2.local"
+    } else { $l.TargetPath = "http://localhost:8765/" }
+    $ico = Join-Path $sync.Home "logo.ico"
+    if (Test-Path $ico) { $l.IconLocation = "$ico,0" } elseif ($edge) { $l.IconLocation = "$edge,0" }
     $l.Save()
   }
   Row lnk ok "Desktop-Verknüpfung und Startmenü"; Pct 65
@@ -312,7 +309,7 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
   $zip = "$dir.zip"
   if ($sync.Embedded -or $sync.Choice.WindowsOnly) {
     $localRoot = Split-Path $sync.ScriptDir -Parent
-    if ($sync.Embedded -eq ("__PAY" + "LOAD__") -and (Test-Path (Join-Path $localRoot "windows\desktop-app\Butchies-KI-Studio.exe"))) {
+    if ($sync.Embedded -eq ("__PAY" + "LOAD__") -and (Test-Path (Join-Path $localRoot "windows\Butchies-KI.ps1"))) {
       $sync.ExtractDir = $localRoot; $sync.Done = "payload"; Ping; return
     }
     if ($sync.Embedded -and $sync.Embedded -ne ("__PAY" + "LOAD__")) {
@@ -1173,7 +1170,8 @@ $ui.BtnNext.Add_Click({
     7 { GeheZu 8 }
     8 {
       $sync.StopFollow = $true
-      Start-Process (Join-Path $sync.Home "desktop-app\Butchies-KI-Studio.exe")
+      $lnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "Butchies KI.lnk"
+      if (Test-Path $lnk) { Start-Process $lnk } else { Start-Process "http://localhost:8765/" }
       $w.Close()
     }
   }
