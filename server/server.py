@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -65,15 +65,71 @@ USER_AGENT = "ButchiesKIStudio/" + VERSION
 # (passend zu "pattern"), damit kleine Namensänderungen nicht alles kaputt machen.
 CATALOG = [
     {
+        "id": "inkling-2-mini",
+        "name": "Inkling 2 Mini",
+        "repo": "ggml-org/Inkling-2-Mini-GGUF",
+        "pattern": "Inkling-2-Mini-IQ4_NL.gguf",
+        "size_gb": 17.6,
+        "desc": "Allrounder von Thinking Machines – stark beim Programmieren, liest Bilder. Apache 2.0.",
+        "default": True,
+        "recommended": True,
+        "temperature": 0.7,
+        "top_p": 0.95,
+        "mmproj": "mmproj-Inkling-2-Mini-Q8_0.gguf",
+        "mmproj_gb": 0.35,
+        "variants": [
+            {
+                "label": "IQ4_NL – ausgewogen",
+                "pattern": "Inkling-2-Mini-IQ4_NL.gguf",
+                "size_gb": 17.6,
+                "stars": 5,
+                "rec": True,
+                "speed": "8–12 W/s"
+            },
+            {
+                "label": "Q8_0 – beste Qualität",
+                "pattern": "Inkling-2-Mini-Q8_0.gguf",
+                "size_gb": 27.8,
+                "stars": 4,
+                "speed": "5–8 W/s"
+            }
+        ]
+    },
+    {
         "id": "qwen3-coder-30b",
         "name": "Qwen3-Coder 30B-A3B",
         "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
         "pattern": "Q4_K_M.gguf",
-        "size_gb": 17.3,
-        "desc": "Hauptmodell fürs Programmieren (Standard). MoE – läuft auf dem Prozessor gut.",
-        "default": True,
+        "size_gb": 18.6,
+        "desc": "Spezialist fürs Programmieren – am schnellsten auf dem Mini-PC. Apache 2.0.",
+        "default": False,
+        "recommended": True,
         "temperature": 0.7,
         "top_p": 0.8,
+        "variants": [
+            {
+                "label": "Q4_K_M – schnell",
+                "pattern": "Q4_K_M.gguf",
+                "size_gb": 18.6,
+                "stars": 5,
+                "rec": True,
+                "speed": "12–18 W/s"
+            },
+            {
+                "label": "Q6_K – genauer",
+                "pattern": "Q6_K.gguf",
+                "size_gb": 25.1,
+                "stars": 4,
+                "speed": "9–13 W/s"
+            },
+            {
+                "label": "Q8_0 – beste Qualität",
+                "pattern": "Q8_0.gguf",
+                "size_gb": 32.5,
+                "stars": 3,
+                "speed": "7–10 W/s"
+            }
+        ]
     },
     {
         "id": "gpt-oss-20b",
@@ -81,22 +137,21 @@ CATALOG = [
         "repo": "unsloth/gpt-oss-20b-GGUF",
         "pattern": "Q4_K_M.gguf",
         "size_gb": 11.6,
-        "desc": "Allrounder mit Denk-Modus, etwas kleiner und schneller.",
+        "desc": "Denkt gründlich, gut für Recherche – Denk-Stufe einstellbar. Apache 2.0.",
         "default": False,
         "temperature": 1.0,
         "top_p": 1.0,
-    },
-    {
-        "id": "qwen3-8b",
-        "name": "Qwen3 8B",
-        "repo": "Qwen/Qwen3-8B-GGUF",
-        "pattern": "Q4_K_M.gguf",
-        "size_gb": 5.0,
-        "desc": "Klein und schnell für kurze Fragen.",
-        "default": False,
-        "temperature": 0.7,
-        "top_p": 0.8,
-    },
+        "variants": [
+            {
+                "label": "Original (MXFP4)",
+                "pattern": "Q4_K_M.gguf",
+                "size_gb": 11.6,
+                "stars": 4,
+                "rec": True,
+                "speed": "12–15 W/s"
+            }
+        ]
+    }
 ]
 
 DEFAULT_CONFIG = {
@@ -958,45 +1013,72 @@ def install_llama(p_from=0, p_to=100, upgrade_only=False):
 # --- Modelle -----------------------------------------------------------------
 
 def catalog_entry(mid):
+    base = str(mid).split("@", 1)[0]
     for m in CATALOG:
-        if m["id"] == mid:
+        if m["id"] == base:
             return m
     return None
+
+
+def catalog_variant(mid, variant=None):
+    """Katalog-Eintrag + gewählte Größen-Variante ("id@1" oder variant=1; sonst die empfohlene)."""
+    m = catalog_entry(mid)
+    if not m:
+        return None, None
+    vs = m.get("variants") or [{"label": m.get("pattern"), "pattern": m["pattern"], "size_gb": m.get("size_gb", 0), "rec": True}]
+    if variant is None and "@" in str(mid):
+        variant = str(mid).split("@", 1)[1]
+    try:
+        v = vs[int(variant)]
+    except (TypeError, ValueError, IndexError):
+        v = next((x for x in vs if x.get("rec")), vs[0])
+    return m, v
 
 
 def find_hf_file(repo, pattern):
     info = http_json("https://huggingface.co/api/models/" + repo)
     names = [s.get("rfilename", "") for s in info.get("siblings", [])]
     cands = [n for n in names if n.lower().endswith(pattern.lower()) and "/" not in n]
-    # "UD-"-Varianten (andere Quantisierung) nur, wenn nichts anderes passt
-    plain = [n for n in cands if "UD-" not in n]
+    # "UD-"-Varianten (andere Quantisierung) nur, wenn nichts anderes passt oder ausdrücklich gewünscht
+    plain = [n for n in cands if "UD-" not in n or "UD-" in pattern]
     pick = (plain or cands)
     if not pick:
         raise RuntimeError("Im Repo %s keine Datei *%s gefunden" % (repo, pattern))
     return sorted(pick, key=len)[0]
 
 
-def download_model(mid, p_from=0, p_to=100, activate=False):
-    m = catalog_entry(mid)
+def download_model(mid, p_from=0, p_to=100, activate=False, variant=None):
+    m, v = catalog_variant(mid, variant)
     if not m:
-        raise RuntimeError("Unbekanntes Modell: " + mid)
+        raise RuntimeError("Unbekanntes Modell: " + str(mid))
     JOB.progress(p_from, "Suche %s auf Hugging Face …" % m["name"])
-    fname = find_hf_file(m["repo"], m["pattern"])
+    fname = find_hf_file(m["repo"], v["pattern"])
+    proj = find_hf_file(m["repo"], m["mmproj"]) if m.get("mmproj") else ""
     os.makedirs(MODEL_DIR, exist_ok=True)
+    need = (v.get("size_gb") or m.get("size_gb", 0)) + (m.get("mmproj_gb", 0) if proj else 0)
     free = shutil.disk_usage(MODEL_DIR).free
-    if free < m["size_gb"] * 1e9 * 1.05:
-        raise RuntimeError("Zu wenig Platz auf der SSD (%s frei, %s nötig)" % (gb(free), "%.1f GB" % m["size_gb"]))
-    url = "https://huggingface.co/%s/resolve/main/%s" % (m["repo"], fname)
+    if free < need * 1e9 * 1.05:
+        raise RuntimeError("Zu wenig Platz auf der SSD (%s frei, %s nötig)" % (gb(free), "%.1f GB" % need))
     dest = os.path.join(MODEL_DIR, fname)
     span = p_to - p_from
+    part = 0.97 if proj else 1.0
 
     def prog(frac, done, total):
-        JOB.progress(p_from + span * frac, "%s: %s / %s" % (m["name"], gb(done), gb(total)))
+        JOB.progress(p_from + span * part * frac, "%s: %s / %s" % (m["name"], gb(done), gb(total)))
 
     if not os.path.exists(dest):
-        download(url, dest, prog)
+        download("https://huggingface.co/%s/resolve/main/%s" % (m["repo"], fname), dest, prog)
+    meta = {"id": m["id"], "name": m["name"], "repo": m["repo"], "variant": v.get("label", "")}
+    if proj:
+        # Bild-Teil (mmproj) liegt neben dem Modell, Name beginnt mit "mmproj-" -> taucht nicht als eigenes Modell auf
+        pdest = os.path.join(MODEL_DIR, proj if proj.startswith("mmproj") else "mmproj-" + proj)
+        if not os.path.exists(pdest):
+            JOB.progress(p_from + span * part, "%s: Bild-Teil laden …" % m["name"])
+            download("https://huggingface.co/%s/resolve/main/%s" % (m["repo"], proj), pdest,
+                     lambda f, d, t: JOB.progress(p_from + span * (part + (1 - part) * f), "Bild-Teil: %s / %s" % (gb(d), gb(t))))
+        meta["mmproj"] = os.path.basename(pdest)
     with open(dest + ".json", "w", encoding="utf-8") as f:
-        json.dump({"id": m["id"], "name": m["name"], "repo": m["repo"]}, f)
+        json.dump(meta, f)
     log("Modell bereit: %s (%s)" % (m["name"], fname))
     if activate or not CONFIG.get("active_model"):
         CONFIG["active_model"] = fname
@@ -1011,7 +1093,7 @@ def installed_models():
     except OSError:
         return out
     for fn in files:
-        if not fn.endswith(".gguf"):
+        if not fn.endswith(".gguf") or fn.startswith("mmproj"):
             continue
         meta = {}
         try:
@@ -1025,8 +1107,22 @@ def installed_models():
             "name": meta.get("name", fn),
             "size": os.path.getsize(os.path.join(MODEL_DIR, fn)),
             "active": fn == CONFIG.get("active_model"),
+            "variant": meta.get("variant", ""),
+            "vision": bool(meta.get("mmproj") and os.path.exists(os.path.join(MODEL_DIR, meta["mmproj"]))),
         })
     return out
+
+
+def active_mmproj():
+    """Bild-Teil (mmproj) des aktiven Modells, falls vorhanden – dann kann die Haupt-KI selbst Bilder lesen."""
+    fn = CONFIG.get("active_model") or ""
+    try:
+        with open(os.path.join(MODEL_DIR, fn + ".json"), encoding="utf-8") as f:
+            proj = json.load(f).get("mmproj") or ""
+    except (OSError, ValueError):
+        return ""
+    path = os.path.join(MODEL_DIR, os.path.basename(proj)) if proj else ""
+    return path if path and os.path.exists(path) else ""
 
 
 def model_meta(fn):
@@ -1062,7 +1158,7 @@ def first_setup(model_id=None):
         models, custom = [model_id], []
     installed = installed_models()
     have = {m["id"] for m in installed} | {m["file"] for m in installed}
-    todo = [m for m in models if m not in have] + [u for u in custom if os.path.basename(parse_hf_url(u)[2]) not in have]
+    todo = [m for m in models if m.split("@", 1)[0] not in have] + [u for u in custom if os.path.basename(parse_hf_url(u)[2]) not in have]
     n = max(1, len(todo))
     for i, item in enumerate(todo):
         a, b = 8 + 80 * i / n, 8 + 80 * (i + 1) / n
@@ -1149,6 +1245,9 @@ class Llama:
                     self.state = "nicht eingerichtet"
                     return
                 extra = ["-c", str(int(CONFIG.get("ctx", 16384)))]
+                proj = active_mmproj()
+                if proj:
+                    extra += ["--mmproj", proj]
             cmd = [
                 binary, "-m", path,
                 "--host", "127.0.0.1", "--port", str(self.port),
@@ -2543,7 +2642,8 @@ class Handler(BaseHTTPRequestHandler):
             if not catalog_entry(mid):
                 return self.error("Unbekanntes Modell")
             m = catalog_entry(mid)
-            ok = JOB.start("Modell laden: " + m["name"], download_model, mid, 0, 100, bool(data.get("activate")))
+            ok = JOB.start("Modell laden: " + m["name"], download_model, mid, 0, 100, bool(data.get("activate")),
+                           data.get("variant"))
             return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
         if path == "/api/models/activate":
             fn = os.path.basename(str(data.get("file", "")))
@@ -2830,11 +2930,12 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(msgs, list) or not msgs:
             return self.error("Keine Nachricht")
         has_images = any(isinstance(m, dict) and m.get("images") for m in msgs)
-        engine = VISION if has_images else LLAMA
-        if has_images and not ext_installed("vision"):
-            return self.error("Für Bilder bitte zuerst die Erweiterung „Bilder verstehen“ installieren")
+        main_sees = bool(active_mmproj())
+        engine = VISION if has_images and not main_sees else LLAMA
+        if has_images and not main_sees and not ext_installed("vision"):
+            return self.error("Diese KI kann keine Bilder lesen. Nimm Inkling 2 Mini (liest Bilder) oder installiere „Bilder verstehen“.")
         if engine.state != "bereit" and not engine.healthy():
-            if has_images:
+            if has_images and not main_sees:
                 VISION.ensure_running()
             return self.error("Die KI ist noch nicht bereit (%s)" % engine.state, 503)
         bot, effort, query = route_chat(data, msgs)
@@ -2895,13 +2996,13 @@ class Handler(BaseHTTPRequestHandler):
                         clean.append({"role": m["role"], "content": parts})
                     else:
                         clean.append({"role": m["role"], "content": m["content"]})
-            meta = model_meta(CONFIG.get("active_model", "")) if not has_images else {}
+            meta = model_meta(CONFIG.get("active_model", "")) if engine is LLAMA else {}
             payload = {
                 "messages": clean, "stream": True, "stream_options": {"include_usage": True},
                 "temperature": meta.get("temperature", 0.7),
                 "top_p": meta.get("top_p", 0.8),
             }
-            effort_fields = reasoning_fields(active_reasoning_method(), effort) if not has_images and effort in REASONING_LEVELS else {}
+            effort_fields = reasoning_fields(active_reasoning_method(), effort) if engine is LLAMA and effort in REASONING_LEVELS else {}
             payload.update(effort_fields)
             if mode == "work":
                 emit(studio_step="generate")

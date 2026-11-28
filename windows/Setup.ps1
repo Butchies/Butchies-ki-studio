@@ -170,7 +170,27 @@ switch ($task) {
     Set-Content -Path (Join-Path $sync.Cache "modelle.json") -Value $cat -Encoding UTF8
   } catch {}
   $f = Join-Path $sync.Cache "modelle.json"
-  if (Test-Path $f) { $sync.Catalog = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json }
+  if (Test-Path $f) {
+    $sync.Catalog = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
+    # Jede Größen-Variante als eigene Zeile (ID "modell@nr"); Empfehlung für den Mini-PC (Ryzen 9 5900HX / 64 GB) markiert
+    $flat = @()
+    foreach ($m in $sync.Catalog.models) {
+      if (-not $m.variants) { $flat += $m; continue }
+      $i = 0
+      foreach ($v in $m.variants) {
+        $stars = if ($v.stars) { " " + ([string][char]0x2605 * [int]$v.stars) + ([string][char]0x2606 * (5 - [int]$v.stars)) } else { "" }
+        $tag = if ($v.rec) { "Empfehlung für deinen Mini-PC · " } else { "" }
+        $flat += [pscustomobject]@{
+          id = "$($m.id)@$i"; name = "$($m.name) · $($v.label)$stars"; repo = $m.repo; pattern = $v.pattern
+          size_gb = [double]$v.size_gb + [double]$(if ($m.mmproj_gb) { $m.mmproj_gb } else { 0 })
+          desc = $tag + $m.desc + $(if ($v.speed) { " · ca. $($v.speed)" } else { "" })
+          default = [bool]($m.default -and $v.rec); base = $m.id; mmproj = $m.mmproj
+        }
+        $i++
+      }
+    }
+    $sync.Catalog.models = $flat
+  }
   $sync.Done = "start"; Ping
 }
 
@@ -434,7 +454,8 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
       }
       $dest = Join-Path $sync.Cache $file
       Download "https://huggingface.co/$($m.repo)/resolve/main/$file" $dest "KI-Modell $($m.name)" (62 + 37 * ($i - 1) / $c.Models.Count) (62 + 37 * $i / $c.Models.Count)
-      @{ id = $m.id; name = $m.name; repo = $m.repo } | ConvertTo-Json | Set-Content "$dest.json" -Encoding UTF8
+      $baseId = if ($m.base) { $m.base } else { $m.id }
+      @{ id = $baseId; name = ($m.name -replace ' · .*$', ''); repo = $m.repo } | ConvertTo-Json | Set-Content "$dest.json" -Encoding UTF8
       Row "m$i" ok "KI-Modell $($m.name)" "gespeichert – kommt mit auf den Stick"
       $m | Add-Member -Force NoteProperty localfile $dest
     }
