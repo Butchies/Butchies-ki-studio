@@ -260,7 +260,13 @@
   <div class="card">
    <h2>Neuer Song<span class="sub"><button class="btn sm" id="muHelp" type="button">? Erste Schritte</button></span></h2>
    <div class="muted" style="text-align:center;font-size:12.5px;margin-bottom:6px">Musik-Engine wählen</div>
-   <div class="engines" id="muEngines"><button type="button" class="eng on" data-e="ace"><b>ACE-Step 1.5</b><small>Schnell · 1–3 Min pro Song · stark bei Pop, Electro, Trance</small></button><button type="button" class="eng" data-e="yue"><b>YuE2</b><small>Gesang im Vordergrund · langsam · näher an Suno</small></button></div>
+   <div class="engsel" id="muEngines">
+    <button type="button" class="engcur" id="engCur"><span><b id="engName">ACE-Step 1.5</b><small id="engSub">Schnell · 1–3 Min pro Song · stark bei Pop, Electro, Trance</small></span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="engmenu" id="engMenu" hidden>
+     <button type="button" class="eng on" data-e="ace"><b>ACE-Step 1.5</b><small>Schnell · 1–3 Min pro Song · stark bei Pop, Electro, Trance</small></button>
+     <button type="button" class="eng" data-e="yue"><b>YuE2</b><small>Gesang im Vordergrund · langsam · näher an Suno</small></button>
+    </div>
+   </div>
    <input type="hidden" id="muEngine" value="ace">
    <div class="seg" id="muMode" style="width:260px;margin:0 auto 14px"><button class="on" data-m="simple">Einfach</button><button data-m="custom">Erweitert</button></div>
    <label class="field" id="muTitleF" hidden>Titel (optional)<input id="muTitle" class="inp" placeholder="z. B. Sommerregen"></label>

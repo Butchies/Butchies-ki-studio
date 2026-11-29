@@ -1140,8 +1140,11 @@ async function loadLogs() {
 $("#logReload").onclick = loadLogs;
 $$("[data-lc]").forEach((b) => b.onclick = async () => { try { await navigator.clipboard.writeText($("#" + b.dataset.lc).textContent); toast("Kopiert."); } catch (e) { toast("Kopieren nicht möglich – Text markieren und Strg+C."); } });
 
-$$("#muEngines .eng").forEach((b) => b.onclick = () => {
-  $$("#muEngines .eng").forEach((x) => x.classList.toggle("on", x === b)); $("#muEngine").value = b.dataset.e;
+$("#engCur").onclick = (e) => { e.stopPropagation(); $("#engMenu").hidden = !$("#engMenu").hidden; };
+document.addEventListener("click", () => { const m = $("#engMenu"); if (m) m.hidden = true; });
+$$("#engMenu .eng").forEach((b) => b.onclick = () => {
+  $$("#engMenu .eng").forEach((x) => x.classList.toggle("on", x === b)); $("#muEngine").value = b.dataset.e;
+  $("#engName").textContent = b.querySelector("b").textContent; $("#engSub").textContent = b.querySelector("small").textContent; $("#engMenu").hidden = true;
   if (b.dataset.e === "yue" && !(NATIVE() && S.yue_ready)) $("#muMsg").textContent = "YuE2 ist noch nicht eingerichtet: Einstellungen → Grafikkarte-Helfer → „Musik mit Gesang (YuE2)“ → Einrichten (ca. 4,5 GB).";
   else if (b.dataset.e === "yue") $("#muMsg").textContent = "YuE2: ein Song dauert mehrere Minuten bis deutlich länger – dafür steht der Gesang mehr im Vordergrund.";
   else $("#muMsg").textContent = "";
