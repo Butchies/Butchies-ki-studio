@@ -12,7 +12,7 @@ Aufbau:
 
 Start ohne Fenster zum Testen:  python butchies_ki_studio.py --no-window [--port 8765]
 """
-import base64, collections, ctypes, http.client, json, os, re, secrets, socket, sys, threading, time
+import base64, collections, ctypes, http.client, json, os, re, secrets, socket, subprocess, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
