@@ -256,17 +256,18 @@
 
 <!-- ============ MUSIK ============ -->
 <section class="view" id="v-music">
- <div class="musicgrid">
+ <div class="mulanding" id="muLanding">
+  <h2>Welches Musik-Programm möchtest du nutzen?</h2>
+  <p class="muted">Jedes Programm hat sein eigenes Studio mit eigener Songliste.</p>
+  <div class="mubig">
+   <button type="button" class="mubtn" data-e="ace"><svg class="ico"><use href="#i-music"/></svg><b>ACE-Step 1.5</b><span>Schnell · 1–3 Min pro Song</span><small>Stark bei Pop, Electro, Trance. Alle Suno-Funktionen: Cover, Verlängern, Abschnitt neu, Referenz-Audio.</small></button>
+   <button type="button" class="mubtn" data-e="yue"><svg class="ico"><use href="#i-mic"/></svg><b>YuE2</b><span>Gesang im Vordergrund · langsam</span><small>Näher an Suno bei Stimme und Songaufbau. Läuft auf deiner Grafikkarte (einmal einrichten).</small></button>
+  </div>
+ </div>
+ <div class="musicgrid" id="muStudio" hidden>
   <div class="card">
    <h2>Neuer Song<span class="sub"><button class="btn sm" id="muHelp" type="button">? Erste Schritte</button></span></h2>
-   <div class="muted" style="text-align:center;font-size:12.5px;margin-bottom:6px">Musik-Engine wählen</div>
-   <div class="engsel" id="muEngines">
-    <button type="button" class="engcur" id="engCur"><span><b id="engName">ACE-Step 1.5</b><small id="engSub">Schnell · 1–3 Min pro Song · stark bei Pop, Electro, Trance</small></span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button>
-    <div class="engmenu" id="engMenu" hidden>
-     <button type="button" class="eng on" data-e="ace"><b>ACE-Step 1.5</b><small>Schnell · 1–3 Min pro Song · stark bei Pop, Electro, Trance</small></button>
-     <button type="button" class="eng" data-e="yue"><b>YuE2</b><small>Gesang im Vordergrund · langsam · näher an Suno</small></button>
-    </div>
-   </div>
+   <div class="mubadge"><button type="button" class="btn sm" id="muBack">← Programme</button><b id="engName">ACE-Step 1.5</b></div>
    <input type="hidden" id="muEngine" value="ace">
    <div class="seg" id="muMode" style="width:260px;margin:0 auto 14px"><button class="on" data-m="simple">Einfach</button><button data-m="custom">Erweitert</button></div>
    <label class="field" id="muTitleF" hidden>Titel (optional)<input id="muTitle" class="inp" placeholder="z. B. Sommerregen"></label>
@@ -278,18 +279,18 @@
    <label class="row2" style="padding:6px 0"><div>Nur Instrumental<small>ohne Gesang</small></div><span class="sw" id="muInstr"></span></label>
    <div id="muAdv" hidden>
     <div class="muadv">
-     <label class="field">Tempo (BPM)<input id="muBpm" class="inp" type="number" min="40" max="220" placeholder="Auto"></label>
-     <label class="field">Tonart<select id="muKey" class="inp"><option value="">Auto</option><option>C major</option><option>C# major</option><option>D major</option><option>D# major</option><option>E major</option><option>F major</option><option>F# major</option><option>G major</option><option>G# major</option><option>A major</option><option>A# major</option><option>B major</option><option>A minor</option><option>C minor</option><option>D minor</option><option>E minor</option><option>G minor</option></select></label>
-     <label class="field">Takt<select id="muSig" class="inp"><option value="">Auto</option><option>4</option><option>3</option><option>6</option><option>2</option></select></label>
+     <label data-aceonly class="field">Tempo (BPM)<input id="muBpm" class="inp" type="number" min="40" max="220" placeholder="Auto"></label>
+     <label data-aceonly class="field">Tonart<select id="muKey" class="inp"><option value="">Auto</option><option>C major</option><option>C# major</option><option>D major</option><option>D# major</option><option>E major</option><option>F major</option><option>F# major</option><option>G major</option><option>G# major</option><option>A major</option><option>A# major</option><option>B major</option><option>A minor</option><option>C minor</option><option>D minor</option><option>E minor</option><option>G minor</option></select></label>
+     <label data-aceonly class="field">Takt<select id="muSig" class="inp"><option value="">Auto</option><option>4</option><option>3</option><option>6</option><option>2</option></select></label>
      <label class="field">Seed (gleich = reproduzierbar)<input id="muSeed" class="inp" type="number" placeholder="Zufall"></label>
     </div>
     <div class="muadv">
      <label class="field">Stimme<select id="muGender" class="inp"><option value="">Egal</option><option value="f">Weiblich</option><option value="m">Männlich</option></select></label>
-     <label class="field">Referenz-Stimme (eigener Song)<select id="muRef" class="inp"><option value="">keine</option></select></label>
+     <label data-aceonly class="field">Referenz-Stimme (eigener Song)<select id="muRef" class="inp"><option value="">keine</option></select></label>
      <label class="field">Experimentierfreude <small id="muWeirdV">50</small><input id="muWeird" type="range" min="0" max="100" value="50"></label>
      <label class="field">Stil-Treue <small id="muInflV">50</small><input id="muInfl" type="range" min="0" max="100" value="50"></label>
     </div>
-    <label class="field">Das soll nicht vorkommen (Stile ausschließen)<input id="muExcl" class="inp" placeholder="z. B. Autotune, Schlagzeug-Solo, Rap"></label>
+    <label data-aceonly class="field">Das soll nicht vorkommen (Stile ausschließen)<input id="muExcl" class="inp" placeholder="z. B. Autotune, Schlagzeug-Solo, Rap"></label>
     <label class="row2" style="padding:6px 0"><div>2 Varianten erzeugen<small>doppelte Rechenzeit, du suchst dir die bessere aus</small></div><span class="sw" id="muVar"></span></label>
    </div>
    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
@@ -434,7 +435,7 @@
 <dialog id="muGuide" class="dlg"><div style="min-width:380px;max-width:520px;line-height:1.5">
  <h3 style="margin:0 0 8px">Erste Schritte: Songs erzeugen</h3>
  <ol style="padding-left:20px;margin:0 0 10px;font-size:14px">
-  <li><b>Engine wählen.</b> ACE-Step ist schnell, YuE2 singt mehr und braucht deutlich länger. YuE2 vorher einmal in Einstellungen → Grafikkarte-Helfer einrichten.</li>
+  <li><b>Programm wählen.</b> Beim Klick auf „Musik“ wählst du ACE-Step (schnell) oder YuE2 (mehr Gesang, langsam). Jedes hat sein eigenes Studio und seine eigene Songliste. YuE2 vorher einmal in Einstellungen → Grafikkarte-Helfer einrichten.</li>
   <li><b>Stil beschreiben.</b> Genre, Stimmung, Instrumente, Stimme. Suno-Prompts kannst du direkt einfügen – BPM, Tonart und Länge erkennt das Programm selbst.</li>
   <li><b>Text einfügen</b> mit Abschnitten wie [Verse], [Chorus], [Bridge] – oder „Instrumental“ einschalten.</li>
   <li><b>Länge einstellen</b> und auf „Song erzeugen“ klicken. Fortschritt steht unter dem Knopf und im Cockpit.</li>

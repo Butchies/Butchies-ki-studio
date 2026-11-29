@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.16'
+VERSION = '0.8.17'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -651,6 +651,12 @@ def yue_song(caption, lyrics, duration, language, opts):
                    'cot': 'full', 'output_format': 'wav24', 'peak_clip': 10}
             if opts.get('seed') not in (None, '', 0):
                 req['seed'] = int(opts['seed'])
+            if opts.get('weird') not in (None, '') and int(opts['weird']) != 50:       # Experimentierfreude -> Temperatur
+                w = int(opts['weird']) / 100.0
+                req['abc_sampling'] = {'temperature': round(0.4 + 0.6 * w, 2)}
+                req['semantic_sampling'] = {'temperature': round(0.6 + 0.8 * w, 2)}
+            if opts.get('influence') not in (None, '') and int(opts['influence']) != 50:   # Stil-Treue -> Führung
+                req['cfg_scale'] = round(1.0 + 1.0 * int(opts['influence']) / 100.0, 2)
             rq = os.path.join(work, 'request.json')
             with open(rq, 'w', encoding='utf-8') as f:
                 json.dump(req, f, ensure_ascii=False)
@@ -677,7 +683,7 @@ def yue_song(caption, lyrics, duration, language, opts):
                 raise RuntimeError('YuE2 hat keine Audiodatei erzeugt')
             gjob(92, 'Schicke den Song zum Mini-PC (Mastering) …')
             gname = next((g['name'] for g in (GPUS[0] or []) if g.get('index') == gpu_device_index()), 'Grafikkarte') + ' (YuE2)'
-            meta = {'caption': caption, 'lyrics': lyrics, 'title': opts.get('title', ''), 'duration': duration, 'seconds': round(time.time() - t0), 'gpu': gname}
+            meta = {'caption': caption, 'lyrics': lyrics, 'title': opts.get('title', ''), 'duration': duration, 'seconds': round(time.time() - t0), 'gpu': gname, 'engine': 'yue'}
             with open(wav, 'rb') as f:
                 body = f.read()
             conn, resp = mini_request('POST', '/api/music/import', body, {

@@ -650,3 +650,13 @@ input[type=range]{width:100%}
 .engmenu{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:16px;background:var(--panel2);border:1px solid var(--line);box-shadow:0 14px 36px rgba(20,40,80,.18)}
 .engmenu[hidden]{display:none}
 .engmenu .eng{min-height:78px;padding:14px 16px}
+
+.mulanding{max-width:860px;margin:40px auto;text-align:center}
+.mulanding h2{font-size:24px;margin:0 0 6px}
+.mubig{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:26px}
+.mubtn{display:flex;flex-direction:column;align-items:center;gap:8px;padding:34px 22px;border-radius:22px;border:1px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer;text-align:center;box-shadow:0 8px 28px rgba(20,40,80,.08);transition:transform .15s,box-shadow .15s,border-color .15s}
+.mubtn:hover{transform:translateY(-3px);border-color:var(--a);box-shadow:0 14px 36px rgba(20,40,80,.16)}
+.mubtn .ico{width:42px;height:42px;color:var(--a)}
+.mubtn b{font-size:22px}.mubtn span{font-weight:600;color:var(--a);font-size:13.5px}.mubtn small{color:var(--muted);font-size:12.5px;line-height:1.4;max-width:300px}
+.mubadge{display:flex;align-items:center;gap:12px;margin:0 0 12px}.mubadge b{font-size:16px}
+.mulanding[hidden],.musicgrid[hidden]{display:none}

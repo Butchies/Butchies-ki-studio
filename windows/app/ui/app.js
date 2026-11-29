@@ -46,7 +46,7 @@ function go(v) {
   $$(".side .snav[data-go]").forEach((x) => x.classList.toggle("on", x.dataset.go === v));
   $$(".view").forEach((e) => e.classList.toggle("on", e.id === "v-" + v));
   $("#barTitle").textContent = v === "chat" ? (curChat()?.title || "Neuer Chat") : TITLES[v];
-  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(true); } if (v === "tokens") renderCmp(); if (v === "music") { try { if (!localStorage.getItem("bks-mu-guide")) setTimeout(() => { if (!$("#muGuide").open) $("#muGuide").showModal(); }, 300); } catch (e) { /* */ } } if (v === "music") loadMusic();
+  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(true); } if (v === "tokens") renderCmp(); if (v === "music") { try { if (!localStorage.getItem("bks-mu-guide")) setTimeout(() => { if (!$("#muGuide").open) $("#muGuide").showModal(); }, 300); } catch (e) { /* */ } } if (v === "music") { $("#muStudio").hidden = true; $("#muLanding").hidden = false; } if (v === "music") loadMusic();
   requestAnimationFrame(drawAll);
 }
 $$("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
@@ -645,7 +645,7 @@ async function loadMusic() {
   if (!d.installed && !pcMusic) $("#muMsg").innerHTML = 'Erst einmal die Erweiterung installieren (ca. 5,7 GB, baut sich auf dem Mini-PC selbst): <button class="btn sm pri" id="muInst">Musik installieren</button>';
   else if (pcMusic) $("#muMsg").textContent = "Songs entstehen auf deiner Grafikkarte – bei Spielen im Vollbild übernimmt der Mini-PC.";
   if (!d.installed && !pcMusic) $("#muInst").onclick = async () => { try { await mini("/api/ext/install", { id: "music" }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } };
-  const songs = d.songs || []; $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
+  const isY = document.body.dataset.mu === "yue"; const songs = (d.songs || []).filter((x) => isY === (x.engine === "yue")); $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
   const favs = JSON.parse(localStorage.getItem("bks-fav") || "[]");
   songs.sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || b.created - a.created);
   SONGS_ALL = songs; const tagCount = {}; songs.forEach((x) => songTags(x).forEach((g) => { tagCount[g] = (tagCount[g] || 0) + 1; }));
@@ -654,7 +654,7 @@ async function loadMusic() {
   const shown = SONGTAG ? songs.filter((x) => songTags(x).includes(SONGTAG)) : songs;
   $("#muTagBar").innerHTML = songs.length ? `<button class="${SONGTAG ? "" : "on"}" data-ftag="">Alle</button>` + topTags.map((g) => `<button class="${SONGTAG === g ? "on" : ""}" data-ftag="${esc(g)}">${esc(g)} <small>${tagCount[g]}</small></button>`).join("") : "";
   $$("#muTagBar [data-ftag]").forEach((b) => b.onclick = () => { SONGTAG = b.dataset.ftag; loadMusic(); });
-  $("#muList").innerHTML = shown.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><img class="cover" data-cover="${x.id}" alt=""><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || clean(x.caption).split(/\s+/).slice(0, 4).join(" "))}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")} · ${x.gpu ? "gerechnet auf " + esc(x.gpu) : "gerechnet auf dem Mini-PC"}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sren="${x.id}" hidden>✎</button><button class="btn sm" data-sdel="${x.id}" hidden>✕</button><button class="btn sm" data-smenu="${x.id}" title="Mehr">⋯</button></div><div class="sact" hidden><button class="btn sm" data-sact="cover" data-id="${x.id}">Cover / neuer Stil</button><button class="btn sm" data-sact="extend" data-id="${x.id}">Verlängern</button><button class="btn sm" data-sact="repaint" data-id="${x.id}">Abschnitt neu</button><button class="btn sm" data-sact="reuse" data-id="${x.id}">Stil &amp; Text übernehmen</button></div><div class="stags">${songTags(x).map((g) => `<button data-tag="${esc(g)}">${esc(g)}</button>`).join("")}</div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
+  $("#muList").innerHTML = shown.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><img class="cover" data-cover="${x.id}" alt=""><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || clean(x.caption).split(/\s+/).slice(0, 4).join(" "))}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")} · ${x.gpu ? "gerechnet auf " + esc(x.gpu) : "gerechnet auf dem Mini-PC"}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sren="${x.id}" hidden>✎</button><button class="btn sm" data-sdel="${x.id}" hidden>✕</button><button class="btn sm" data-smenu="${x.id}" title="Mehr">⋯</button></div><div class="sact" hidden>${x.engine === "yue" ? "" : `<button class="btn sm" data-sact="cover" data-id="${x.id}">Cover / neuer Stil</button>`}${x.engine === "yue" ? "" : `<button class="btn sm" data-sact="extend" data-id="${x.id}">Verlängern</button>`}${x.engine === "yue" ? "" : `<button class="btn sm" data-sact="repaint" data-id="${x.id}">Abschnitt neu</button>`}<button class="btn sm" data-sact="reuse" data-id="${x.id}">Stil &amp; Text übernehmen</button></div><div class="stags">${songTags(x).map((g) => `<button data-tag="${esc(g)}">${esc(g)}</button>`).join("")}</div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
   $$("#muList [data-tag]").forEach((b) => b.onclick = () => { SONGTAG = b.dataset.tag; loadMusic(); });
   $$("#muList img[data-cover]").forEach((im) => { const x = songs.find((y) => y.id === im.dataset.cover); im.src = coverUrl(x); });
 
@@ -722,7 +722,7 @@ $("#muGo").onclick = async () => {
     $("#muGo").disabled = true;
     try {
       for (let v = 0; v < (body.variants || 1); v++) {
-        try { await local("/music_song", { caption: body.caption, lyrics: body.lyrics, duration: body.duration, language: body.language, opts: { engine: eng, title: body.title || "", instrumental: body.instrumental, bpm: body.bpm, key: body.key, timesig: body.timesig, seed: body.seed } }); }
+        try { await local("/music_song", { caption: body.caption, lyrics: body.lyrics, duration: body.duration, language: body.language, opts: { engine: eng, weird: body.weird, influence: body.influence, title: body.title || "", instrumental: body.instrumental, bpm: body.bpm, key: body.key, timesig: body.timesig, seed: body.seed } }); }
         catch (e) { if (/Spiel/.test(e.message)) { await mini("/api/music/generate", body); $("#muMsg").textContent = "Ein Spiel läuft – der Mini-PC erzeugt den Song (einige Minuten, Fortschritt im Cockpit)."; return; } throw e; }
         for (;;) { await new Promise((r) => setTimeout(r, 1000)); const d = await local("/state"); const g = d.gjob; $("#muMsg").textContent = (body.variants > 1 ? `Variante ${v + 1}: ` : "") + (g.text || "Grafikkarte arbeitet …") + " " + (g.percent || 0) + " %"; if (!g.running) { if (g.error) { if (/Spiel/.test(g.error)) { await mini("/api/music/generate", body); $("#muMsg").textContent = "Ein Spiel läuft – der Mini-PC erzeugt den Song."; return; } throw new Error(g.error); } break; } }
       }
@@ -1140,15 +1140,17 @@ async function loadLogs() {
 $("#logReload").onclick = loadLogs;
 $$("[data-lc]").forEach((b) => b.onclick = async () => { try { await navigator.clipboard.writeText($("#" + b.dataset.lc).textContent); toast("Kopiert."); } catch (e) { toast("Kopieren nicht möglich – Text markieren und Strg+C."); } });
 
-$("#engCur").onclick = (e) => { e.stopPropagation(); $("#engMenu").hidden = !$("#engMenu").hidden; };
-document.addEventListener("click", () => { const m = $("#engMenu"); if (m) m.hidden = true; });
-$$("#engMenu .eng").forEach((b) => b.onclick = () => {
-  $$("#engMenu .eng").forEach((x) => x.classList.toggle("on", x === b)); $("#muEngine").value = b.dataset.e;
-  $("#engName").textContent = b.querySelector("b").textContent; $("#engSub").textContent = b.querySelector("small").textContent; $("#engMenu").hidden = true;
-  if (b.dataset.e === "yue" && !(NATIVE() && S.yue_ready)) $("#muMsg").textContent = "YuE2 ist noch nicht eingerichtet: Einstellungen → Grafikkarte-Helfer → „Musik mit Gesang (YuE2)“ → Einrichten (ca. 4,5 GB).";
-  else if (b.dataset.e === "yue") $("#muMsg").textContent = "YuE2: ein Song dauert mehrere Minuten bis deutlich länger – dafür steht der Gesang mehr im Vordergrund.";
-  else $("#muMsg").textContent = "";
-});
+function muOpen(e) {
+  $("#muEngine").value = e; $("#muLanding").hidden = true; $("#muStudio").hidden = false;
+  $("#engName").textContent = e === "yue" ? "YuE2 – Studio" : "ACE-Step 1.5 – Studio";
+  document.body.dataset.mu = e;
+  $$("[data-aceonly]").forEach((x) => x.hidden = e === "yue");
+  if (e === "yue" && !(NATIVE() && S.yue_ready)) $("#muMsg").textContent = "YuE2 ist noch nicht eingerichtet: Einstellungen → Grafikkarte-Helfer → „Musik mit Gesang (YuE2)“ → Einrichten (ca. 4,5 GB).";
+  else $("#muMsg").textContent = e === "yue" ? "YuE2: ein Song dauert mehrere Minuten – dafür steht der Gesang mehr im Vordergrund." : "";
+  loadMusic();
+}
+$$("#muLanding .mubtn").forEach((b) => b.onclick = () => muOpen(b.dataset.e));
+$("#muBack").onclick = () => { $("#muStudio").hidden = true; $("#muLanding").hidden = false; };
 $("#muHelp").onclick = () => { if (!$("#muGuide").open) $("#muGuide").showModal(); };
 $("#muGuideOk").onclick = () => { $("#muGuide").close(); try { localStorage.setItem("bks-mu-guide", "1"); } catch (e) { /* */ } };
 

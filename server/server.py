@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.6"
+VERSION = "0.7.7"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -4304,10 +4304,11 @@ class Handler(BaseHTTPRequestHandler):
         if code != 0:
             os.remove(wav)
             return self.error("Mastering fehlgeschlagen: " + out[:200], 500)
-        cap, lyr = clean_text(meta.get("caption", ""))[:500], clean_text(meta.get("lyrics", ""))[:4000]
+        cap, lyr = clean_text(meta.get("caption", ""))[:900], clean_text(meta.get("lyrics", ""))[:6000]
         rec = {"id": sid, "caption": cap, "title": (str(meta.get("title", "")).strip() or song_title(cap, lyr))[:80],
                "lyrics": lyr, "duration": meta.get("duration", 0), "created": time.time(),
-               "seconds": int(meta.get("seconds", 0) or 0), "wav": True, "gpu": str(meta.get("gpu", ""))[:60]}
+               "seconds": int(meta.get("seconds", 0) or 0), "wav": True, "gpu": str(meta.get("gpu", ""))[:60],
+               "engine": "yue" if meta.get("engine") == "yue" else ""}
         with open(os.path.join(SONGS, sid + ".json"), "w", encoding="utf-8") as f:
             json.dump(rec, f, ensure_ascii=False)
         log("Song vom Haupt-PC übernommen: %s" % rec["caption"][:60])
