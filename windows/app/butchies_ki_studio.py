@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.57'
+VERSION = '0.8.58'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_gb': 6, 'yue_quant': 'Q8_0', 'mu_guide': False, 'yue_where': 'pc', 'img_model': 'sd', 'img_where': 'auto', 'img_size': 'auto', 'img_max_gb': 50, 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_mem': 'auto', 'yue_quant': 'Q8_0', 'mu_guide': False, 'yue_where': 'pc', 'img_model': 'sd', 'img_where': 'auto', 'img_size': 'auto', 'img_max_gb': 50, 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
@@ -943,8 +943,12 @@ def yue_song(caption, lyrics, duration, language, opts):
             gjob(5, 'YuE2 plant und singt den Song (dauert einige Minuten) …')
             lg = open(str(HOME / 'musik.log'), 'ab')
             lg.write(('\n== yue-synth  Grafikkarte Vulkan-Nr. %s ==\n' % idx).encode())
-            try: gb = float(CFG.get('yue_gb') or 6)
-            except Exception: gb = 6.0
+            if str(CFG.get('yue_mem', 'auto')) == 'auto':
+                gb = yue_vram_gb(idx) if idx is not None else 6.0
+                lg.write(('Grafikspeicher automatisch erkannt: %.1f GB\n' % gb).encode())
+            else:
+                try: gb = float(CFG.get('yue_mem') or 6)
+                except Exception: gb = 6.0
             # Platzbedarf = Plan (bis 4096) + Liedtext + Gesangs-Token (ca. 50 je Sekunde) + Reserve – nicht mehr (Messung: 180 s ≈ 14,5 k Token statt 24,5 k)
             need = int(4096 + len(ylyr) / 2.0 + float(dur) * 50 + 1536)
             seq = max(8192, min(24576, (need + 1023) // 1024 * 1024))
@@ -1083,6 +1087,41 @@ def vk_devices(exe):
     if devs:
         VKDEV[key] = devs
     return devs
+
+
+VRAMS = []
+
+
+def real_vram_list():
+    """Echter Grafikspeicher je Karte aus der Windows-Registrierung (AdapterRAM kennt nur 32 Bit = höchstens 4 GB, das stimmt bei 8-GB-Karten nicht)."""
+    if VRAMS:
+        return VRAMS
+    import subprocess
+    try:
+        ps = ("Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | "
+              "Where-Object { $_.'HardwareInformation.qwMemorySize' } | ForEach-Object { [pscustomobject]@{ n = $_.DriverDesc; b = [int64]$_.'HardwareInformation.qwMemorySize' } } | ConvertTo-Json")
+        out = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True, timeout=25, creationflags=0x08000000 if os.name == 'nt' else 0).stdout
+        j = json.loads(out or '[]')
+        for g in (j if isinstance(j, list) else [j]):
+            VRAMS.append({'name': g.get('n') or '', 'gb': round(int(g.get('b') or 0) / 1073741824, 1)})
+    except Exception:  # noqa: BLE001
+        pass
+    return VRAMS
+
+
+def yue_vram_gb(idx):
+    """Grafikspeicher der Karte, auf der YuE2 rechnet (Vulkan-Nr. -> Name -> Registrierung). Unbekannt oder Prozessor-Grafik: 6 GB."""
+    try:
+        exe = ace_exe('ace-lm') or fast_exe()
+        devs = vk_devices(exe) if exe else []
+        name = next((d['name'] for d in devs if d['index'] == idx and not d['uma']), '')
+        if name:
+            for g in real_vram_list():
+                if g['name'] and (g['name'].lower() in name.lower() or name.lower() in g['name'].lower()) and g['gb'] >= 2:
+                    return g['gb']
+    except Exception:  # noqa: BLE001
+        pass
+    return 6.0
 
 
 def gpu_device_index():
