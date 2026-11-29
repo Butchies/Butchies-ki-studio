@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.10'
+VERSION = '0.8.11'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -716,6 +716,8 @@ def game_running():
         r = wintypes.RECT()
         u.GetWindowRect(hw, ctypes.byref(r))
         if (r.right - r.left) < u.GetSystemMetrics(0) or (r.bottom - r.top) < u.GetSystemMetrics(1):
+            return False
+        if u.GetWindowLongW(hw, -16) & 0xC00000:      # Fenster mit Titelleiste (z. B. maximierter Browser) ist kein Spiel
             return False
         pid = wintypes.DWORD()
         u.GetWindowThreadProcessId(hw, ctypes.byref(pid))
