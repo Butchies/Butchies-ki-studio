@@ -272,7 +272,7 @@
  </div>
  <div class="musicgrid" id="muStudio" hidden>
   <div class="card">
-   <h2>Neuer Song<span class="sub"><button class="btn sm" id="muHelp" type="button">? Erste Schritte</button></span></h2>
+   <h2>Neuer Song<span class="sub"><button class="btn sm" id="sdOpen" type="button">Meine Songs</button> <button class="btn sm" id="muHelp" type="button">? Erste Schritte</button></span></h2>
    <div class="mubadge"><button type="button" class="btn sm" id="muBack">← Programme</button><b id="engName">ACE-Step 1.5</b></div>
    <input type="hidden" id="muEngine" value="ace">
    <div class="seg" id="muMode" style="width:260px;margin:0 auto 14px"><button class="on" data-m="simple">Einfach</button><button data-m="custom">Erweitert</button></div>
@@ -304,8 +304,10 @@
     <button class="btn sm" id="muWrite"><svg class="ico"><use href="#i-spark"/></svg>Text von der KI schreiben lassen</button>
     <span style="flex:1"></span>
     <label class="muted" style="font-size:13px;display:flex;align-items:center;gap:8px">Länge <input type="range" id="muLen" min="10" max="600" step="5" value="120" style="width:150px"><b id="muLenV" style="min-width:42px;color:var(--a)">2:00</b></label>
+    <button class="btn" id="sdSave" type="button">Speichern</button>
     <button class="btn pri" id="muGo"><svg class="ico"><use href="#i-music"/></svg>Song erzeugen</button>
    </div>
+   <label class="row2" style="padding:6px 0;margin-top:6px"><div>Beim Erzeugen automatisch speichern<small>Legt Stil, Liedtext und Einstellungen in „Meine Songs“ ab. Wird derselbe Song neu erzeugt, wird der Eintrag überschrieben.</small></div><span class="sw" id="sdAuto"></span></label>
    <p class="muted" id="muMsg" style="font-size:12.5px;margin:10px 0 0"></p>
   </div>
   <div class="card">
@@ -466,6 +468,18 @@
  </div>
 </dialog>
 
+<dialog id="sdSaveDlg" class="dlg"><div style="min-width:380px;max-width:480px;line-height:1.5">
+ <h3 style="margin:0 0 6px">Song speichern</h3>
+ <p class="muted" style="font-size:13px;margin:0 0 10px">Legt Stil, Liedtext und alle Einstellungen in „Meine Songs“ ab.</p>
+ <label class="field">Name<input id="sdName" class="inp" maxlength="120"></label>
+ <label class="field">Tags (mit Komma trennen)<input id="sdTags" class="inp" placeholder="z. B. Trance, Englisch"></label>
+ <p id="sdInfo" class="muted" style="font-size:12.5px;margin:8px 0 0"></p>
+ <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" id="sdSaveNo" type="button">Abbrechen</button><button class="btn pri" id="sdSaveOk" type="button">Speichern</button></div></div></dialog>
+<dialog id="sdDlg" class="dlg"><div style="width:min(980px,92vw);height:min(640px,84vh);display:flex;flex-direction:column;gap:10px">
+ <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:0;flex:1">Meine Songs <small class="muted" id="sdCount"></small></h3>
+  <button class="btn sm" id="sdImp" type="button">Importieren …</button><button class="btn sm" id="sdExpAll" type="button">Alles exportieren</button><button class="btn sm" id="sdClose" type="button">Schließen</button><input type="file" id="sdFile" accept=".json,application/json" hidden></div>
+ <div style="display:flex;gap:8px"><input id="sdSearch" class="inp" placeholder="Suchen: Titel, Stil, Liedtext, Tags …" style="flex:1"><select id="sdEng" class="inp" style="width:150px"><option value="">Alle Engines</option><option value="ace">ACE-Step</option><option value="yue">YuE2</option></select></div>
+ <div style="display:flex;gap:12px;flex:1;min-height:0"><div id="sdList" style="flex:1.4;overflow:auto;border:1px solid var(--line);border-radius:12px"></div><div id="sdDet" style="flex:1;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:14px"></div></div></div></dialog>
 <dialog id="muGuide" class="dlg"><div style="min-width:380px;max-width:520px;line-height:1.5">
  <h3 style="margin:0 0 8px">Erste Schritte: Songs erzeugen</h3>
  <ol style="padding-left:20px;margin:0 0 10px;font-size:14px">

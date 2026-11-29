@@ -48,7 +48,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.25"
+VERSION = "0.7.26"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2622,6 +2622,94 @@ def music_prepare(caption, lyrics, engine="ace"):
     return out or None
 
 
+
+# --- Song-Datenbank: gespeicherte Eingaben (Stil, Liedtext, Einstellungen) der Musik-Studios -------------------------
+SONGDB_LOCK = threading.Lock()
+SONGDB_FILE = os.path.join(DATA_DIR, "songdb.json")
+
+
+def songdb_load():
+    try:
+        with open(SONGDB_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def songdb_store(items):
+    tmp = SONGDB_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items, f, ensure_ascii=False)
+    os.replace(tmp, SONGDB_FILE)
+
+
+def songdb_clean(e):
+    """Nur bekannte Felder, begrenzte Längen – aus App oder Import."""
+    f = e.get("fields") if isinstance(e.get("fields"), dict) else {}
+    keep = {}
+    for k, v in f.items():
+        if isinstance(k, str) and len(k) <= 40 and isinstance(v, (str, int, float, bool)):
+            keep[k] = v[:8000] if isinstance(v, str) else v
+    tags = e.get("tags") if isinstance(e.get("tags"), list) else [t for t in re.split(r"[,;]", str(e.get("tags") or ""))]
+    return {"name": str(e.get("name") or "").strip()[:120] or "Ohne Namen", "tags": [str(t).strip()[:30] for t in tags if str(t).strip()][:20],
+            "engine": "yue" if e.get("engine") == "yue" else "ace", "fav": bool(e.get("fav")), "note": str(e.get("note") or "")[:500], "fields": keep}
+
+
+def songdb_save(entry, entry_id=None):
+    """Legt an oder überschreibt (gleiche Nummer oder gleicher Name + Engine). Gibt (Eintrag, überschrieben) zurück."""
+    c = songdb_clean(entry)
+    now = int(time.time())
+    with SONGDB_LOCK:
+        items = songdb_load()
+        old = next((x for x in items if entry_id and x.get("id") == entry_id), None) or \
+            next((x for x in items if x.get("name", "").lower() == c["name"].lower() and x.get("engine") == c["engine"]), None)
+        if old:
+            c.update(id=old["id"], created=old.get("created", now), updated=now, version=int(old.get("version", 1)) + 1)
+            c["fav"] = c["fav"] or bool(old.get("fav"))
+            items = [c if x.get("id") == old["id"] else x for x in items]
+        else:
+            c.update(id=secrets.token_hex(6), created=now, updated=now, version=1)
+            items.insert(0, c)
+        songdb_store(items[:5000])
+    return c, bool(old)
+
+
+def songdb_delete(entry_id):
+    with SONGDB_LOCK:
+        items = songdb_load()
+        n = [x for x in items if x.get("id") != entry_id]
+        songdb_store(n)
+        return len(items) - len(n)
+
+
+def songdb_import(entries, mode):
+    added = skipped = replaced = 0
+    now = int(time.time())
+    with SONGDB_LOCK:
+        items = songdb_load()
+        for e in entries[:5000]:
+            if not isinstance(e, dict):
+                continue
+            c = songdb_clean(e)
+            same = next((x for x in items if x.get("name", "").lower() == c["name"].lower() and x.get("engine") == c["engine"]), None)
+            if same and mode == "skip":
+                skipped += 1
+                continue
+            if same and mode == "replace":
+                c.update(id=same["id"], created=same.get("created", now), updated=now, version=int(same.get("version", 1)) + 1)
+                items = [c if x.get("id") == same["id"] else x for x in items]
+                replaced += 1
+                continue
+            if same:
+                c["name"] = (c["name"] + " (Import)")[:120]
+            c.update(id=secrets.token_hex(6), created=int(e.get("created") or now), updated=now, version=1)
+            items.insert(0, c)
+            added += 1
+        songdb_store(items[:5000])
+    return added, replaced, skipped
+
+
 IMG_TRANSLATE_RULES = (
     "Du übersetzt Bildwünsche für ein Bildmodell ins Englische. Gib NUR den englischen Prompt aus, ohne Anführungszeichen, ohne Erklärung. "
     "Bleibe nah am Wunsch des Nutzers, ergänze nichts Erfundenes. Bei Änderungswünschen an einem vorhandenen Bild (z. B. „nostalgischer“, "
@@ -4209,6 +4297,10 @@ class Handler(BaseHTTPRequestHandler):
                                    "base": "http://%s" % (socket.gethostname()), "base_ip": "http://%s" % ip})
         if path == "/api/music":
             return self.send_json({"ok": True, "installed": ext_installed("music"), "songs": song_list()})
+        if path == "/api/songdb":
+            return self.send_json({"ok": True, "items": songdb_load()})
+        if path == "/api/songdb/export":
+            return self.send_json({"butchies_songdb": 1, "exported": int(time.time()), "items": songdb_load()})
         if re.fullmatch(r"/api/music/[a-f0-9]{24}\.(mp3|wav)", path):
             is_wav = path.endswith(".wav")
             try:
@@ -4634,6 +4726,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "results": res})
         if path == "/api/images/translate":
             return self.send_json({"ok": True, "text": translate_image_prompt(data.get("text", ""), bool(data.get("edit")))})
+        if path == "/api/songdb/save":
+            e, over = songdb_save(data.get("entry") or {}, str(data.get("id") or "") or None)
+            return self.send_json({"ok": True, "entry": e, "overwritten": over})
+        if path == "/api/songdb/delete":
+            return self.send_json({"ok": True, "deleted": songdb_delete(str(data.get("id") or ""))})
+        if path == "/api/songdb/import":
+            a, r, k = songdb_import(data.get("items") if isinstance(data.get("items"), list) else [], str(data.get("mode") or "both"))
+            return self.send_json({"ok": True, "added": a, "replaced": r, "skipped": k})
         if path == "/api/music/prepare":
             r = music_prepare(data.get("caption", ""), data.get("lyrics", ""), "yue" if data.get("engine") == "yue" else "ace")
             return self.send_json({"ok": True, "ai": bool(r), "fields": r or {}})

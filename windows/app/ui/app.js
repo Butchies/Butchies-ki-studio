@@ -1194,7 +1194,7 @@ function muOpen(e) {
   $$("[data-aceonly]").forEach((x) => x.hidden = e === "yue");
   if (e === "yue" && !(NATIVE() && S.yue_ready)) $("#muMsg").textContent = "YuE2 ist noch nicht eingerichtet: Einstellungen → Grafikkarte-Helfer → „Musik mit Gesang (YuE2)“ → Einrichten (ca. 4,5 GB).";
   else $("#muMsg").textContent = e === "yue" ? "YuE2: ein Song dauert mehrere Minuten – dafür steht der Gesang mehr im Vordergrund." : "";
-  loadMusic();
+  loadMusic(); $("#sdAuto").classList.toggle("on", !!S.cfg.mu_autosave); sdLoadList();
 }
 $$("#muLanding .mubtn").forEach((b) => b.onclick = () => muOpen(b.dataset.e));
 $("#muBack").onclick = () => { $("#muStudio").hidden = true; $("#muLanding").hidden = false; };
@@ -1290,6 +1290,78 @@ function muRestore(e) {
   el.addEventListener("input", f); f(); new MutationObserver(f).observe(el, { attributes: true }); setInterval(f, 1500);
 });
 
+
+
+// ---------------------------------------------------------------- Song-Datenbank („Meine Songs“)
+const SD = { items: [], cur: null, sel: null };
+function sdFields() {
+  const o = {}; MU_F.forEach((id) => { const el = $("#" + id); if (el) o[id] = el.value; });
+  o.muInfl = $("#muInfl").value; o.influAuto = $("#muInflAuto").classList.contains("on");
+  o.instr = $("#muInstr").classList.contains("on"); o.var = $("#muVar").classList.contains("on");
+  const mb = document.querySelector("#muMode button.on"); o.mode = mb ? mb.dataset.m : "";
+  return o;
+}
+function sdName() { const t = $("#muTitle").value.trim(); if (t) return t; const w = clean($("#muCaption").value).split(/\s+/).slice(0, 5).join(" "); return w || "Neuer Song"; }
+async function sdLoadList() { try { const r = await mini("/api/songdb"); SD.items = r.items || []; } catch (e) { /* offline */ } $("#sdOpen").textContent = "Meine Songs" + (SD.items.length ? " (" + SD.items.length + ")" : ""); }
+async function sdSave(name, tags, silent) {
+  const eng = $("#muEngine").value;
+  const nm = String(name).trim().toLowerCase();       // überschrieben wird nur derselbe Song (gleicher Name), ein anderer Name ist ein neuer Eintrag
+  const same = SD.items.find((x) => x.name.toLowerCase() === nm && x.engine === eng);
+  const r = await mini("/api/songdb/save", { id: same ? same.id : "", entry: { name, tags, engine: eng, fields: sdFields() } });
+  SD.cur = r.entry.id; await sdLoadList();
+  toast(r.overwritten ? "Eintrag „" + r.entry.name + "“ überschrieben (Fassung " + r.entry.version + ")" : "Gespeichert in „Meine Songs“: " + r.entry.name, 3600);
+  return r;
+}
+$("#sdSave").onclick = () => {
+  if (!$("#muCaption").value.trim() && !$("#muLyrics").value.trim()) { toast("Es gibt noch nichts zu speichern."); return; }
+  $("#sdName").value = sdName(); $("#sdTags").value = "";
+  const upd = () => { const eng = $("#muEngine").value; const same = SD.items.find((x) => x.name.toLowerCase() === $("#sdName").value.trim().toLowerCase() && x.engine === eng); $("#sdInfo").textContent = same ? "Achtung: „" + same.name + "“ gibt es schon – es wird überschrieben (neue Fassung " + (same.version + 1) + ")." : ""; if (same && !$("#sdTags").value) $("#sdTags").value = (same.tags || []).join(", "); };
+  $("#sdName").oninput = upd; upd(); $("#sdSaveDlg").showModal();
+};
+$("#sdSaveNo").onclick = () => $("#sdSaveDlg").close();
+$("#sdSaveOk").onclick = async () => { const n = $("#sdName").value.trim(); if (!n) { toast("Bitte einen Namen eingeben."); return; } try { await sdSave(n, $("#sdTags").value); $("#sdSaveDlg").close(); } catch (e) { toast(e.message); } };
+$("#sdAuto").onclick = () => { $("#sdAuto").classList.toggle("on"); saveCfg({ mu_autosave: $("#sdAuto").classList.contains("on") }); };
+$("#muGo").addEventListener("click", () => { if ($("#sdAuto").classList.contains("on") && ($("#muCaption").value.trim() || $("#muLyrics").value.trim())) sdSave(sdName(), "").catch(() => {}); }, true);
+function sdLoad(e) {
+  muOpen(e.engine); const f = e.fields || {};
+  MU_F.forEach((id) => { const el = $("#" + id); if (el && f[id] !== undefined) { el.value = f[id]; el.dispatchEvent(new Event("input")); } });
+  if (f.muInfl !== undefined) { $("#muInfl").value = f.muInfl; $("#muInflV").textContent = String(f.muInfl); }
+  $("#muInflAuto").classList.toggle("on", f.influAuto !== false);
+  if (typeof drawChips === "function") { try { drawChips(); } catch (er) { /* */ } }
+  if (!!f.instr !== $("#muInstr").classList.contains("on")) $("#muInstr").click();
+  if (!!f.var !== $("#muVar").classList.contains("on")) $("#muVar").click();
+  if (f.mode) { const mb = document.querySelector('#muMode button[data-m="' + f.mode + '"]'); if (mb && !mb.classList.contains("on")) mb.click(); }
+  SD.cur = e.id; $("#muMsg").textContent = "Geladen: „" + e.name + "“ (Fassung " + e.version + "). Neu erzeugen mit demselben Namen überschreibt diesen Eintrag.";
+}
+function sdDownload(obj, name) { const a = document.createElement("a"); a.href = "data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(obj, null, 1)); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+function sdRender() {
+  const q = $("#sdSearch").value.trim().toLowerCase(), eng = $("#sdEng").value;
+  const list = SD.items.filter((x) => (!eng || x.engine === eng) && (!q || (x.name + " " + (x.tags || []).join(" ") + " " + ((x.fields || {}).muCaption || "") + " " + ((x.fields || {}).muLyrics || "")).toLowerCase().includes(q)));
+  $("#sdCount").textContent = SD.items.length + " gespeichert";
+  $("#sdList").innerHTML = list.length ? list.map((x) => `<div class="sdrow" data-id="${x.id}" style="padding:10px 14px;border-bottom:1px solid var(--line);cursor:pointer;${SD.sel === x.id ? "background:var(--inset)" : ""}"><b>${x.fav ? "★ " : ""}${esc(x.name)}</b><div class="muted" style="font-size:12px">${x.engine === "yue" ? "YuE2" : "ACE-Step"} · ${new Date(x.updated * 1000).toLocaleDateString("de-DE")} · Fassung ${x.version}${(x.tags || []).length ? " · " + esc(x.tags.join(", ")) : ""}</div></div>`).join("") : '<p class="muted" style="padding:14px">Noch nichts gespeichert. Im Studio auf „Speichern“ klicken oder den automatischen Schalter anmachen.</p>';
+  $$("#sdList .sdrow").forEach((r) => r.onclick = () => { SD.sel = r.dataset.id; sdRender(); });
+  const x = SD.items.find((i) => i.id === SD.sel), f = x ? x.fields || {} : {};
+  $("#sdDet").innerHTML = x ? `<h3 style="margin:0 0 6px">${esc(x.name)}</h3><div class="muted" style="font-size:12.5px;margin-bottom:8px">${x.engine === "yue" ? "YuE2" : "ACE-Step"} · Fassung ${x.version} · gespeichert ${new Date(x.updated * 1000).toLocaleString("de-DE")}</div>
+   <div class="muted" style="font-size:12px;font-weight:600">Stil &amp; Stimmung</div><div style="font-size:13px;margin:2px 0 8px;white-space:pre-wrap;max-height:110px;overflow:auto">${esc(f.muCaption || "")}</div>
+   <div class="muted" style="font-size:12px;font-weight:600">Liedtext</div><div style="font-size:13px;margin:2px 0 8px;white-space:pre-wrap;max-height:130px;overflow:auto">${esc(f.muLyrics || "(leer)")}</div>
+   <div class="muted" style="font-size:12px;margin-bottom:10px">${[f.muBpm && f.muBpm + " BPM", f.muKey, f.muLen && f.muLen + " s", f.muSeed && "Seed " + f.muSeed].filter(Boolean).map(esc).join(" · ")}</div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="sdLoad">Im Studio laden</button><button class="btn sm" id="sdFav">${x.fav ? "★ Favorit" : "☆ Favorit"}</button><button class="btn sm" id="sdDup">Duplizieren</button><button class="btn sm" id="sdExp">Exportieren</button><button class="btn sm" id="sdDel" style="color:var(--bad)">Löschen</button></div>` : '<p class="muted">Wähle links einen Song.</p>';
+  if (!x) return;
+  $("#sdLoad").onclick = () => { $("#sdDlg").close(); sdLoad(x); };
+  $("#sdFav").onclick = async () => { await mini("/api/songdb/save", { id: x.id, entry: { ...x, fav: !x.fav } }); await sdLoadList(); sdRender(); };
+  $("#sdDup").onclick = async () => { const n = x.name + " (Kopie)"; await mini("/api/songdb/save", { id: "", entry: { ...x, name: n, fav: false } }); await sdLoadList(); sdRender(); toast("Kopie angelegt: " + n); };
+  $("#sdExp").onclick = () => sdDownload({ butchies_songdb: 1, items: [x] }, x.name.replace(/[^\w.-]+/g, "_") + ".json");
+  $("#sdDel").onclick = async () => { if (!(await ask("„" + x.name + "“ löschen?", "Löschen", true))) return; await mini("/api/songdb/delete", { id: x.id }); if (SD.cur === x.id) SD.cur = null; SD.sel = null; await sdLoadList(); sdRender(); };
+}
+$("#sdOpen").onclick = async () => { await sdLoadList(); sdRender(); $("#sdDlg").showModal(); };
+$("#sdClose").onclick = () => $("#sdDlg").close();
+$("#sdSearch").oninput = sdRender; $("#sdEng").onchange = sdRender;
+$("#sdExpAll").onclick = async () => { try { const r = await mini("/api/songdb/export"); sdDownload(r, "songdatenbank-" + new Date().toISOString().slice(0, 10) + ".json"); } catch (e) { toast(e.message); } };
+$("#sdImp").onclick = () => $("#sdFile").click();
+$("#sdFile").onchange = async () => {
+  const f = $("#sdFile").files[0]; $("#sdFile").value = ""; if (!f) return;
+  try { const j = JSON.parse(await f.text()); const items = Array.isArray(j) ? j : j.items; if (!Array.isArray(items)) throw new Error("Keine Song-Datenbank-Datei."); const r = await mini("/api/songdb/import", { items, mode: "both" }); await sdLoadList(); sdRender(); toast(r.added + " importiert" + (r.added < items.length ? " (gleichnamige mit „(Import)“ angehängt)" : "")); } catch (e) { toast("Import nicht möglich: " + e.message); }
+};
 
 // ---------------------------------------------------------------- Bilder-Bibliothek, Großansicht, Markieren, Kommentieren, Bearbeiten
 const LB = { name: "", src: "", strokes: [], pen: false, drawing: false, meta: null };
