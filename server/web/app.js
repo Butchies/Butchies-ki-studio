@@ -820,7 +820,7 @@ async function loadUpdates() {
   try {
     const d = await api("/api/updates");
     $("u-apt").textContent = d.apt == null ? "unbekannt" : d.apt === 0 ? "aktuell" : d.apt + " verfügbar";
-    $("u-llama").textContent = (d.llama || "–") + (d.llama_latest && d.llama && d.llama_latest !== d.llama ? " → " + d.llama_latest + " verfügbar" : "");
+    $("u-llama").textContent = (d.llama || "–") + (d.llama_latest && d.llama && +(String(d.llama_latest).match(/\d+/) || [0])[0] > +(String(d.llama).match(/\d+/) || [0])[0] ? " → " + d.llama_latest + " verfügbar" : "");
     const newer = d.app_latest && verNum(d.app_latest) > verNum(d.app);
     $("u-app").textContent = d.app + (newer ? " → " + d.app_latest + " verfügbar" : d.app_latest ? " (aktuell)" : "");
     $("u-app-run").disabled = !newer;
