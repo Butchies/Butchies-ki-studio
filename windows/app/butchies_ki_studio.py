@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.6.8'
+VERSION = '0.6.9'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_code': False, 'gpu_pause_games': True,
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
@@ -283,7 +283,7 @@ def detect_gpus():
             if not name or 'Basic' in name:
                 continue
             dedicated = bool(re.search(r'RX\s*\d{4}|GeForce|RTX|GTX|Arc', name))
-            res.append({'name': name, 'dedicated': dedicated})
+            res.append({'name': name, 'dedicated': dedicated, 'index': len(res), 'ram': int(g.get('AdapterRAM') or 0)})
         return res
     except Exception:  # noqa: BLE001
         return []
@@ -376,15 +376,54 @@ def gpu_setup():
     gjob(100, 'Fertig – Bilder entstehen jetzt auf deiner Grafikkarte')
 
 
+def gpu_device_index():
+    """Welche Grafikkarte rechnet: Einstellung 'auto' = die stärkste echte Karte (RX 7000), sonst die gewählte Nummer."""
+    sel = str(CFG.get('gpu_device', 'auto'))
+    if sel.isdigit():
+        return int(sel)
+    gl = GPUS[0] or []
+    best = sorted((g for g in gl if g.get('dedicated')), key=lambda g: -g.get('ram', 0))
+    return best[0]['index'] if best else None
+
+
+def game_running():
+    """True, wenn gerade ein Programm im Vollbild läuft (Spiel) – dann rechnet die Grafikkarte nicht."""
+    if os.name != 'nt' or not CFG.get('gpu_pause_games', True):
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        hw = u.GetForegroundWindow()
+        if not hw or hw == u.GetDesktopWindow() or hw == u.GetShellWindow():
+            return False
+        r = wintypes.RECT()
+        u.GetWindowRect(hw, ctypes.byref(r))
+        if (r.right - r.left) < u.GetSystemMetrics(0) or (r.bottom - r.top) < u.GetSystemMetrics(1):
+            return False
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hw, ctypes.byref(pid))
+        return pid.value != os.getpid()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def gpu_image(prompt, width=512, height=512, steps=4):
     import subprocess
     IMG_DIR.mkdir(parents=True, exist_ok=True)
     name = time.strftime('bild-%Y%m%d-%H%M%S-') + secrets.token_hex(3) + '.png'
     out = IMG_DIR / name
     exe = sd_exe()
+    if game_running():
+        raise RuntimeError('Ein Spiel läuft im Vollbild – die Grafikkarte pausiert. Das Bild kann der Mini-PC malen.')
     gjob(5, 'Grafikkarte malt …')
+    env = dict(os.environ)
+    idx = gpu_device_index()
+    if idx is not None:
+        env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
+    t0 = time.time()
     p = subprocess.Popen([str(exe), '-m', str(sd_model()), '-p', prompt, '-W', str(width), '-H', str(height),
-                          '--steps', str(steps), '--cfg-scale', '1.0', '-o', str(out)], cwd=str(exe.parent),
+                          '--steps', str(steps), '--cfg-scale', '1.0', '--diffusion-fa', '-o', str(out)], cwd=str(exe.parent), env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=0x08000000 if os.name == 'nt' else 0)
     tail = []
     for line in p.stdout:
@@ -394,6 +433,8 @@ def gpu_image(prompt, width=512, height=512, steps=4):
             gjob(10 + 85 * int(m.group(1)) / int(m.group(2)), 'Grafikkarte malt …')
     if p.wait() or not out.exists():
         raise RuntimeError('Bild fehlgeschlagen: ' + ''.join(tail)[-300:])
+    g = [x for x in (GPUS[0] or []) if x.get('index') == idx]
+    gjob(100, 'Fertig in %.1f s auf %s' % (time.time() - t0, g[0]['name'] if g else 'der Grafikkarte'))
     return name
 
 

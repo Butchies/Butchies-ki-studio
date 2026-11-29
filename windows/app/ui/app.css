@@ -101,7 +101,7 @@ main{height:calc(100% - 68px);overflow:auto;padding:18px 20px 24px}
 .mchip small{color:var(--muted);font-size:12px}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--a) 22%,transparent);color:var(--text);margin-left:4px;vertical-align:2px}
 .tag.ok{background:color-mix(in srgb,var(--ok) 22%,transparent)}
-.tag.warn{background:color-mix(in srgb,var(--warn) 25%,transparent)}
+.tag.warn{background:#dbe6f5;color:#27466e}
 /* Fortschritt in 5-%-Blöcken */
 .job{margin:10px 0 14px}
 .job .h{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px}

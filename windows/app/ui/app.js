@@ -521,16 +521,19 @@ async function makeImage(prompt) {
   c.messages.push(m); renderRecent(); renderChat(); setBusy(true);
   const t0 = Date.now();
   try {
-    let url;
+    let url, gpuErr = "";
     if (useGpu) {
-      await local("/gpu_image", { prompt });
-      for (;;) { await new Promise((r) => setTimeout(r, 700)); const d = await local("/state"); const g = d.gjob; m.steps[0].t = "Deine Grafikkarte malt … " + (g.percent || 0) + " %"; renderChat(true); if (!g.running) { if (g.error) throw new Error(g.error); url = "/local/bild/" + g.result + "?t=" + TOKEN; break; } }
-    } else {
+      try { await local("/gpu_image", { prompt }); } catch (e) { gpuErr = e.message; }
+      if (!gpuErr) for (;;) { await new Promise((r) => setTimeout(r, 700)); const d = await local("/state"); const g = d.gjob; m.steps[0].t = "Deine Grafikkarte malt … " + (g.percent || 0) + " %"; renderChat(true); if (!g.running) { if (g.error) { gpuErr = g.error; break; } m.gpuInfo = g.text; url = "/local/bild/" + g.result + "?t=" + TOKEN; break; } }
+      if (gpuErr && !/Spiel/.test(gpuErr)) throw new Error(gpuErr);
+      if (gpuErr) { m.model = "SD Turbo · Mini-PC (Spiel läuft)"; m.steps[0].t = "Spiel läuft – der Mini-PC malt …"; }
+    }
+    if (!useGpu || gpuErr) {
       await mini("/api/images/generate", { prompt, engine: "local", steps: 2 });
       for (;;) { await new Promise((r) => setTimeout(r, 2000)); await poll(); const j = (S.st && S.st.job) || {}; m.steps[0].t = "Der Mini-PC malt … " + (j.percent || 0) + " %"; renderChat(true); if (!j.running) { if (j.error) throw new Error(j.error); break; } }
       const list = (await mini("/api/images")).images || []; if (!list.length) throw new Error("Kein Bild erzeugt"); url = "/mini/api/images/file/" + list[0].file + "?t=" + TOKEN;
     }
-    m.steps = [{ k: "done", t: "Fertig in " + Math.round((Date.now() - t0) / 1000) + " s" }];
+    m.steps = [{ k: "done", t: m.gpuInfo || "Fertig in " + Math.round((Date.now() - t0) / 1000) + " s auf dem Mini-PC" }];
     m.content = `![${prompt.replace(/[\[\]]/g, "")}](${url})`;
   } catch (e) { m.error = e.message.includes("installieren") || e.message.includes("Bildlaufzeit") ? "Bilder erzeugen ist noch nicht eingerichtet: in Einstellungen → Grafikkarte-Helfer „Einrichten“ (dieser PC) oder unter Erweiterungen „Bilder erzeugen“ (Mini-PC)." : e.message; }
   finally { delete m.streaming; setBusy(false); renderChat(true); saveChats(); }
@@ -663,6 +666,7 @@ function fillSettings() {
   $("#wolInfo").textContent = S.cfg.mac ? "MAC " + S.cfg.mac.toUpperCase() : "MAC noch unbekannt – einmal verbinden";
   $("#verInfo").textContent = "Windows-Programm " + (S.ver || "") + (st.version ? " · Mini-PC " + st.version : "");
   const g = (S.gpus || []).find((x) => x.dedicated) || (S.gpus || [])[0];
+  { const dv = $("#gpuDev"); const cur = String(S.cfg.gpu_device || "auto"); const opts = '<option value="auto">Automatisch</option>' + (S.gpus || []).map((x) => `<option value="${x.index}">${esc(x.name)}</option>`).join(""); if (dv.dataset.o !== opts) { dv.innerHTML = opts; dv.dataset.o = opts; } dv.value = cur; }
   $("#gpuName").textContent = g ? g.name : (S.gpus ? "Keine Grafikkarte gefunden" : "suche Grafikkarte …"); $("#gpuSub").textContent = g ? (g.dedicated ? "in diesem PC gefunden" : "Prozessor-Grafik") : "";
   if (NATIVE()) local("/autostart_state", {}).then((d) => $("#swAutostart").classList.toggle("on", !!d.result)).catch(() => {});
   renderThemes(); renderKiLevels();
