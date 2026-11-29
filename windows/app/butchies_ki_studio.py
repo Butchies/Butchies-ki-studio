@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.6.5'
+VERSION = '0.6.6'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -80,7 +80,32 @@ def host_candidates():
         out.append(host)
     else:
         out += [host, host + '.local']
+    out.append('192.168.178.86')          # feste Adresse aus der FRITZ!Box
+    ip = arp_lookup(CFG.get('mac'))       # IP geändert? Über die MAC-Adresse wiederfinden
+    if ip:
+        out.append(ip)
     return list(dict.fromkeys(out))
+
+
+_arp_cache = [0, '']
+
+
+def arp_lookup(mac):
+    if not mac or os.name != 'nt' or time.time() - _arp_cache[0] < 60:
+        return _arp_cache[1] if mac else ''
+    _arp_cache[0] = time.time()
+    try:
+        import subprocess
+        out = subprocess.run(['arp', '-a'], capture_output=True, text=True, timeout=5, creationflags=0x08000000).stdout
+        want = mac.lower().replace(':', '-')
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[1].lower() == want:
+                _arp_cache[1] = parts[0]
+                return parts[0]
+    except Exception:  # noqa: BLE001
+        pass
+    return ''
 
 
 _good_host = [None]

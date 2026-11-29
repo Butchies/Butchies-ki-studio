@@ -826,6 +826,12 @@ $xaml = @'
           <StackPanel Grid.Column="4"><TextBlock Text="Passwort für Oberfläche + SSH (mind. 8 Zeichen)" Foreground="#5B6F88" Margin="0,0,0,4"/><PasswordBox x:Name="Pw1"/></StackPanel>
         </Grid>
         <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><TextBlock Text="Passwort wiederholen:" Foreground="#5B6F88" VerticalAlignment="Center" Margin="0,0,8,0"/><PasswordBox x:Name="Pw2" Width="220"/></StackPanel>
+        <Border Margin="0,12,0,0" Background="#E5F1FB" BorderBrush="#C9DCF2" BorderThickness="1" CornerRadius="12" Padding="14,10">
+          <StackPanel>
+            <TextBlock Text="Tipp: feste IP-Adresse (empfohlen)" FontWeight="SemiBold" Foreground="#003E73"/>
+            <TextBlock TextWrapping="Wrap" Foreground="#14253D" Margin="0,3,0,0" Text="Nach der Installation in der FRITZ!Box: Heimnetz → Netzwerk → butchies-ki → Bearbeiten → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“ anhaken. Das Programm nutzt dann immer 192.168.178.86 und findet den Mini-PC auch wieder, falls sich die Adresse doch ändert."/>
+          </StackPanel>
+        </Border>
         <Border x:Name="WarnBox" Margin="0,16,0,0" Background="#FDE7E9" BorderBrush="#F1BBBC" BorderThickness="1" CornerRadius="8" Padding="14,10">
           <StackPanel>
             <TextBlock x:Name="WarnTitle" FontWeight="SemiBold"/>
