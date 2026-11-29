@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.9"
+VERSION = "0.7.10"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2474,9 +2474,17 @@ def install_git():
     os.makedirs(P["data"], exist_ok=True)
     git_stop()
     JOB.progress(3, "Suche Gitea …")
-    tag, name, url = github_asset("go-gitea/gitea", [[lambda n: re.fullmatch(r"gitea-[\d.]+-linux-amd64", n) is not None]])
-    if not url:
-        raise RuntimeError("Gitea-Programm nicht gefunden (Internet nötig)")
+    # offizielle Download-Seite von Gitea – ohne GitHub-API (die liefert ohne Anmeldung schnell „rate limit exceeded“)
+    ver = ""
+    for src in ("https://dl.gitea.com/gitea/version.json",):
+        try:
+            ver = str((http_json(src).get("latest") or {}).get("version") or "").lstrip("v")
+        except Exception:  # noqa: BLE001
+            ver = ""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", ver):
+        ver = "1.22.6"
+    tag, name = "v" + ver, "gitea-%s-linux-amd64" % ver
+    url = "https://dl.gitea.com/gitea/%s/%s" % (ver, name)
     tmp = P["bin"] + ".neu"
     download(url, tmp, lambda frac, done, total: JOB.progress(5 + 60 * frac, "Lade Gitea %s: %s / %s" % (tag, gb(done), gb(total))))
     os.chmod(tmp, 0o755)
