@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.5'
+VERSION = '0.8.6'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -343,8 +343,29 @@ def gpu_ready():
     return bool(sd_exe() and sd_model())
 
 
+def http_get_text(url):
+    req = urllib.request.Request(url, headers={'User-Agent': 'ButchiesKIStudio/' + VERSION})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read().decode('utf-8', 'replace')
+
+
 def find_asset(repo, ok):
-    """Erstes passendes Release-Paket aus den letzten Releases (das neueste hat manchmal keine Dateien)."""
+    """Erstes passendes Release-Paket aus den letzten Releases. Ohne GitHub-API (die hat ein Abruf-Limit und lieferte HTTP 403):
+    Release-Liste über die Atom-Seite, Dateien über die Release-Webseite; die API ist nur der Notnagel."""
+    try:
+        tags = re.findall(r'/releases/tag/([^"<\s]+)', http_get_text('https://github.com/%s/releases.atom' % repo))
+        seen = []
+        for t in tags:
+            if t not in seen:
+                seen.append(t)
+        for tag in seen[:15]:
+            page = http_get_text('https://github.com/%s/releases/expanded_assets/%s' % (repo, tag))
+            for href in re.findall(r'href="([^"]+/releases/download/[^"]+)"', page):
+                name = urllib.parse.unquote(href.rsplit('/', 1)[-1])
+                if ok(name):
+                    return {'name': name, 'browser_download_url': 'https://github.com' + href if href.startswith('/') else href}
+    except (OSError, ValueError):
+        pass
     for rel in http_get_json('https://api.github.com/repos/%s/releases?per_page=15' % repo):
         a = next((x for x in rel.get('assets', []) if ok(x['name'])), None)
         if a:
@@ -1289,10 +1310,61 @@ def app_update_install(ver, asset):
         raise RuntimeError('Download unvollständig')
     APP_UPDATE['state'] = 'installiert'
     event('Windows-Programm wird auf %s aktualisiert …' % ver, 'ok')
-    log_path = d / 'install.log'
-    # Der Installer beendet dieses Programm selbst (--quit) und startet danach die neue Version (Symbol unten rechts)
-    subprocess.Popen([str(f), '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=%s' % log_path],
-                     creationflags=0x00000008 | 0x00000200, close_fds=True)
+    start_update_helper(f, d)
+
+
+UPDATE_PS = r"""param([int]$AppPid,[string]$Setup,[string]$Exe,[string]$Log)
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$f = New-Object System.Windows.Forms.Form
+$f.Text = 'Butchies KI Studio – Update'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'
+$f.ControlBox = $false; $f.TopMost = $true; $f.ClientSize = New-Object System.Drawing.Size(420,120); $f.BackColor = [System.Drawing.Color]::White
+$l = New-Object System.Windows.Forms.Label; $l.Location = '20,18'; $l.Size = '380,48'; $l.Font = New-Object System.Drawing.Font('Segoe UI',11)
+$l.Text = 'Butchies KI Studio wird aktualisiert ...' + [Environment]::NewLine + 'Das Programm startet danach von selbst neu.'
+$pb = New-Object System.Windows.Forms.ProgressBar; $pb.Style = 'Marquee'; $pb.MarqueeAnimationSpeed = 25; $pb.Location = '20,78'; $pb.Size = '380,18'
+$f.Controls.Add($l); $f.Controls.Add($pb); $f.Show(); [System.Windows.Forms.Application]::DoEvents()
+function Pump([int]$ms){ $t = [Diagnostics.Stopwatch]::StartNew(); while($t.ElapsedMilliseconds -lt $ms){ [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 } }
+"start $(Get-Date -Format s)" | Out-File -FilePath $Log -Encoding utf8
+# 1) altes Programm beenden (erst freundlich warten, dann hart)
+$t = [Diagnostics.Stopwatch]::StartNew()
+while((Get-Process -Id $AppPid -ErrorAction SilentlyContinue) -and $t.ElapsedMilliseconds -lt 12000){ Pump 200 }
+Get-Process -Id $AppPid -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process -Name 'Butchies-KI-Studio' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Pump 800
+# 2) installieren
+$code = -1
+try {
+  $p = Start-Process -FilePath $Setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS',"/LOG=$Log.setup") -PassThru
+  while(-not $p.HasExited){ Pump 150 }
+  $code = $p.ExitCode
+} catch { "Fehler: $_" | Out-File -FilePath $Log -Append -Encoding utf8 }
+"setup exit $code" | Out-File -FilePath $Log -Append -Encoding utf8
+if($code -ne 0){ $l.Text = "Das Update ging nicht durch (Code $code)." + [Environment]::NewLine + 'Das bisherige Programm wird wieder gestartet.'; Pump 3500 }
+# 3) neu starten
+Start-Process -FilePath $Exe -ArgumentList '--show'
+Pump 600
+$f.Close()
+"""
+
+
+def start_update_helper(setup, d):
+    """Download fertig: ein kleines Update-Fenster übernimmt – es beendet dieses Programm, installiert und startet es neu."""
+    import subprocess
+    ps1 = d / 'update.ps1'
+    ps1.write_text(UPDATE_PS, encoding='utf-8-sig')
+    exe = sys.executable if getattr(sys, 'frozen', False) else str(Path(sys.argv[0]).resolve())
+    cmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Sta', '-WindowStyle', 'Hidden', '-File', str(ps1),
+           '-AppPid', str(os.getpid()), '-Setup', str(setup), '-Exe', exe, '-Log', str(d / 'install.log')]
+    for flags in (0x00000200 | 0x01000000 | 0x08000000, 0x00000200 | 0x08000000):   # eigene Gruppe, aus dem Job lösen, kein Konsolenfenster
+        try:
+            subprocess.Popen(cmd, creationflags=flags, close_fds=True)
+            break
+        except OSError:
+            continue
+    else:
+        raise RuntimeError('Update-Fenster ließ sich nicht starten')
+    q = ACTIONS.get('quit')
+    threading.Timer(1.5, lambda: q() if q else os._exit(0)).start()
 
 
 def app_update_loop():
@@ -1327,6 +1399,7 @@ def app_update_loop():
 
 # ---------------------------------------------------------------- Fenster (nur Windows)
 NATIVE = [False]
+EXTRA = []        # zusätzliche Fenster (Ansicht auf Bildschirm 2) – schließen mit dem Hauptfenster
 MAXED = [False]
 
 
@@ -1381,6 +1454,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
 
         def hide(self):
             VISIBLE[0] = False
+            close_extras()
             main.hide()
 
         def maximize(self):
@@ -1392,11 +1466,37 @@ def run_native(port, start_hidden=True, open_flyout=False):
             return MAXED[0]
 
         def open_view(self, view, w=None, h=None):
-            """Weiteres Fenster mit nur einer Ansicht (Cockpit, Musik, …) – frei auf einen anderen Bildschirm ziehbar."""
+            """Weiteres Fenster mit einer Ansicht (Cockpit, Musik, …): öffnet sich von selbst auf dem ANDEREN Bildschirm und groß."""
             view = re.sub(r'[^a-z]', '', str(view))[:20] or 'cockpit'
             u = 'http://127.0.0.1:%d/index.html?view=%s#%s' % (port, view, TOKEN)
-            webview.create_window(APP_NAME, u, width=int(w or 1000), height=int(h or 800), min_size=(520, 400), js_api=Api(),
-                                  background_color='#f3f7fc', text_select=True, frameless=True, easy_drag=False)
+            x = y = None
+            cw, ch = int(w or 1000), int(h or 800)
+            try:
+                scs = list(webview.screens)
+                if len(scs) > 1:
+                    mx, my = main.x + main.width // 2, main.y + main.height // 2
+                    cur = next((i for i, sc in enumerate(scs) if sc.x <= mx < sc.x + sc.width and sc.y <= my < sc.y + sc.height), 0)
+                    sc = scs[(cur + 1) % len(scs)]
+                    x, y, cw, ch = int(sc.x + 40), int(sc.y + 40), int(sc.width - 80), int(sc.height - 120)
+            except Exception:  # noqa: BLE001
+                x = y = None
+            kw = {'x': x, 'y': y} if x is not None else {}
+            win = webview.create_window(APP_NAME, u, width=cw, height=ch, min_size=(520, 400), js_api=Api(),
+                                        background_color='#f3f7fc', text_select=True, frameless=True, easy_drag=False, **kw)
+            EXTRA.append(win)
+
+            def gone(*_):
+                if win in EXTRA:
+                    EXTRA.remove(win)
+
+            def big(*_):
+                if x is not None:
+                    try:
+                        win.maximize()
+                    except Exception:  # noqa: BLE001
+                        pass
+            win.events.closed += gone
+            win.events.shown += big
             return True
 
         def win_min(self):
@@ -1453,6 +1553,11 @@ def run_native(port, start_hidden=True, open_flyout=False):
         main.show()
         main.restore()
         MAXED[0] = False
+        for w in list(EXTRA):
+            try:
+                w.restore()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             if CFG.get('screen', -1) >= 0:
                 move_to_screen(int(CFG['screen']))
@@ -1480,8 +1585,17 @@ def run_native(port, start_hidden=True, open_flyout=False):
         except Exception:  # noqa: BLE001
             pass
 
+    def close_extras():
+        for w in list(EXTRA):
+            try:
+                w.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+        del EXTRA[:]
+
     def do_quit(*_):
         quitting[0] = True
+        close_extras()
         try:
             icon.stop()
         except Exception:  # noqa: BLE001
@@ -1513,6 +1627,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
                     main.evaluate_js('window.playHide ? window.playHide() : window.pywebview.api.hide()')
                 except Exception:  # noqa: BLE001
                     VISIBLE[0] = False
+                    close_extras()
                     main.hide()
             threading.Thread(target=bye_hide, daemon=True).start()   # nicht im Fenster-Thread warten
             return False
@@ -1520,6 +1635,17 @@ def run_native(port, start_hidden=True, open_flyout=False):
         threading.Thread(target=quit_with_bye, daemon=True).start()
         return False
     main.events.closing += on_closing
+
+    def on_min(*_):
+        for w in list(EXTRA):
+            try:
+                w.minimize()
+            except Exception:  # noqa: BLE001
+                pass
+    try:
+        main.events.minimized += on_min
+    except Exception:  # noqa: BLE001
+        pass
 
     def power(action):
         def go(*_):

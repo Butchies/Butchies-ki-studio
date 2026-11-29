@@ -358,15 +358,13 @@ const ATT = []; // {name, image?, text?}
 function renderAtt() { $("#attachments").innerHTML = ATT.map((a, i) => `<div class="att">${a.image ? `<img src="${a.image}">` : '<svg class="ico"><use href="#i-file"/></svg>'}${esc(a.name)}<button data-x="${i}">✕</button></div>`).join(""); $$("#attachments [data-x]").forEach((b) => b.onclick = () => { ATT.splice(+b.dataset.x, 1); renderAtt(); }); }
 async function addFiles(files) {
   for (const f of files) {
-    if (f.size > 8e6) { toast(f.name + " ist zu groß (max. 8 MB)"); continue; }
     if (f.type.startsWith("image/")) ATT.push({ name: f.name, image: await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); }) });
     else if (/\.(exe|dll|apk|jar|so|bin|asar|zip|wasm|dylib|sys|msi|aab|dex|elf)$/i.test(f.name)) {
-      if (f.size > 20e6) { toast(f.name + " ist zu groß (max. 20 MB)"); continue; }
       const b64 = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1]); fr.readAsDataURL(f); });
       ATT.push({ name: f.name, bin: b64 });
       if (!(S.cfg.tools || {}).rea) { saveCfg({ tools: { ...(S.cfg.tools || {}), rea: true } }); toast("Programm erkannt – „Programme analysieren (REA)“ ist eingeschaltet."); }
     }
-    else ATT.push({ name: f.name, text: (await f.text()).slice(0, 60000) });
+    else ATT.push({ name: f.name, text: (await f.text()).slice(0, 400000) });
   }
   renderAtt();
 }

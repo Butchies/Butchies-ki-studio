@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.2"
+VERSION = "0.7.3"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -282,12 +282,41 @@ def modify_workspace(data):
         return db
 
 
+def ddg_search(query):
+    """Suche ohne Schlüssel (DuckDuckGo-Webseite) – damit die Internet-Recherche sofort geht."""
+    req = urllib.request.Request("https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query, "kl": "de-de"}),
+                                 headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Butchies-KI"})
+    try:
+        page = urllib.request.urlopen(req, timeout=15).read(1024 * 1024).decode("utf-8", "replace")
+    except (OSError, http.client.HTTPException) as error:
+        raise RuntimeError("Die Internet-Suche ist nicht erreichbar – hat der Mini-PC Internet?") from error
+    sources = []
+    for m in re.finditer(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>(?:.*?class="result__snippet"[^>]*>(.*?)</a>)?', page, re.S):
+        url = html.unescape(m.group(1))
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("uddg")
+        if q:
+            url = q[0]
+        if url.startswith("//"):
+            url = "https:" + url
+        if not url.startswith(("http://", "https://")):
+            continue
+        clean_ = lambda t: html.unescape(re.sub(r"<[^>]*>", "", t or "")).strip()
+        sources.append({"id": len(sources) + 1, "title": clean_(m.group(2))[:220], "url": url[:2048], "excerpt": clean_(m.group(3))[:700]})
+        if len(sources) >= 5:
+            break
+    if not sources:
+        raise RuntimeError("Die Suche hat nichts gefunden.")
+    return sources
+
+
 def web_search(query):
     key = CONFIG.get("brave_search_key")
-    if not CONFIG.get("web_search_enabled") or not key:
-        raise ValueError("Internet-Recherche zuerst in den Einstellungen freigeben.")
+    if CONFIG.get("web_search_enabled") is False:
+        raise ValueError("Internet-Recherche ist in den Einstellungen ausgeschaltet.")
     if not isinstance(query, str) or not query.strip() or len(query) > 600 or len(query.split()) > 75:
         raise ValueError("Suchtext mit maximal 600 Zeichen und 75 Wörtern eingeben.")
+    if not key:
+        return ddg_search(query.strip())
     params = urllib.parse.urlencode({"q": query.strip(), "count": 5, "safesearch": "moderate", "text_decorations": "false"})
     conn = http.client.HTTPSConnection("api.search.brave.com", timeout=15)
     try:
@@ -352,8 +381,7 @@ def route_chat(data, messages):
         else:
             effort = "medium"
     query = data.get("web_query")
-    if (not query and data.get("bot") == "auto" and CONFIG.get("web_search_enabled")
-            and CONFIG.get("brave_search_key")
+    if (not query and data.get("bot") == "auto" and CONFIG.get("web_search_enabled") is not False
             and re.match(r"^(?:bitte\s+)?(?:recherchiere|suche|such|schau)\s+(?:im (?:internet|web)|online)\b", task, re.IGNORECASE)):
         query = " ".join(task.split()[:75])[:600]
     return bot, effort, query
@@ -3336,7 +3364,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if n <= 0 or n > 30_000_000:
+        if n <= 0 or n > 600_000_000:
             return {}
         try:
             return json.loads(self.rfile.read(n).decode("utf-8"))
@@ -3467,7 +3495,7 @@ class Handler(BaseHTTPRequestHandler):
                 "version": VERSION,
                 "updates_available": updates_available(),
                 "ext": {e["id"]: ext_installed(e["id"]) for e in EXTENSIONS},
-                "web_search_available": bool(CONFIG.get("web_search_enabled") and CONFIG.get("brave_search_key")),
+                "web_search_available": CONFIG.get("web_search_enabled") is not False,
                 "image_engines": (["local"] if ext_installed("images") else []) + list(CONFIG.get("comfy_profiles", {})),
                 "reasoning_levels": list(REASONING_LEVELS) if active_reasoning_method() else [],
                 "vision": VISION.state,
@@ -3983,14 +4011,14 @@ class Handler(BaseHTTPRequestHandler):
                 if engine in ("edit", "upscale"):
                     match = re.fullmatch(r"data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)", str(data.get("image", "")))
                     try:
-                        if not match or len(match[2]) > 12 * 1024 * 1024:
+                        if not match or len(match[2]) > 200 * 1024 * 1024:
                             raise ValueError
                         original = (match[1], base64.b64decode(match[2], validate=True))
                         signature = b"\x89PNG\r\n\x1a\n" if match[1] == "png" else b"\xff\xd8\xff"
                         if not original[1].startswith(signature):
                             raise ValueError
                     except ValueError:
-                        return self.error("Bitte ein PNG oder JPEG bis 8 MB auswählen.")
+                        return self.error("Bitte ein PNG oder JPEG auswählen.")
                 job_args = (generate_comfy_image, comfy_endpoint(CONFIG["comfy_address"]),
                             CONFIG["comfy_profiles"][engine], engine, prompt[:4000], original, name)
             else:
