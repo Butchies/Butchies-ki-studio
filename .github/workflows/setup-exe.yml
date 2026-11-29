@@ -63,6 +63,16 @@ jobs:
           $src = $src.Replace('$SetupVersion = "0.0.0"', '$SetupVersion = "' + $ver + '"')
           $src = $src.Replace('$SetupBuild = 0 ', '$SetupBuild = ${{ github.run_number }} ')
           [IO.File]::WriteAllText("$env:RUNNER_TEMP\Setup-komplett.ps1", $src, (New-Object Text.UTF8Encoding($true)))
+      - name: Oberfläche testen (alle Schritte als Bild)
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File windows\Setup.ps1 -Elevated -SelfTest | Tee-Object -Variable o
+          if (-not ($o -match 'selftest ok')) { throw "Setup-Oberfläche startet nicht" }
+          Copy-Item "$env:TEMP\setup-selftest" ui-test -Recurse
+      - uses: actions/upload-artifact@v6
+        with:
+          name: setup-oberflaeche
+          path: ui-test
       - name: Butchies-KI-Setup.exe erstellen
         shell: powershell
         run: |

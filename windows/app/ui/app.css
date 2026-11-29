@@ -497,3 +497,46 @@ body[data-fontsize=gross] .answer{font-size:16px}
 .song details{font-size:12.5px;color:var(--muted);margin-top:6px;white-space:pre-wrap}
 
 .answer img.gen{max-width:min(512px,100%);border-radius:14px;display:block;box-shadow:0 10px 30px -12px rgba(0,0,0,.35);margin:4px 0 8px}
+
+/* ---------- Cockpit 0.6 ---------- */
+.g3{display:grid;grid-template-columns:minmax(290px,330px) minmax(0,1fr) minmax(290px,340px);grid-template-areas:"l m r" "v v r";gap:14px;align-items:start}
+.g3>.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.g3>.cl{grid-area:l;align-self:stretch}.g3>.cm{grid-area:m;align-self:stretch}.g3>.cr{grid-area:r}.g3>.vl{grid-area:v}
+.g3>.cl>.card{flex:1;display:flex;flex-direction:column}.g3>.cm>.card{flex:1}
+.kv2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.kv2>div{background:var(--soft,rgba(0,103,192,.06));border-radius:10px;padding:7px 10px;min-width:0}
+.kv2 small{display:block;font-size:11px;color:var(--muted)}.kv2 b{font:600 12.5px var(--fm,monospace);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.pw4{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.pw4 .btn{justify-content:center}
+.netbox{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:rgba(124,58,237,.04);flex:1;display:flex;flex-direction:column}
+.nh{display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.nv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.nv small{display:block;font-size:11px;color:var(--muted)}.nv b{font-size:15px}
+#cNet{width:100%;flex:1;min-height:100px;display:block}
+.tiles5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.g3 .chart{height:300px}
+.tlrow{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 18px}
+.card.click{cursor:pointer;transition:box-shadow .15s,transform .15s}.card.click:hover{box-shadow:0 8px 24px rgba(0,60,130,.12);transform:translateY(-1px)}
+.more{font-size:12.5px;color:var(--a);margin-top:8px}
+.mrow1{display:grid;gap:6px}.mrow1 .mchip{text-align:left}
+.sensor{margin-top:10px;font-size:12.5px;color:var(--muted);display:flex;gap:8px;align-items:center}.sensor select{flex:1;min-width:0}
+dialog.bdlg{border:0;border-radius:18px;padding:18px;width:min(640px,94vw);background:var(--card,#fff);color:var(--text);box-shadow:0 24px 60px rgba(10,30,70,.3)}
+dialog.bdlg::backdrop{background:rgba(15,30,60,.3);backdrop-filter:blur(3px)}
+.dlg-h{display:flex;align-items:center;gap:10px;margin-bottom:8px}.dlg-h h2{margin:0;font-size:18px}
+.dlg-f{display:flex;gap:8px;margin-top:12px}
+.q{display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto}
+.qi{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:12px}
+.qi small{display:block;color:var(--muted);font-size:12px}.qi .acts{display:flex;gap:6px}
+.qi.done{opacity:.75}.qi .st{font-size:11px;padding:2px 8px;border-radius:99px;background:rgba(0,103,192,.1);color:var(--a)}
+.qi .st.ok{background:rgba(11,154,109,.12);color:#0b7a56}.qi .st.err{background:rgba(196,43,28,.1);color:#c42b1c}
+dialog.con{width:min(900px,95vw)}
+.quick{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.term{background:#0d1b2e;color:#d7e6ff;font:12.5px/1.55 "JetBrains Mono",monospace;border-radius:12px;padding:14px;height:340px;overflow:auto}
+.term>div{white-space:pre-wrap;word-break:break-word}.term .pr,.tin .pr{color:#5cc8ff}.term .ok{color:#5be3a6}.term .dim{color:#8aa3c4}.term .er{color:#ff8a80}
+.tin{display:flex;gap:8px;align-items:center;margin-top:8px;background:#0d1b2e;border-radius:10px;padding:6px 6px 6px 12px;font-family:"JetBrains Mono",monospace}
+.tin input{flex:1;background:transparent;border:0;color:#fff;font:inherit;outline:0}
+@media (max-width:1300px){.tiles5{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:1150px){.g3{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"m m" "l r" "v r"}}
+@media (max-width:760px){.g3{grid-template-columns:1fr;grid-template-areas:"m" "l" "r" "v"}.tlrow{grid-template-columns:1fr}}
+.sensor select{height:32px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:0 8px;font:12.5px var(--fb)}
+
+.tiles5 .tile b{font-size:22px;white-space:nowrap}.tiles5 .tile small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+@media (max-width:1700px){.g3 .tiles5{grid-template-columns:repeat(3,1fr)}}
