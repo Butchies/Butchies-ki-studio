@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1985,7 +1985,7 @@ def opt_scan():
     has_gpu = bool(glob.glob("/dev/dri/renderD*"))
     hw = {"cpu": cpu_name(), "cores": os.cpu_count() or 0, "ram_gb": round(total / 1e9, 1), "ram_free_gb": round(avail / 1e9, 1),
           "swap_gb": round(swap_total / 1e9, 1), "disk_free_gb": round(du.free / 1e9, 1), "model_gb": round(model_gb, 1),
-          "governor": gov or "unbekannt", "swappiness": swp or "?", "gpu_device": has_gpu, "backend": CONFIG.get("backend"), "ctx": CONFIG.get("ctx")}
+          "governor": gov or "unbekannt", "swappiness": swp or "?", "schnell_ki_pc": {"verbunden": bool(CONFIG.get("helper")), "online": HELPER.healthy() if CONFIG.get("helper") else False}, "gpu_device": has_gpu, "backend": CONFIG.get("backend"), "ctx": CONFIG.get("ctx")}
     f = []
 
     def add(fid, title, detail, cur, tgt, kind, key, value, rec=True, risk="niedrig"):
@@ -2113,7 +2113,7 @@ def opt_plan(findings, hw):
     rule = [x["id"] for x in findings if x.get("recommended") and x.get("kind") != "info"]
     if DRYRUN or not LLAMA.healthy():
         return rule, "Regelbasierter Vorschlag (die KI ist gerade nicht bereit).", "regeln"
-    prompt = ("Du bist Optimierer für einen Mini-PC, auf dem lokale KI-Modelle laufen. Hardware: " + json.dumps(hw, ensure_ascii=False) +
+    prompt = ("Du bist Optimierer für zwei Rechner: einen Mini-PC, auf dem lokale KI-Modelle laufen, und einen Windows-PC mit externer Grafikkarte, der Bilder, Musik und die Schnell-KI übernimmt. Hardware der geprüften Seite: " + json.dumps(hw, ensure_ascii=False) +
               ". Mögliche Änderungen (nur diese IDs erlaubt): " + json.dumps([{k: x[k] for k in ("id", "title", "detail", "current", "target", "risk")} for x in findings if x.get("kind") != "info"], ensure_ascii=False) +
               ". Wähle nur Änderungen, die sicher nützen. Antworte ausschließlich mit JSON: {\"apply\": [\"id\", ...], \"reason\": \"ein bis zwei deutsche Sätze\"}")
     try:

@@ -1005,6 +1005,7 @@ function optRender(t) {
   const d = OPT[t], I = optId(t); if (!d) return;
   const hw = d.hw || {};
   $("#optHw" + I).textContent = t === "mini" ? `${hw.cpu || ""} · ${hw.ram_gb || "?"} GB RAM · Kontext ${hw.ctx || "?"} · ${hw.governor || ""}` : `${(hw.gpus || []).join(", ") || "keine Grafikkarte"} · ${hw.ram_gb || "?"} GB RAM · Plan: ${hw.power_plan || "?"}`;
+  optOverview();
   const fl = d.findings || [];
   $("#optList" + I).innerHTML = fl.length ? fl.map((x) => `<label class="orow"><input type="checkbox" data-oid="${esc(x.id)}" ${x.kind === "info" ? "disabled" : (d.sel ? d.sel.includes(x.id) : x.recommended) ? "checked" : ""}><span><b>${esc(x.title)}</b> <small class="orisk ${x.risk === "mittel" ? "mid" : ""}">${esc(x.risk)}</small><br><span class="muted" style="font-size:12.5px">${esc(x.detail)}</span><br><span style="font-size:12px">${esc(x.current)} → ${esc(x.target)}</span></span></label>`).join("") : '<div class="muted" style="padding:8px 0">Alles gut eingestellt – nichts zu tun. ✓</div>';
   $("#optAct" + I).hidden = !fl.some((x) => x.kind !== "info");
@@ -1041,4 +1042,12 @@ function updBanner() {
   if (!show) { if (b) b.hidden = true; return; }
   if (!b) { b = document.createElement("div"); b.id = "updBanner"; b.innerHTML = '<span></span><button class="btn sm pri">Jetzt aktualisieren</button>'; document.body.appendChild(b); b.querySelector("button").onclick = async () => { b.querySelector("button").disabled = true; try { await local("/app_update", {}); toast("Update läuft – das Programm startet gleich neu."); } catch (e) { toast(e.message); } }; }
   b.hidden = false; b.firstChild.textContent = "Neue Version " + u.latest + " ist da" + (u.state === "lädt" ? " – wird geladen …" : " – wird in wenigen Minuten von selbst installiert");
+}
+
+function optOverview() {
+  const m = OPT.mini && OPT.mini.hw, p = OPT.pc && OPT.pc.hw; const el = $("#optOverview"); if (!el) return;
+  const rows = [];
+  if (m) rows.push(`<div><b>Mini-PC</b> · ${esc(m.cpu || "")} · ${m.ram_gb} GB RAM · Schnell-KI vom PC: ${m.schnell_ki_pc && m.schnell_ki_pc.online ? "verbunden ✓" : m.schnell_ki_pc && m.schnell_ki_pc.verbunden ? "eingetragen, aber PC gerade nicht erreichbar" : "nicht verbunden"}</div>`);
+  if (p) { const g = p.gpus && p.gpus.length ? p.gpus.join(", ") : "keine Grafikkarte erkannt"; const tk = p.gpu_tasks || {}; const f = (v) => (v ? "an ✓" : "aus"); rows.push(`<div><b>Externe Grafikkarte (dieser PC)</b> · ${esc(g)} · ${p.ram_gb} GB RAM<br><span class="muted">Bilder: ${f(tk.bilder)} · Musik: ${f(tk.musik)} · Schnell-KI: ${tk.schnell_ki_laeuft ? "läuft ✓" : f(tk.schnell_ki)}</span></div>`); }
+  el.innerHTML = rows.join("");
 }

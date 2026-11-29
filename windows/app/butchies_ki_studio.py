@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.1'
+VERSION = '0.8.2'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -765,7 +765,7 @@ def gpu_image(prompt, width=512, height=512, steps=4):
 
 # ---------------------------------------------------------------- Optimierer für diesen PC (feste Aktionen, Backup vor jeder Änderung)
 OPT_DIR = HOME / 'backups'
-OPT_KEYS = ('gpu_images', 'gpu_music', 'gpu_q8', 'gpu_pause_games', 'auto_update', 'gpu_device')
+OPT_KEYS = ('gpu_images', 'gpu_music', 'gpu_q8', 'gpu_pause_games', 'auto_update', 'gpu_device', 'fast_on')
 SCHEME_MAX = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
 
 
@@ -800,7 +800,9 @@ def opt_scan():
     total, free = opt_ram_gb()
     gl = (GPUS[0] or [])
     hw = {'cpu': platform.processor() or platform.machine(), 'cores': os.cpu_count() or 0, 'ram_gb': total, 'ram_free_gb': free,
-          'gpus': [g['name'] for g in gl], 'power_plan': pname or 'unbekannt', 'gpu_ready': gpu_ready()}
+          'gpus': [g['name'] for g in gl], 'power_plan': pname or 'unbekannt', 'gpu_ready': gpu_ready(),
+          'gpu_tasks': {'bilder': bool(gpu_ready() and CFG.get('gpu_images', True)), 'musik': bool(music_ready() and CFG.get('gpu_music', True)),
+                        'schnell_ki': bool(fast_state()['ready'] and CFG.get('fast_on')), 'schnell_ki_laeuft': bool(fast_state()['running'])}}
     f = []
 
     def add(fid, title, detail, cur, tgt, kind, key, value, rec=True, risk='niedrig'):
@@ -816,6 +818,14 @@ def opt_scan():
         add('auto_update', 'Automatisch nach Updates suchen', 'Damit Fehlerbehebungen von selbst ankommen.', 'aus', 'an', 'config', 'auto_update', True)
     if any(g.get('dedicated') for g in gl) and not CFG.get('gpu_q8') and total and total <= 16:
         add('gpu_q8', 'Bildmodell sparsam (Q8)', 'Spart Grafikspeicher, falls Bilder wegen zu wenig Speicher abbrechen. Die Größe deiner Karte kann ich unter Windows nicht sicher auslesen, deshalb nur als Vorschlag.', 'aus', 'an', 'config', 'gpu_q8', True, rec=False, risk='mittel')
+    fs = fast_state()
+    if fs['ready'] and not CFG.get('fast_on'):
+        add('fast_on', 'Schnell-KI einschalten', 'Die Schnell-KI ist auf deiner Grafikkarte eingerichtet, aber aus – Mini-PC und Werkzeuge nutzen sie dann nicht.', 'aus', 'an', 'config', 'fast_on', True)
+    if gl and any(g.get('dedicated') for g in gl):
+        if not gpu_ready():
+            add('hint_gpu', 'Grafikkarte für Bilder einrichten', 'Deine Grafikkarte ist erkannt, aber noch nicht für Bilder eingerichtet (Einstellungen → Grafikkarte-Helfer → Einrichten). Nur Hinweis.', 'nicht eingerichtet', '-', 'info', '', '', rec=False, risk='Hinweis')
+        if not music_ready():
+            add('hint_music', 'Grafikkarte für Musik einrichten', 'Songs könnten auf deiner Grafikkarte entstehen, sind aber noch nicht eingerichtet (ca. 6 GB). Nur Hinweis.', 'nicht eingerichtet', '-', 'info', '', '', rec=False, risk='Hinweis')
     if total and total < 12:
         add('ram', 'Wenig Arbeitsspeicher', 'Unter 12 GB: bitte andere Programme schließen, wenn die Grafikkarte rechnet. (Nur Hinweis.)', '%.0f GB' % total, '-', 'info', '', '', rec=False, risk='Hinweis')
     return hw, f
