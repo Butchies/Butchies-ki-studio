@@ -48,7 +48,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.20"
+VERSION = "0.7.21"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1971,6 +1971,9 @@ BUILTIN_TOOLS = [
     {"name": "dateien_zeigen", "description": "Listet den Inhalt eines Ordners (Baum mit Größen).", "properties": {"pfad": "Ordnerpfad"}},
     {"name": "datei_info", "description": "Zeigt Dateityp, Größe, Prüfsumme und die ersten Bytes (Hex) einer Datei.", "properties": {"pfad": "Dateipfad"}},
     {"name": "text_lesen", "description": "Liest den Anfang einer Textdatei (Skript, Konfiguration).", "properties": {"pfad": "Dateipfad"}},
+    {"name": "signaturen_suchen", "description": "Durchsucht eine große Datei nach bekannten Anfangskennungen (SquashFS, gzip, xz, zstd, lz4, bzip2, ZIP, tar, ELF, ext, cpio, Zertifikate, JPEG/PNG …) und nennt die Fundstellen mit Offset. So findet man eingebettete Archive in unbekannten Containern.", "properties": {"pfad": "Dateipfad"}},
+    {"name": "entropie_pruefen", "description": "Misst, wie zufällig die Daten je Abschnitt sind (nahe 8 = verschlüsselt oder stark komprimiert, niedrig = Klartext/Programm). Zeigt auch lesbare Texte vom Dateianfang.", "properties": {"pfad": "Dateipfad"}},
+    {"name": "abschnitt_herausloesen", "description": "Schneidet einen Abschnitt aus einer Datei heraus (Offset und Länge in Byte als Zahlen, Länge 0 = bis zum Ende) und speichert ihn als eigene Datei, die danach mit entpacken untersucht werden kann.", "properties": {"pfad": "Dateipfad", "offset": "Startbyte als Zahl", "laenge": "Anzahl Byte als Zahl, 0 = bis Ende"}},
     {"name": "zip_erstellen", "description": "Packt eine Datei oder einen Ordner in eine ZIP-Datei, die der Nutzer herunterladen kann (liefert den Download-Link).", "properties": {"pfad": "Datei oder Ordner"}},
 ]
 
@@ -2008,6 +2011,77 @@ def _count_files(root):
 def builtin_call(name, args):
     name = name[4:] if name.startswith("stu_") else name
     path = _safe_path(args.get("pfad", ""))
+    if name == "signaturen_suchen":
+        if not os.path.isfile(path):
+            return "Datei nicht gefunden: " + path, False
+        sigs = {b"hsqs": "SquashFS (little endian)", b"sqsh": "SquashFS (big endian)", b"\x1f\x8b\x08": "gzip", b"\xfd7zXZ\x00": "xz", b"\x28\xb5\x2f\xfd": "zstd",
+                b"\x04\x22\x4d\x18": "lz4", b"BZh": "bzip2", b"PK\x03\x04": "ZIP", b"ustar": "tar", b"\x7fELF": "ELF-Programm", b"070701": "cpio (newc)",
+                b"\x89PNG": "PNG", b"\xff\xd8\xff": "JPEG", b"-----BEGIN": "PEM-Schlüssel/Zertifikat", b"\x5d\x00\x00": "LZMA (roh)", b"UBI#": "UBI", b"\x85\x19\x01\xe0": "JFFS2",
+                b"\xd0\xcf\x11\xe0": "MS-Office/OLE", b"SQLite format 3": "SQLite", b"#!/bin/sh": "Shell-Skript", b"#!/bin/bash": "Shell-Skript", b"dtb\xed": "Device-Tree (FDT)", b"\xd0\x0d\xfe\xed": "Device-Tree (FDT)"}
+        found = {}
+        with open(path, "rb") as f:
+            off, tail = 0, b""
+            while True:
+                chunk = f.read(8 << 20)
+                if not chunk:
+                    break
+                data = tail + chunk
+                base = off - len(tail)
+                for sig, label in sigs.items():
+                    i = data.find(sig)
+                    while i != -1:
+                        pos = base + i
+                        if i >= len(tail) or not tail:                       # keine Doppelfunde im Überlapp
+                            found.setdefault(label, []).append(pos)
+                        if len(found.get(label, [])) >= 12:
+                            break
+                        i = data.find(sig, i + 1)
+                tail = data[-16:]
+                off += len(chunk)
+        if not found:
+            return "Keine bekannten Kennungen gefunden – die Datei ist vermutlich verschlüsselt oder ein eigenes Format (siehe entropie_pruefen).", True
+        return "Fundstellen (Offset in Byte, hex):\n" + "\n".join("%s: %s" % (k, ", ".join("%d (0x%x)" % (v, v) for v in vs[:12])) for k, vs in found.items()), True
+    if name == "entropie_pruefen":
+        if not os.path.isfile(path):
+            return "Datei nicht gefunden: " + path, False
+        import math
+        size = os.path.getsize(path)
+        step = max(1 << 20, size // 24)
+        rows = []
+        with open(path, "rb") as f:
+            head = f.read(512)
+            f.seek(0)
+            pos = 0
+            while pos < size and len(rows) < 30:
+                f.seek(pos)
+                blk = f.read(min(1 << 20, size - pos))
+                cnt = [0] * 256
+                for b in blk:
+                    cnt[b] += 1
+                e = -sum(c / len(blk) * math.log2(c / len(blk)) for c in cnt if c)
+                rows.append("ab %d MB: %.2f" % (pos >> 20, e))
+                pos += step
+        txt = re.findall(rb"[\x20-\x7e]{6,}", head)
+        return ("Entropie (0–8 Bit je Byte):\n" + "\n".join(rows) + "\nLesbare Texte am Anfang: " + "; ".join(t.decode() for t in txt[:8]) +
+                "\nDeutung: dauerhaft ~7,9–8,0 = verschlüsselt oder komprimiert; deutlich darunter = Programmcode/Klartext."), True
+    if name == "abschnitt_herausloesen":
+        if not os.path.isfile(path):
+            return "Datei nicht gefunden: " + path, False
+        try:
+            o, n = int(float(args.get("offset", 0))), int(float(args.get("laenge", 0)))
+        except (TypeError, ValueError):
+            return "Offset und Länge müssen Zahlen sein.", False
+        dest = "%s.teil_%d" % (path, o)
+        with open(path, "rb") as f, open(dest, "wb") as g:
+            f.seek(o)
+            left = n if n > 0 else os.path.getsize(path) - o
+            while left > 0:
+                chunk = f.read(min(8 << 20, left))
+                if not chunk:
+                    break
+                g.write(chunk)
+                left -= len(chunk)
+        return "Abschnitt gespeichert: %s (%d Byte). Jetzt mit stu_entpacken oder stu_datei_info weiter untersuchen." % (dest, os.path.getsize(dest)), True
     if name == "entpacken":
         if not os.path.isfile(path):
             return "Datei nicht gefunden: " + path, False
@@ -2084,7 +2158,9 @@ def builtin_call(name, args):
 REA = McpClient([ext_path("rea", "rea"), "mcp"])
 REA_PROMPT = (
     "\n\nBei Paketen, Firmware oder .bin-Dateien zuerst stu_entpacken benutzen (packt aus und zeigt den Inhalt), dann stu_dateien_zeigen, "
-    "stu_text_lesen und stu_datei_info. Will der Nutzer die Dateien haben, stu_zip_erstellen aufrufen und den Download-Link ausgeben. "
+    "stu_text_lesen und stu_datei_info. Klappt das Entpacken nicht (eigenes Container-Format), RATE NICHT, dass es eine ARM-Binary ist: "
+    "nutze stu_entropie_pruefen (verschlüsselt?), stu_signaturen_suchen (eingebettete Archive), schneide Fundstellen mit stu_abschnitt_herausloesen heraus "
+    "und entpacke diese Teile; sage dem Nutzer ehrlich, wenn die Datei verschlüsselt oder signiert ist und was du geprüft hast. Will der Nutzer die Dateien haben, stu_zip_erstellen aufrufen und den Download-Link ausgeben. "
     "Du kannst Programme mit REA-Werkzeugen (Namen beginnen mit rea_) untersuchen. Hochgeladene Dateien liegen "
     "unter dem genannten Pfad auf dem Mini-PC. Öffne die Datei zuerst, arbeite dich dann gezielt vor (Texte, Funktionen, "
     "Pseudocode) und erkläre am Ende verständlich auf Deutsch, wie es funktioniert – mit Belegen (Funktionsnamen, "
