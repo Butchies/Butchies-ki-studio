@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.64'
+VERSION = '0.8.65'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_mem': 'auto', 'yue_quant': 'Q8_0', 'mu_guide': False, 'mu_autosave': False, 'yue_where': 'pc', 'img_model': 'sd', 'img_where': 'auto', 'img_size': 'auto', 'img_max_gb': 50, 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_mem': 'auto', 'yue_quant': 'Q8_0', 'mu_guide': False, 'mu_autosave': False, 'yue_ram': False, 'yue_where': 'pc', 'img_model': 'sd', 'img_where': 'auto', 'img_size': 'auto', 'img_max_gb': 50, 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
@@ -953,7 +953,8 @@ def yue_song(caption, lyrics, duration, language, opts):
             need = int(4096 + len(ylyr) / 2.0 + float(dur) * 50 + 1536)
             seq = max(8192, min(24576, (need + 1023) // 1024 * 1024))
             kv_gb = max(0.3, gb - YUE_QUANTS.get(CFG.get('yue_quant'), 3.81) - 0.6 - 0.8)                               # Grenze minus Modell (ca. 4,4 GB) und Rechenpuffer (ca. 0,8 GB)
-            env['YUE_KV_GB'] = '%.2f' % kv_gb                               # darüber legt YuE2 den Zwischenspeicher in den Arbeitsspeicher
+            if CFG.get('yue_ram'):                                          # nur wenn der Nutzer es will (experimentell, stürzt auf manchen Karten ab)
+                env['YUE_KV_GB'] = '%.2f' % kv_gb
             lg.write(('YuE2 Grafikspeicher-Grenze %.1f GB -> Zwischenspeicher bis %.1f GB auf der Grafikkarte, Rest im RAM; --max-seq %d\n' % (gb, kv_gb, seq)).encode())
             yf = yue_files()
             mp = YUE_DIR / 'models' / yf[0]
@@ -965,6 +966,8 @@ def yue_song(caption, lyrics, duration, language, opts):
             ts = time.time()
             # 1) mit Grenze (Überschuss im RAM)  2) ohne Grenze, gleicher Kontext (Windows lagert selbst aus)  3) ohne Grenze, voller Kontext
             attempts = [(['--max-seq', str(seq)], True), (['--max-seq', str(seq)], False), (['--max-seq', '24576'], False)]
+            if not CFG.get('yue_ram'):
+                attempts = attempts[1:]
             for n, (extra, capped) in enumerate(attempts):
                 env_try = dict(env)
                 if not capped:
@@ -1127,7 +1130,7 @@ def yue_vram_gb(idx):
                     return g['gb']
     except Exception:  # noqa: BLE001
         pass
-    return 6.0
+    return 8.0
 
 
 def gpu_device_index():
