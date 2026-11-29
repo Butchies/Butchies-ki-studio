@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.66'
+VERSION = '0.8.67'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -908,7 +908,7 @@ def yue_need_seconds(lyrics):
 
 
 def yue_real_progress(path, since):
-    """Echter Stand aus dem Protokoll: Plan 5–15 %, Gesang 15–88 %, Rest bis 92 %. None = noch nichts Lesbares."""
+    """Echter Stand aus dem Protokoll: (Prozent, Text) – Plan 5–14 %, Gesang 15–88 %, Rest bis 92 %. None = noch nichts Lesbares."""
     try:
         with open(path, 'rb') as f:
             f.seek(0, 2)
@@ -921,12 +921,15 @@ def yue_real_progress(path, since):
     m = re.findall(r'\[AR\] Semantic (\d+)/(\d+)', seg)
     if m:
         n, t = int(m[-1][0]), max(1, int(m[-1][1]))
-        return 15 + 73 * min(1.0, n / t)
+        if n >= t:
+            return 88, 'Gesang fertig (%d Schritte) – rechne den Klang und masteriere …' % t
+        return 15 + 73 * n / t, 'Gesang: %d von %d Schritten gemacht, noch %d' % (n, t, t - n)
     if '[AR] Semantic' in seg or 'Semantic prefill' in seg:
-        return 14
+        return 14, 'Bereite den Gesang vor …'
     m = re.findall(r'\[AR\] Score (\d+)/(\d+)', seg)
     if m:
-        return 5 + 9 * min(1.0, int(m[-1][0]) / max(1, int(m[-1][1])))
+        n, t = int(m[-1][0]), max(1, int(m[-1][1]))
+        return 5 + 9 * min(1.0, n / t), 'Plane den Song: %d von bis zu %d Schritten' % (n, t)
     return None
 
 
@@ -1001,7 +1004,10 @@ def yue_song(caption, lyrics, duration, language, opts):
                                            creationflags=0x08000000 if os.name == 'nt' else 0))
                 while p.poll() is None:
                     rp = yue_real_progress(str(HOME / 'musik.log'), ts)
-                    gjob(rp if rp is not None else 5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 plant und singt den Song (dauert einige Minuten) …' if not n else 'YuE2 versucht es noch einmal (Versuch %d) …' % (n + 1))
+                    if rp:
+                        gjob(rp[0], rp[1] if not n else 'Versuch %d: %s' % (n + 1, rp[1]))
+                    else:
+                        gjob(5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 startet …' if not n else 'YuE2 versucht es noch einmal (Versuch %d) …' % (n + 1))
                     time.sleep(1)
                 if GJOB.get('cancel'):
                     lg.close()
