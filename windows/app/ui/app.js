@@ -780,6 +780,7 @@ $("#muVar").onclick = () => $("#muVar").classList.toggle("on");
 
 $("#muWeird").oninput = () => $("#muWeirdV").textContent = $("#muWeird").value; $("#muInflAuto").onclick = () => $("#muInflAuto").classList.toggle("on");
 $("#muInfl").oninput = () => { $("#muInflV").textContent = $("#muInfl").value; $("#muInflAuto").classList.remove("on"); };
+$("#muInfl").oninput = () => { $("#muInflV").textContent = $("#muInfl").value; $("#muInflAuto").classList.remove("on"); };
 function songAction(kind, x) {
   const name = x.title || clean(x.caption).slice(0, 30);
   if (kind === "reuse") { $("#muCaption").value = clean(x.caption); drawChips(); $("#muLyrics").value = clean(x.lyrics); $("#muTitle").value = ""; $("#muMsg").textContent = "Stil und Text von „" + name + "“ übernommen – ändere, was du willst, und erzeuge neu."; window.scrollTo(0, 0); return; }
