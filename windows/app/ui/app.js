@@ -100,10 +100,16 @@ function renderStatus() {
     $("#tCpuSub").textContent = "KI: " + (ll.state || "–"); $("#watt").textContent = Math.round(15 + cpu * .45) + " W";
   }
   const job = st.job || {};
-  $("#jobName").textContent = job.running ? job.name : (job.error ? "Fehler: " + job.name : "Gerade läuft nichts");
-  $("#jobPct").textContent = job.running ? job.percent + " %" : ""; $("#jobText").textContent = job.running ? job.text || "" : job.error || "";
+  const gj = S.gjob || {};
+  if (!job.running && gj.running) {      // Aufgabe läuft auf der Grafikkarte dieses PCs
+    $("#jobName").textContent = "Auf deiner Grafikkarte: " + (gj.name || "Aufgabe"); $("#jobPct").textContent = (gj.percent || 0) + " %"; $("#jobText").textContent = gj.text || "";
+    $("#jobSub").textContent = "1 läuft (dieser PC) ›"; blocks($("#jobBlocks"), gj.percent || 0); S.job = job;
+  } else {
+    $("#jobName").textContent = job.running ? job.name : (job.error ? "Fehler: " + job.name : "Gerade läuft nichts");
+    $("#jobPct").textContent = job.running ? job.percent + " %" : ""; $("#jobText").textContent = job.running ? job.text || "" : job.error || "";
+  }
   const qn = (job.queue || []).length; S.job = job;
-  $("#jobSub").textContent = (job.running ? "1 läuft" : "nichts läuft") + (qn ? " · " + qn + " warten" : "") + " ›"; blocks($("#jobBlocks"), job.running ? job.percent : 0);
+  if (job.running || !gj.running) { $("#jobSub").textContent = (job.running ? "1 läuft" : "nichts läuft") + (qn ? " · " + qn + " warten" : "") + " ›"; blocks($("#jobBlocks"), job.running ? job.percent : 0); }
   $("#jobMore").innerHTML = qn ? `+ ${qn} wartende Aufgabe${qn > 1 ? "n" : ""} – <u>Warteschlange öffnen</u>` : (job.history && job.history.length ? "<u>Erledigte Aufgaben ansehen</u>" : "");
   if ($("#qDlg").open) renderQueue();
   $("#sleepInfo").textContent = !on ? "Der Mini-PC schläft. Er wacht auf, sobald du etwas schreibst oder auf „Aufwecken“ klickst." : (st.sleep_blockers && st.sleep_blockers.length ? "Schläft gerade nicht, weil: " + st.sleep_blockers.join(", ") : (st.sleep_enabled ? "Schläft nach " + st.sleep_minutes + " Min. ohne Nutzung (" + Math.floor((st.idle_seconds || 0) / 60) + " Min. Leerlauf)." : "Ruhezustand ist ausgeschaltet."));
