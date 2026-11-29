@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.44'
+VERSION = '0.8.45'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1637,7 +1637,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {'ok': run_gjob('Schnell-KI einrichten', fast_setup)})
         if path == '/local/vk_list':
             exe = ace_exe('ace-lm') or fast_exe()
-            return self._send(200, {'ok': True, 'devs': vk_devices(exe) if exe else []})
+            devs = vk_devices(exe) if exe else []
+            src = 'vulkan'
+            if not devs:                      # Vulkan-Liste nicht lesbar -> Liste aus Windows (alle Grafikeinheiten)
+                devs = [{'index': g['index'], 'name': g['name'], 'uma': not g.get('dedicated')} for g in (GPUS[0] or []) if g.get('index') is not None]
+                src = 'windows'
+            return self._send(200, {'ok': True, 'devs': devs, 'quelle': src})
         if path == '/local/music_setup':
             return self._send(200, {'ok': run_gjob('Musik einrichten', music_setup)})
         if path == '/local/yue_setup':
