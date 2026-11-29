@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.9"
+VERSION = "0.6.10"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2012,7 +2012,7 @@ def render_song(sid, caption, lyrics, duration, language, opts=None):
                        "duration": float(duration), "vocal_language": language,
                        # erst als WAV (verlustfrei) – die MP3 entsteht danach mit Lautheits-Normalisierung,
                        # sonst klingt es übersteuert
-                       "output_format": "wav", "peak_clip": 10}
+                       "output_format": "wav24", "peak_clip": 10}
             for k_in, k_out in (("bpm", "bpm"), ("key", "keyscale"), ("timesig", "timesignature"), ("seed", "seed")):
                 if o.get(k_in) not in (None, "", 0):
                     request[k_out] = o[k_in]

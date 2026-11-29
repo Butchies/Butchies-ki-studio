@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.7'
+VERSION = '0.7.8'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -580,7 +580,7 @@ def music_song(caption, lyrics, duration, language, opts):
     try:
         with tempfile.TemporaryDirectory(prefix='song-', dir=str(MUSIC_DIR)) as work:
             req = {'caption': caption, 'lyrics': '[Instrumental]' if opts.get('instrumental') else lyrics, 'duration': float(duration),
-                   'vocal_language': language, 'output_format': 'wav', 'peak_clip': 10}
+                   'vocal_language': language, 'output_format': 'wav24', 'peak_clip': 10}
             for k_in, k_out in (('bpm', 'bpm'), ('key', 'keyscale'), ('timesig', 'timesignature'), ('seed', 'seed')):
                 if opts.get(k_in) not in (None, '', 0):
                     req[k_out] = opts[k_in]
