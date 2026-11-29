@@ -107,13 +107,13 @@ const SC=[
 /* ---------- Motor ---------- */
 let idx=0,clock=0,playing=false,started=false,speechDone=true,voiceOn=true,musicOn=true,subOn=true,voice=null,q=[],last=0,fb=null;
 const stage=$("#stage"),sub=$("#sub");
-function pickVoice(){const v=speechSynthesis.getVoices().filter(x=>/^de/i.test(x.lang));voice=v.find(x=>/katja|hedda|conrad|natural|online/i.test(x.name))||v[0]||null;$("#vinfo").textContent=voice?"Stimme: "+voice.name:"Keine deutsche Windows-Stimme gefunden – das Video läuft nur mit Untertiteln."}
-if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+function pickVoice(){try{var v=speechSynthesis.getVoices().filter(x=>/^de/i.test(x.lang))}catch(e){var v=[]}voice=v.find(x=>/katja|hedda|conrad|natural|online/i.test(x.name))||v[0]||null;$("#vinfo").textContent=voice?"Stimme: "+voice.name:"Keine deutsche Windows-Stimme gefunden – das Video läuft nur mit Untertiteln."}
+setTimeout(()=>{try{if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=()=>{try{pickVoice()}catch(e){}}}}catch(e){$("#vinfo").textContent="Sprachausgabe nicht verfügbar – nur Untertitel und Musik."}},1200);
 const est=s=>s.t.length*68+1800;
 function at(ms,fn){q.push({t:ms,fn,d:false})}
 function reveal(el){el.classList.add("on");el.querySelectorAll("[data-w]").forEach(f=>f.style.width=f.dataset.w+"%");if(el.dataset.s)el.style.width=el.dataset.s+"%"}
 function say(s){
-  speechSynthesis&&speechSynthesis.cancel();clearTimeout(fb);
+  try{speechSynthesis&&speechSynthesis.cancel()}catch(e){}clearTimeout(fb);
   const words=s.t.split(/(\s+)/);let pos=0;
   sub.innerHTML=words.map(w=>{const o=`<span data-p="${pos}">${w}</span>`;pos+=w.length;return o}).join("");
   sub.style.visibility=subOn?"visible":"hidden";
@@ -121,7 +121,7 @@ function say(s){
     speechDone=false;const u=new SpeechSynthesisUtterance(s.t);u.voice=voice;u.lang=voice.lang;u.rate=.95;
     u.onboundary=e=>{const sp=[...sub.children].filter(x=>x.dataset.p!==undefined&&+x.dataset.p<=e.charIndex);sub.querySelectorAll(".n").forEach(x=>x.classList.remove("n"));if(sp.length)sp[sp.length-1].classList.add("n")};
     u.onend=()=>{speechDone=true};u.onerror=()=>{speechDone=true};
-    speechSynthesis.speak(u);if(!playing)speechSynthesis.pause();
+    try{speechSynthesis.speak(u);if(!playing)speechSynthesis.pause()}catch(e){speechDone=true}
     fb=setTimeout(()=>{speechDone=true},est(s)*1.9+4000);
   }else speechDone=true;
 }
