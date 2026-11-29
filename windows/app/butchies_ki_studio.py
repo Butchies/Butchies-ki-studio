@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.65'
+VERSION = '0.8.66'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -907,6 +907,29 @@ def yue_need_seconds(lyrics):
     return total
 
 
+def yue_real_progress(path, since):
+    """Echter Stand aus dem Protokoll: Plan 5–15 %, Gesang 15–88 %, Rest bis 92 %. None = noch nichts Lesbares."""
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 6000))
+            txt = f.read().decode('utf-8', 'replace')
+    except OSError:
+        return None
+    pos = max(txt.rfind('Semantic prefill'), txt.rfind('== yue-synth'))
+    seg = txt[pos:] if pos >= 0 else txt
+    m = re.findall(r'\[AR\] Semantic (\d+)/(\d+)', seg)
+    if m:
+        n, t = int(m[-1][0]), max(1, int(m[-1][1]))
+        return 15 + 73 * min(1.0, n / t)
+    if '[AR] Semantic' in seg or 'Semantic prefill' in seg:
+        return 14
+    m = re.findall(r'\[AR\] Score (\d+)/(\d+)', seg)
+    if m:
+        return 5 + 9 * min(1.0, int(m[-1][0]) / max(1, int(m[-1][1])))
+    return None
+
+
 def yue_song(caption, lyrics, duration, language, opts):
     import subprocess
     import tempfile
@@ -977,7 +1000,8 @@ def yue_song(caption, lyrics, duration, language, opts):
                 p = track(subprocess.Popen(base + extra, cwd=work, env=env_try, stdout=lg, stderr=subprocess.STDOUT,
                                            creationflags=0x08000000 if os.name == 'nt' else 0))
                 while p.poll() is None:
-                    gjob(5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 plant und singt den Song (dauert einige Minuten) …' if not n else 'YuE2 versucht es noch einmal (Versuch %d) …' % (n + 1))
+                    rp = yue_real_progress(str(HOME / 'musik.log'), ts)
+                    gjob(rp if rp is not None else 5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 plant und singt den Song (dauert einige Minuten) …' if not n else 'YuE2 versucht es noch einmal (Versuch %d) …' % (n + 1))
                     time.sleep(1)
                 if GJOB.get('cancel'):
                     lg.close()
