@@ -57,7 +57,7 @@ let lastSt = 0;
 async function poll() {
   try {
     const d = await local("/state");
-    S.gpuReady = d.gpu_ready; S.fluxReady = d.flux_ready; S.gjob = d.gjob; renderGpu();
+    S.gpuReady = d.gpu_ready; S.fluxReady = d.flux_ready; S.zimgReady = d.zimage_ready; S.gjob = d.gjob; renderGpu();
     S.appUpd = d.app_update || S.appUpd; updBanner();
     S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.fast = d.fast; S.music_ready = d.music_ready; S.yue_ready = d.yue_ready; S.ver = d.version; S.appVer = d.app_version; S.appUpd = d.app_update || {};
     if (d.online && d.logged_in === false) showGate(d.needs_password ? "setup" : "login");
@@ -518,7 +518,7 @@ function renderGpu() {
   const g0 = (S.gpus || []).find((x) => x.dedicated);
   $("#gpuTag").textContent = S.gpuReady ? "bereit" : g0 ? "nicht eingerichtet" : "keine Grafikkarte";
   $("#gpuTag").className = "tag " + (S.gpuReady ? "ok" : "warn");
-  { const fb = $("#fluxSetup"); if (fb) { fb.hidden = !!S.fluxReady || !!g.running; const im = $("#imgModel"); if (im && im.value === "flux" && !S.fluxReady) $("#imgSub").textContent = "FLUX.2 ist noch nicht geladen – erst „FLUX.2 einrichten“ drücken, bis dahin malt SD Turbo."; } }
+  { const zb = $("#zimgSetup"); if (zb) zb.hidden = !!S.zimgReady || !!g.running; const fb = $("#fluxSetup"); if (fb) { fb.hidden = !!S.fluxReady || !!g.running; const im = $("#imgModel"); if (im && im.value === "flux" && !S.fluxReady) $("#imgSub").textContent = "FLUX.2 ist noch nicht geladen – erst „FLUX.2 einrichten“ drücken, bis dahin malt SD Turbo."; } }
   $("#gpuSetup").hidden = !!S.gpuReady || !!g.running; $("#gpuSetup").textContent = "Einrichten (ca. 3 GB)";
   box.hidden = !(g.running || g.error) || g.name === "Bild";
   $("#gpuJobName").textContent = g.error ? "Fehler: " + g.error : g.name; $("#gpuJobPct").textContent = g.running ? g.percent + " %" : ""; $("#gpuJobText").textContent = g.text || ""; blocks($("#gpuJobBlocks"), g.percent || 0);
@@ -527,13 +527,14 @@ $("#fastSetup").onclick = async () => { try { await local("/fast_setup", {}); to
 $("#yueSetup").onclick = async () => { try { await local("/yue_setup", {}); toast("YuE2 wird geladen (ca. 4,5 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 $("#musSetup").onclick = async () => { try { await local("/music_setup", {}); toast("Musik wird geladen (ca. 6 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 $("#fluxSetup").onclick = async () => { try { await local("/flux_setup", {}); toast("FLUX.2 klein wird geladen (ca. 6 GB) – Fortschritt in den Einstellungen."); poll(); } catch (e) { toast(e.message); } };
+$("#zimgSetup").onclick = async () => { try { await local("/zimage_setup", {}); toast("Z-Image Turbo wird geladen (ca. 6 GB) – Fortschritt in den Einstellungen."); poll(); } catch (e) { toast(e.message); } };
 $("#gpuSetup").onclick = async () => { try { await local("/gpu_setup", {}); toast("Grafikkarte wird eingerichtet – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 async function makeImage(prompt) {
   let c = curChat();
   if (!c) { c = { id: uid(), title: "Bild: " + prompt.slice(0, 40), created: Date.now(), messages: [] }; S.chats.unshift(c); S.cur = c.id; }
   c.messages.push({ role: "user", content: "Bild: " + prompt, display: "🖼 " + prompt });
   const useGpu = S.gpuReady && S.cfg.gpu_images !== false;
-  const m = { role: "assistant", content: "", steps: [{ k: "img", t: useGpu ? "Deine Grafikkarte malt …" : "Der Mini-PC malt …" }], streaming: true, model: useGpu ? ((S.cfg.img_model === "flux" && S.fluxReady ? "FLUX.2 klein" : "SD Turbo") + " · Grafikkarte") : "SD Turbo · Mini-PC" };
+  const m = { role: "assistant", content: "", steps: [{ k: "img", t: useGpu ? "Deine Grafikkarte malt …" : "Der Mini-PC malt …" }], streaming: true, model: useGpu ? ((S.cfg.img_model === "flux" && S.fluxReady ? "FLUX.2 klein" : S.cfg.img_model === "zimage" && S.zimgReady ? "Z-Image Turbo" : "SD Turbo") + " · Grafikkarte") : "SD Turbo · Mini-PC" };
   c.messages.push(m); renderRecent(); renderChat(); setBusy(true);
   const t0 = Date.now();
   try {
@@ -1294,3 +1295,71 @@ function muRestore(e) {
   el.insertAdjacentElement("afterend", c); const f = () => { c.textContent = el.value.length + " / " + max; c.style.color = el.value.length >= max ? "var(--bad,#d33)" : ""; };
   el.addEventListener("input", f); f(); new MutationObserver(f).observe(el, { attributes: true }); setInterval(f, 1500);
 });
+
+
+// ---------------------------------------------------------------- Bilder-Bibliothek, Großansicht, Markieren, Kommentieren, Bearbeiten
+const LB = { name: "", src: "", strokes: [], pen: false, drawing: false, meta: null };
+const lbSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const imgName = (src) => { const m = /\/local\/bild\/([^?#]+)/.exec(src || ""); return m ? decodeURIComponent(m[1]) : ""; };
+const bildUrl = (n) => "/local/bild/" + encodeURIComponent(n) + "?t=" + TOKEN;
+function lbDraw() {
+  const cv = $("#lbCan"), im = $("#lbImg"); cv.width = im.clientWidth; cv.height = im.clientHeight; cv.style.left = im.offsetLeft + "px"; cv.style.top = im.offsetTop + "px";
+  const x = cv.getContext("2d"); x.clearRect(0, 0, cv.width, cv.height); x.strokeStyle = "#ff2d2d"; x.lineWidth = Math.max(3, cv.width / 160); x.lineCap = x.lineJoin = "round";
+  LB.strokes.forEach((s) => { x.beginPath(); s.forEach((p, i) => (i ? x.lineTo(p[0] * cv.width, p[1] * cv.height) : x.moveTo(p[0] * cv.width, p[1] * cv.height))); if (s.length === 1) x.lineTo(s[0][0] * cv.width + 0.1, s[0][1] * cv.height); x.stroke(); });
+}
+function lbPen(on) { LB.pen = on; $("#lbCan").classList.toggle("on", on); $("#lbPen").classList.toggle("pri", on); }
+async function openImage(src, name) {
+  name = name || imgName(src); LB.name = name; LB.src = src; LB.strokes = []; lbPen(false);
+  $("#lbImg").src = src; $("#lbMsg").textContent = ""; $("#lbNote").value = ""; $("#lbEdit").value = "";
+  const dl = $("#lbDl"); dl.href = src; dl.download = name || "bild.png";
+  ["lbPen", "lbUndo", "lbClear", "lbSaveNote", "lbSaveMark", "lbApply", "lbUp", "lbFav", "lbDel"].forEach((id) => ($("#" + id).hidden = !name));
+  $("#lbInfo").textContent = name ? "" : "Dieses Bild liegt auf dem Mini-PC – Markieren und Bearbeiten gibt es für Bilder deiner Grafikkarte.";
+  if (name) { try { const l = await local("/img_list"); const m = (l.images || []).find((x) => x.name === name); LB.meta = m || {}; $("#lbNote").value = (m && m.note) || ""; $("#lbFav").textContent = m && m.fav ? "★" : "☆";
+    $("#lbInfo").innerHTML = m ? `${esc(m.prompt || "")}<br>${esc(m.model || "")} · ${m.w || "?"}×${m.h || "?"} px · ${(m.bytes / 1e6).toFixed(1)} MB` : ""; } catch (e) { /* */ } }
+  $("#imgDlg").showModal(); $("#lbImg").onload = lbDraw; setTimeout(lbDraw, 60);
+}
+(() => {
+  const cv = $("#lbCan"); const pt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  cv.onpointerdown = (e) => { if (!LB.pen) return; LB.drawing = true; cv.setPointerCapture(e.pointerId); LB.strokes.push([pt(e)]); lbDraw(); };
+  cv.onpointermove = (e) => { if (!LB.drawing) return; LB.strokes[LB.strokes.length - 1].push(pt(e)); lbDraw(); };
+  cv.onpointerup = () => { LB.drawing = false; };
+})();
+$("#lbPen").onclick = () => lbPen(!LB.pen);
+$("#lbUndo").onclick = () => { LB.strokes.pop(); lbDraw(); };
+$("#lbClear").onclick = () => { LB.strokes = []; lbDraw(); };
+$("#lbSaveNote").onclick = async () => { try { await local("/img_meta", { name: LB.name, note: $("#lbNote").value }); $("#lbMsg").textContent = "Kommentar gespeichert."; } catch (e) { $("#lbMsg").textContent = e.message; } };
+function lbMarkedPng() {
+  const im = $("#lbImg"), c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext("2d"); x.drawImage(im, 0, 0);
+  x.strokeStyle = "#ff2d2d"; x.lineWidth = Math.max(4, c.width / 160); x.lineCap = x.lineJoin = "round";
+  LB.strokes.forEach((s) => { x.beginPath(); s.forEach((p, i) => (i ? x.lineTo(p[0] * c.width, p[1] * c.height) : x.moveTo(p[0] * c.width, p[1] * c.height))); if (s.length === 1) x.lineTo(s[0][0] * c.width + 0.1, s[0][1] * c.height); x.stroke(); });
+  return c.toDataURL("image/png");
+}
+async function lbSaveMarked() { const r = await local("/img_marked", { name: LB.name, data: lbMarkedPng(), note: $("#lbNote").value }); return r.name; }
+$("#lbSaveMark").onclick = async () => { if (!LB.strokes.length) { $("#lbMsg").textContent = "Erst mit „Markieren“ etwas einkreisen."; return; } try { const n = await lbSaveMarked(); $("#lbMsg").textContent = "Markiertes Bild in der Bibliothek gespeichert (" + n + ")."; loadLib(); } catch (e) { $("#lbMsg").textContent = e.message; } };
+async function lbWait(label) { for (;;) { await lbSleep(800); const g = (await local("/state")).gjob; $("#lbMsg").textContent = label + " " + (g.percent || 0) + " %"; if (!g.running) { if (g.error) throw new Error(g.error); return g.result; } } }
+$("#lbApply").onclick = async () => {
+  const txt = $("#lbEdit").value.trim(); if (!txt) { $("#lbMsg").textContent = "Beschreibe die Änderung."; return; }
+  const b = $("#lbApply"); b.disabled = true;
+  try {
+    let ref = LB.name, prompt = txt;
+    if (LB.strokes.length) { ref = await lbSaveMarked(); prompt = txt + ". Apply the change only where the image is marked in red, and remove the red marking."; }
+    await local("/gpu_image", { prompt, ref }); const n = await lbWait("Bild wird bearbeitet …"); toast("Bearbeitet – steht in der Bibliothek.");
+    loadLib(); openImage(bildUrl(n), n);
+  } catch (e) { $("#lbMsg").textContent = e.message; } finally { b.disabled = false; }
+};
+$("#lbUp").onclick = async () => { try { await local("/gpu_upscale", { name: LB.name }); const n = await lbWait("Skaliere hoch …"); toast("Hochskaliert – steht in der Bibliothek."); loadLib(); openImage(bildUrl(n), n); } catch (e) { $("#lbMsg").textContent = e.message; } };
+$("#lbFav").onclick = async () => { const f = $("#lbFav").textContent !== "★"; await local("/img_meta", { name: LB.name, fav: f }); $("#lbFav").textContent = f ? "★" : "☆"; loadLib(); };
+$("#lbDel").onclick = async () => { if (!confirm("Dieses Bild wirklich löschen?")) return; await local("/img_delete", { name: LB.name }); $("#imgDlg").close(); loadLib(); };
+async function loadLib() {
+  try {
+    const d = await local("/img_list"); const gb = (b) => (b / 1e9).toFixed(2).replace(".", ",");
+    $("#libSum").textContent = `${d.images.length} Bilder · ${gb(d.bytes)} von ${Math.round(d.limit / 1e9)} GB`; $("#libFill").style.width = Math.min(100, d.bytes / d.limit * 100) + "%";
+    $("#libGrid").innerHTML = d.images.length ? d.images.map((x) => `<div class="it" data-n="${esc(x.name)}"><img loading="lazy" src="${bildUrl(x.name)}" alt="">${x.fav ? "<b>★</b>" : ""}<span>${esc(x.prompt || x.name)}</span></div>`).join("") : '<div class="muted">Noch keine Bilder – male eins im Chat mit dem Bild-Knopf.</div>';
+    $$("#libGrid .it").forEach((el) => (el.onclick = () => openImage(bildUrl(el.dataset.n), el.dataset.n)));
+    $("#libSub").textContent = `${d.images.length} Bilder, ${gb(d.bytes)} GB von ${Math.round(d.limit / 1e9)} GB belegt. Ordner: ${d.folder}`;
+  } catch (e) { /* */ }
+}
+$("#libOpen").onclick = () => { loadLib(); $("#libDlg").showModal(); };
+$("#libFolder").onclick = async () => { try { const r = await local("/img_folder", {}); if (!r.ok) toast(r.error || "Ordner konnte nicht geöffnet werden"); } catch (e) { toast(e.message); } };
+document.addEventListener("click", (e) => { const im = e.target.closest && e.target.closest("img.gen"); if (im) openImage(im.src); });
+$$("dialog.lbx [data-close], dialog.lib [data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));

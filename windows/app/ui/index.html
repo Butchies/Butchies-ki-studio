@@ -398,7 +398,8 @@
    <div class="row2"><div>Musik mit Gesang (YuE2)<small id="yueSub">Zweite Musik-Engine, näher an Suno – Songs dauern deutlich länger (ca. 4,5 GB)</small></div><span class="r" style="display:flex;gap:8px;align-items:center"><button class="btn sm pri" id="yueSetup">Einrichten</button></span></div>
    <div class="row2"><div>Geschwindigkeitstest Musik<small id="spdSub">Erzeugt kurz einen 15-Sekunden-Test auf deiner Grafikkarte und auf dem Mini-PC und zeigt die Zeiten. Die Test-Songs werden danach gelöscht.</small></div><span class="r"><button class="btn sm pri" id="spdGo">Test starten</button></span></div>
    <div id="spdRes" class="muted" style="font-size:13px;padding:0 4px 8px" hidden></div>
-   <div class="row2"><div>Bildmodell<small id="imgSub">FLUX.2 klein 4B: schärfer, bis 1024², bessere Hände und Texte als SD Turbo – ca. 6 GB, 4 Schritte</small></div><span class="r" style="display:flex;gap:8px;align-items:center"><button class="btn sm pri" id="fluxSetup">FLUX.2 einrichten</button><select id="imgModel" data-cfg="img_model"><option value="sd">SD Turbo (schnell, 512²)</option><option value="flux">FLUX.2 klein 4B (besser)</option></select></span></div>
+   <div class="row2"><div>Bildmodell<small id="imgSub">FLUX.2 klein 4B: schärfer, bis 1024², bessere Hände und Texte als SD Turbo – ca. 6 GB, 4 Schritte</small></div><span class="r" style="display:flex;gap:8px;align-items:center"><button class="btn sm pri" id="fluxSetup">FLUX.2 einrichten</button><button class="btn sm pri" id="zimgSetup">Z-Image einrichten</button><select id="imgModel" data-cfg="img_model"><option value="sd">SD Turbo (schnell, 512²)</option><option value="flux">FLUX.2 klein 4B (besser, kann Bilder bearbeiten)</option><option value="zimage">Z-Image Turbo (Text im Bild, 8 Schritte)</option></select></span></div>
+   <div class="row2"><div>Bilder-Bibliothek<small id="libSub">Alle Bilder liegen in einem Ordner, auf den du zugreifen kannst. Ältere Bilder werden gelöscht, sobald die Grenze erreicht ist (Favoriten ★ bleiben).</small></div><span class="r" style="display:flex;gap:8px;align-items:center"><select id="imgMax" data-cfg="img_max_gb"><option value="10">max. 10 GB</option><option value="20">max. 20 GB</option><option value="50">max. 50 GB</option></select><button class="btn sm pri" id="libOpen">Bibliothek öffnen</button></span></div>
    <div class="row2"><div>Bildmodell sparsam (Q8)<small>Halbiert den Speicher des Bildmodells – gut bei knappen 8 GB, Bilder minimal weicher</small></div><span class="r"><span class="sw" data-cfgsw="gpu_q8"></span></span></div>
    <div class="row2"><div>Schnell-KI (gpt-oss-20b)<small id="fastSub">Läuft auf deiner Grafikkarte und ist für Mini-PC, Handy und Werkzeuge im Heimnetz abrufbar (ca. 12 GB)</small></div><span class="r" style="display:flex;gap:8px;align-items:center"><button class="btn sm pri" id="fastSetup">Einrichten</button><span class="sw" data-cfgsw="fast_on"></span></span></div>
    <div class="row2"><div>Nur wenn ich nicht spiele<small>Pausiert, sobald ein Spiel im Vollbild läuft</small></div><span class="sw r" data-cfgsw="gpu_pause_games"></span></div>
@@ -459,6 +460,18 @@
  </ol>
  <p class="muted" style="font-size:12.5px;margin:0 0 12px">Tipp: Läuft ein Spiel im Vollbild, übernimmt der Mini-PC. In Einstellungen → Protokolle siehst du, auf welcher Grafikkarte ein Song gerechnet wurde.</p>
  <button class="btn pri" id="muGuideOk" type="button">Verstanden</button></div></dialog>
+<dialog id="libDlg" class="bdlg lib"><div class="dlg-h"><h2>Bilder-Bibliothek</h2><span class="muted" style="font-size:12px" id="libSum"></span><span style="flex:1"></span><button class="btn sm" id="libFolder">Ordner öffnen</button><button class="btn sm" data-close>✕</button></div>
+ <div class="libbar"><div class="libfill" id="libFill"></div></div><div class="libgrid" id="libGrid"></div></dialog>
+<dialog id="imgDlg" class="bdlg lbx"><div class="lbx-w"><div class="lbx-stage" id="lbStage"><img id="lbImg" alt=""><canvas id="lbCan"></canvas></div>
+ <div class="lbx-side"><div class="dlg-h" style="margin:0"><h2 style="font-size:16px">Bild</h2><span style="flex:1"></span><button class="btn sm" data-close>✕</button></div>
+  <div class="muted" id="lbInfo" style="font-size:12.5px;line-height:1.4"></div>
+  <div class="lbx-tools"><button class="btn sm" id="lbPen">✎ Markieren</button><button class="btn sm" id="lbUndo">↶</button><button class="btn sm" id="lbClear">Löschen</button></div>
+  <label class="field">Kommentar<textarea id="lbNote" class="inp" rows="3" placeholder="Notiz zum Bild oder zur markierten Stelle …"></textarea></label>
+  <div class="lbx-tools"><button class="btn sm" id="lbSaveNote">Kommentar speichern</button><button class="btn sm" id="lbSaveMark">Markierung speichern</button></div>
+  <label class="field">Ändern per Text (FLUX.2)<textarea id="lbEdit" class="inp" rows="2" placeholder="z. B. Himmel dunkler machen – nur an der markierten Stelle"></textarea></label>
+  <div class="lbx-tools"><button class="btn sm pri" id="lbApply">Änderung anwenden</button><button class="btn sm" id="lbUp">4× hochskalieren</button></div>
+  <div class="lbx-tools"><a class="btn sm" id="lbDl" download>⬇ Herunterladen</a><button class="btn sm" id="lbFav">☆</button><button class="btn sm" id="lbDel">✕ Löschen</button></div>
+  <div class="muted" id="lbMsg" style="font-size:12.5px"></div></div></div></dialog>
 <dialog id="sgDlg" class="dlg"><form method="dialog" id="sgForm" style="min-width:380px">
  <h3 id="sgTitle" style="margin:0 0 4px">Song</h3><p class="muted" id="sgSub" style="margin:0 0 12px;font-size:13px"></p>
  <div id="sgBody"></div>

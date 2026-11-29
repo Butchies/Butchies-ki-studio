@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.42'
+VERSION = '0.8.43'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_gb': 6, 'yue_where': 'pc', 'img_model': 'sd', 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_gb': 6, 'yue_where': 'pc', 'img_model': 'sd', 'img_max_gb': 50, 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
@@ -259,7 +259,7 @@ def local_state():
             'needs_password': STATE.get('needs_password', False), 'error': STATE['error'],
             'waking': time.time() - STATE['waking'] < 120, 'status': st,
             'config': {k: CFG.get(k) for k in PUBLIC_KEYS}, 'events': list(EVENTS)[:20],
-            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'flux_ready': flux_ready(), 'fast': fast_state(), 'music_ready': music_ready(), 'yue_ready': yue_ready(), 'gjob': dict(GJOB),
+            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'flux_ready': flux_ready(), 'zimage_ready': zimage_ready(), 'fast': fast_state(), 'music_ready': music_ready(), 'yue_ready': yue_ready(), 'gjob': dict(GJOB),
         }
 
 
@@ -347,18 +347,43 @@ FLUX_FILES = [
 ]
 
 
+ZIMG_DIR = GPU_DIR / 'zimage'
+ZIMG_FILES = [
+    ('z_image_turbo-Q4_K.gguf', 'https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_K.gguf'),
+    ('ae.safetensors', 'https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors'),
+    ('Qwen3-4B-Instruct-2507-Q4_K_M.gguf', 'https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf'),
+]
+ESRGAN_FILE = GPU_DIR / 'RealESRGAN_x4plus_anime_6B.pth'
+ESRGAN_URL = 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth'
+
+
 def flux_ready():
     return bool(sd_exe() and all((FLUX_DIR / n).exists() for n, _ in FLUX_FILES))
 
 
+def zimage_ready():
+    return bool(sd_exe() and all((ZIMG_DIR / n).exists() for n, _ in ZIMG_FILES))
+
+
+def cur_model():
+    m = CFG.get('img_model')
+    if m == 'flux' and flux_ready():
+        return 'flux'
+    if m == 'zimage' and zimage_ready():
+        return 'zimage'
+    return 'sd'
+
+
 def use_flux():
-    return CFG.get('img_model') == 'flux' and flux_ready()
+    return cur_model() == 'flux'
 
 
 def img_model_args():
-    """Modell-Parameter für sd-cli / sd-server: FLUX.2 klein (Diffusion + VAE + Qwen3) oder SD Turbo."""
-    if use_flux():
-        return ['--diffusion-model', str(FLUX_DIR / FLUX_FILES[0][0]), '--vae', str(FLUX_DIR / FLUX_FILES[1][0]), '--llm', str(FLUX_DIR / FLUX_FILES[2][0]),
+    """Modell-Parameter für sd-cli / sd-server: FLUX.2 klein, Z-Image Turbo (je Diffusion + VAE + Qwen3) oder SD Turbo."""
+    m = cur_model()
+    if m in ('flux', 'zimage'):
+        d, fl = (FLUX_DIR, FLUX_FILES) if m == 'flux' else (ZIMG_DIR, ZIMG_FILES)
+        return ['--diffusion-model', str(d / fl[0][0]), '--vae', str(d / fl[1][0]), '--llm', str(d / fl[2][0]),
                 '--offload-to-cpu', '--vae-tiling', '--sampling-method', 'euler', '--diffusion-fa']
     a = ['-m', str(sd_model()), '--diffusion-fa']
     if CFG.get('gpu_q8'):
@@ -370,7 +395,7 @@ def img_model_args():
 
 
 def gpu_ready():
-    return bool(sd_exe() and (sd_model() or flux_ready()))
+    return bool(sd_exe() and (sd_model() or flux_ready() or zimage_ready()))
 
 
 def http_get_text(url):
@@ -457,6 +482,29 @@ def flux_setup():
             fetch(url, dest, 14 + 85 * i / n, 14 + 85 * (i + 1) / n, 'FLUX.2 klein: ' + fn)
     update_config(img_model='flux')
     gjob(100, 'Fertig – FLUX.2 klein ist jetzt das Bildmodell')
+
+
+def zimage_setup():
+    ZIMG_DIR.mkdir(parents=True, exist_ok=True)
+    gpu_setup(with_model=False)
+    n = len(ZIMG_FILES)
+    for i, (fn, url) in enumerate(ZIMG_FILES):
+        dest = ZIMG_DIR / fn
+        if dest.exists():
+            continue
+        if fn.endswith('.gguf') and fn.startswith('z_image'):          # Dateiname der Quantisierung notfalls abwandeln
+            for alt in (fn, fn.replace('Q4_K', 'Q4_0')):
+                try:
+                    fetch(url.replace(fn, alt), dest, 14 + 85 * i / n, 14 + 85 * (i + 1) / n, 'Z-Image: ' + alt)
+                    break
+                except Exception:  # noqa: BLE001
+                    dest.unlink(missing_ok=True)
+            else:
+                raise RuntimeError('Z-Image-Modell konnte nicht geladen werden')
+        else:
+            fetch(url, dest, 14 + 85 * i / n, 14 + 85 * (i + 1) / n, 'Z-Image: ' + fn)
+    update_config(img_model='zimage')
+    gjob(100, 'Fertig – Z-Image Turbo ist jetzt das Bildmodell')
 
 
 # ---------------------------------------------------------------- Schnell-KI (gpt-oss-20b auf dieser Grafikkarte, für den ganzen Haushalt)
@@ -1042,7 +1090,7 @@ def sd_server_image(prompt, width, height, steps, out, idx):
         return False
     try:
         p = SDSRV.get('proc')
-        key = (idx, bool(CFG.get('gpu_q8')), use_flux())
+        key = (idx, bool(CFG.get('gpu_q8')), cur_model())
         if not p or p.poll() is not None or SDSRV['dev'] != key:
             sd_server_stop()
             env = dict(os.environ)
@@ -1074,7 +1122,75 @@ def sd_server_image(prompt, width, height, steps, out, idx):
         return False
 
 
-def gpu_image(prompt, width=512, height=512, steps=4):
+def png_size(path):
+    try:
+        with open(path, 'rb') as f:
+            h = f.read(24)
+        return int.from_bytes(h[16:20], 'big'), int.from_bytes(h[20:24], 'big')
+    except OSError:
+        return 0, 0
+
+
+def img_safe(name):
+    f = (IMG_DIR / str(name)).resolve()
+    return f if IMG_DIR.resolve() in f.parents and f.is_file() else None
+
+
+def img_meta_path(name):
+    return IMG_DIR / (Path(name).stem + '.json')
+
+
+def img_meta_get(name):
+    try:
+        return json.loads(img_meta_path(name).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def img_meta_set(name, **kw):
+    m = img_meta_get(name)
+    m.update(kw)
+    img_meta_path(name).write_text(json.dumps(m, ensure_ascii=False), encoding='utf-8')
+    return m
+
+
+def img_dir_bytes():
+    return sum(f.stat().st_size for f in IMG_DIR.glob('*') if f.is_file()) if IMG_DIR.exists() else 0
+
+
+def img_trim(keep=''):
+    """Bibliothek auf die eingestellte Größe (Standard 50 GB) begrenzen: älteste Bilder zuerst weg, Favoriten bleiben."""
+    try:
+        limit = float(CFG.get('img_max_gb') or 50) * 1e9
+    except (TypeError, ValueError):
+        limit = 50e9
+    if img_dir_bytes() <= limit:
+        return
+    pics = sorted((f for f in IMG_DIR.glob('*.png') if f.name != keep and not img_meta_get(f.name).get('fav')), key=lambda f: f.stat().st_mtime)
+    for f in pics:
+        if img_dir_bytes() <= limit:
+            break
+        for g in (f, img_meta_path(f.name)):
+            try:
+                g.unlink()
+            except OSError:
+                pass
+
+
+def img_list():
+    out = []
+    for f in sorted(IMG_DIR.glob('*.png'), key=lambda x: -x.stat().st_mtime) if IMG_DIR.exists() else []:
+        m = img_meta_get(f.name)
+        out.append({'name': f.name, 'bytes': f.stat().st_size, 'created': f.stat().st_mtime, 'prompt': m.get('prompt', ''), 'model': m.get('model', ''),
+                    'note': m.get('note', ''), 'fav': bool(m.get('fav')), 'w': m.get('w', 0), 'h': m.get('h', 0), 'parent': m.get('parent', '')})
+    return {'images': out, 'bytes': img_dir_bytes(), 'limit': float(CFG.get('img_max_gb') or 50) * 1e9, 'folder': str(IMG_DIR)}
+
+
+def img_label():
+    return {'flux': 'FLUX.2 klein 4B', 'zimage': 'Z-Image Turbo', 'sd': 'SD Turbo'}[cur_model()]
+
+
+def gpu_image(prompt, width=512, height=512, steps=4, ref=''):
     import subprocess
     IMG_DIR.mkdir(parents=True, exist_ok=True)
     name = time.strftime('bild-%Y%m%d-%H%M%S-') + secrets.token_hex(3) + '.png'
@@ -1082,22 +1198,33 @@ def gpu_image(prompt, width=512, height=512, steps=4):
     exe = sd_exe()
     if game_running():
         raise RuntimeError('Ein Spiel läuft im Vollbild – die Grafikkarte pausiert. Das Bild kann der Mini-PC malen.')
-    if use_flux() and width <= 512 and height <= 512:
-        width, height = width * 3 // 2 // 64 * 64, height * 3 // 2 // 64 * 64      # FLUX kann mehr als SD Turbo: 768 statt 512
-    gjob(5, 'Grafikkarte malt …')
+    model = cur_model()
+    refp = img_safe(ref) if ref else None
+    if ref and model != 'flux':
+        raise RuntimeError('Bilder bearbeiten geht mit FLUX.2 klein: in den Einstellungen „FLUX.2 einrichten“ und als Bildmodell wählen.')
+    if ref and not refp:
+        raise RuntimeError('Das Ausgangsbild wurde nicht gefunden.')
+    if refp:
+        rw, rh = png_size(refp)
+        if rw and rh:
+            sc = min(1.0, 1024.0 / max(rw, rh))
+            width, height = max(256, int(rw * sc) // 64 * 64), max(256, int(rh * sc) // 64 * 64)
+    elif model in ('flux', 'zimage') and width <= 512 and height <= 512:
+        width, height = width * 3 // 2 // 64 * 64, height * 3 // 2 // 64 * 64      # größere Modelle: 768 statt 512
+    steps = {'flux': 4, 'zimage': 8}.get(model, steps)
+    gjob(5, 'Grafikkarte malt …' if not refp else 'Grafikkarte bearbeitet das Bild …')
     env = dict(os.environ)
     idx = gpu_device_index()
     if idx is not None:
         env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
     t0 = time.time()
-    if sd_server_image(prompt, width, height, steps, out, idx):
-        gjob(100, 'Fertig in %.1f s (Bild-Server)' % (time.time() - t0))
-        return name
-    attempts = [[]]
-    tail = []
-    for extra in attempts:
+    done = False
+    if not refp and sd_server_image(prompt, width, height, steps, out, idx):
+        done = True
+    if not done:
+        extra = ['-r', str(refp)] if refp else []
         p = subprocess.Popen([str(exe)] + img_model_args() + ['-p', prompt, '-W', str(width), '-H', str(height),
-                              '--steps', str(steps), '--cfg-scale', '1.0'] + extra + ['-o', str(out)], cwd=str(exe.parent), env=env,
+                             '--steps', str(steps), '--cfg-scale', '1.0'] + extra + ['-o', str(out)], cwd=str(exe.parent), env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=0x08000000 if os.name == 'nt' else 0)
         tail = []
         for line in p.stdout:
@@ -1105,13 +1232,44 @@ def gpu_image(prompt, width=512, height=512, steps=4):
             m = re.search(r'(\d+)/(\d+)', line)
             if m and int(m.group(2)):
                 gjob(10 + 85 * int(m.group(1)) / int(m.group(2)), 'Grafikkarte malt …')
-        if not p.wait() and out.exists():
-            break
-    if not out.exists():
-        raise RuntimeError('Bild fehlgeschlagen: ' + ''.join(tail)[-300:])
+        p.wait()
+        if not out.exists():
+            raise RuntimeError('Bild fehlgeschlagen: ' + ''.join(tail)[-300:])
+    w, h = png_size(out)
+    img_meta_set(name, prompt=prompt, model=img_label(), w=w, h=h, seconds=round(time.time() - t0, 1), parent=ref or '')
+    img_trim(keep=name)
     g = [x for x in (GPUS[0] or []) if x.get('index') == idx]
-    gjob(100, 'Fertig in %.1f s auf %s' % (time.time() - t0, g[0]['name'] if g else 'der Grafikkarte'))
+    gjob(100, 'Fertig in %.1f s auf %s (%s)' % (time.time() - t0, g[0]['name'] if g else 'der Grafikkarte', img_label()))
     return name
+
+
+def gpu_upscale(name):
+    """ESRGAN: Bild 4× größer (stable-diffusion.cpp)."""
+    import subprocess
+    src = img_safe(name)
+    exe = sd_exe()
+    if not src or not exe:
+        raise RuntimeError('Bild oder Bildprogramm nicht gefunden')
+    if not ESRGAN_FILE.exists():
+        gjob(3, 'Lade den Hochskalierer (ESRGAN, ca. 18 MB) …')
+        fetch(ESRGAN_URL, ESRGAN_FILE, 3, 10, 'ESRGAN')
+    new = Path(name).stem + '-gross.png'
+    out = IMG_DIR / new
+    gjob(15, 'Skaliere hoch …')
+    env = dict(os.environ)
+    idx = gpu_device_index()
+    if idx is not None:
+        env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
+    r = subprocess.run([str(exe), '-M', 'upscale', '--upscale-model', str(ESRGAN_FILE), '-i', str(src), '-o', str(out)], cwd=str(exe.parent), env=env,
+                       capture_output=True, text=True, timeout=900, creationflags=0x08000000 if os.name == 'nt' else 0)
+    if not out.exists():
+        raise RuntimeError('Hochskalieren fehlgeschlagen: ' + (r.stdout + r.stderr)[-300:])
+    w, h = png_size(out)
+    m = img_meta_get(name)
+    img_meta_set(new, prompt=m.get('prompt', ''), model='ESRGAN 4×', w=w, h=h, parent=name)
+    img_trim(keep=new)
+    gjob(100, 'Fertig: %d × %d Pixel' % (w, h))
+    return new
 
 
 # ---------------------------------------------------------------- Optimierer für diesen PC (feste Aktionen, Backup vor jeder Änderung)
@@ -1428,6 +1586,49 @@ class Handler(BaseHTTPRequestHandler):
                 save_chats(data.get('chats') or [])
                 return self._send(200, {'ok': True})
             return self._send(200, {'ok': True, 'chats': load_chats()})
+        if path == '/local/zimage_setup':
+            return self._send(200, {'ok': run_gjob('Z-Image einrichten', zimage_setup)})
+        if path == '/local/img_list':
+            return self._send(200, dict(img_list(), ok=True))
+        if path == '/local/img_meta':
+            n = img_safe(data.get('name', ''))
+            if not n:
+                return self._send(404, {'ok': False})
+            kw = {k: data[k] for k in ('note', 'fav') if k in data}
+            if 'note' in kw:
+                kw['note'] = str(kw['note'])[:2000]
+            if 'fav' in kw:
+                kw['fav'] = bool(kw['fav'])
+            return self._send(200, {'ok': True, 'meta': img_meta_set(n.name, **kw)})
+        if path == '/local/img_delete':
+            n = img_safe(data.get('name', ''))
+            if n:
+                for g in (n, img_meta_path(n.name)):
+                    try:
+                        g.unlink()
+                    except OSError:
+                        pass
+            return self._send(200, {'ok': True})
+        if path == '/local/img_folder':
+            IMG_DIR.mkdir(parents=True, exist_ok=True)
+            try:
+                os.startfile(str(IMG_DIR))
+            except Exception as e:  # noqa: BLE001
+                return self._send(200, {'ok': False, 'error': str(e)})
+            return self._send(200, {'ok': True, 'folder': str(IMG_DIR)})
+        if path == '/local/img_marked':
+            n = img_safe(data.get('name', ''))
+            m = re.match(r'data:image/png;base64,(.+)$', str(data.get('data', '')))
+            if not n or not m:
+                return self._send(400, {'ok': False, 'error': 'Kein Bild'})
+            new = Path(n.name).stem + '-markiert.png'
+            (IMG_DIR / new).write_bytes(base64.b64decode(m.group(1)))
+            old = img_meta_get(n.name)
+            img_meta_set(new, prompt=old.get('prompt', ''), model=old.get('model', ''), parent=n.name, note=str(data.get('note', ''))[:2000])
+            img_trim(keep=new)
+            return self._send(200, {'ok': True, 'name': new})
+        if path == '/local/gpu_upscale':
+            return self._send(200, {'ok': run_gjob('Bild hochskalieren', gpu_upscale, str(data.get('name', '')))})
         if path == '/local/flux_setup':
             return self._send(200, {'ok': run_gjob('FLUX.2 klein einrichten', flux_setup)})
         if path == '/local/gpu_setup':
@@ -1458,7 +1659,7 @@ class Handler(BaseHTTPRequestHandler):
             if not prompt or not gpu_ready():
                 return self._send(400, {'ok': False, 'error': 'Grafikkarte nicht eingerichtet' if prompt else 'Bitte beschreiben, was auf dem Bild sein soll'})
             w, h = int(data.get('width') or 512), int(data.get('height') or 512)
-            return self._send(200, {'ok': run_gjob('Bild', gpu_image, prompt, w, h, int(data.get('steps') or 4))})
+            return self._send(200, {'ok': run_gjob('Bild', gpu_image, prompt, w, h, int(data.get('steps') or 4), str(data.get('ref', '')))})
         if path.startswith('/local/bild/'):
             f = (IMG_DIR / path.rsplit('/', 1)[1]).resolve()
             if IMG_DIR.resolve() not in f.parents or not f.is_file():
