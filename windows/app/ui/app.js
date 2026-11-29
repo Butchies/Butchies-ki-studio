@@ -725,6 +725,13 @@ $("#muGo").onclick = async () => {
   if (eng === "yue") {   // YuE kennt keine eigenen Felder für Tempo/Tonart/Takt: als Stil-Tags mitgeben
     const tg = []; if (body.bpm) tg.push(body.bpm + " BPM"); if (body.key) tg.push(body.key); if (body.timesig) tg.push(body.timesig + "/4 time");
     if (tg.length) body.caption = (body.caption + ", " + tg.join(", ")).slice(0, 900);
+    // YuE2 kennt keinen Ausschluss-Prompt: ausgeschlossene Stile werden stattdessen aus den Stil-Tags entfernt
+    const ex = String(body.exclude || "").toLowerCase().split(/[,;]+/).map((x) => x.trim()).filter((x) => x.length > 1);
+    if (ex.length) {
+      const keep = body.caption.split(",").map((t) => t.trim()).filter((t) => t && !ex.some((x) => t.toLowerCase().includes(x)));
+      if (keep.length) body.caption = keep.join(", ");
+      $("#muMsg").textContent = "Ausgeschlossen (aus den Stil-Tags entfernt): " + ex.join(", ");
+    }
   }
   if (eng === "yue" && !(NATIVE() && S.yue_ready)) { $("#muMsg").textContent = "YuE2 ist noch nicht eingerichtet: Einstellungen → Grafikkarte-Helfer → „Musik mit Gesang (YuE2)“ → Einrichten."; return; }
   const pcMusic = eng === "yue" || NATIVE() && S.cfg.gpu_music !== false && S.music_ready && !body.ref && !body.exclude && (body.weird === undefined || body.weird === 50) && (body.influence === undefined || body.influence === 50);
