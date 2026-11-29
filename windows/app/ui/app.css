@@ -547,3 +547,5 @@ dialog.con{width:min(900px,95vw)}
 .plain .pcopy{float:right;margin:-4px -6px 4px 8px;height:26px}
 
 .muadv{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.muadv .field select{height:36px}
+
+pre.cfg{background:#f3f7fc;border:1px solid #cfdcec;border-radius:8px;padding:10px 12px;font:12.5px Consolas,monospace;white-space:pre-wrap;user-select:all;margin:0 0 6px}

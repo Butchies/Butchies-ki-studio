@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.2"
+VERSION = "0.6.3"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2662,6 +2662,263 @@ def discover_hub(kind, category, query, order):
     return results
 
 
+# ---------------------------------------------------------------------------
+# Werkzeug-Schnittstelle: OpenAI-kompatibel (/v1/chat/completions, /v1/models) und
+# Anthropic-kompatibel (/v1/messages) – mit eigenen Schlüsseln (nur als Hash gespeichert)
+# ---------------------------------------------------------------------------
+_key_save = [0.0]
+
+
+def api_key_create(name):
+    token = "bki-" + secrets.token_urlsafe(28)
+    keys = CONFIG.setdefault("api_keys", [])
+    keys.append({"id": secrets.token_hex(4), "name": (name or "Werkzeug")[:40], "hash": hashlib.sha256(token.encode()).hexdigest(),
+                 "prefix": token[:8] + "…" + token[-4:], "created": time.time(), "last_used": 0})
+    save_config(CONFIG)
+    log("API-Schlüssel angelegt: %s" % keys[-1]["name"])
+    return token, keys[-1]
+
+
+def api_key_check(token):
+    if not token:
+        return None
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    for k in CONFIG.get("api_keys", []):
+        if hmac.compare_digest(k["hash"], digest):
+            k["last_used"] = time.time()
+            if time.time() - _key_save[0] > 120:
+                _key_save[0] = time.time()
+                save_config(CONFIG)
+            return k
+    return None
+
+
+def api_keys_public():
+    return [{k: v for k, v in key.items() if k != "hash"} for key in CONFIG.get("api_keys", [])]
+
+
+def gw_text(content):
+    """Anthropic-Inhalt (Text oder Blöcke) → reiner Text."""
+    if isinstance(content, str):
+        return content
+    return "".join(b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text")
+
+
+def anthropic_to_openai(d):
+    msgs = []
+    sysm = d.get("system")
+    if sysm:
+        msgs.append({"role": "system", "content": gw_text(sysm)})
+    for m in d.get("messages", []):
+        role, c = m.get("role"), m.get("content")
+        if isinstance(c, str):
+            msgs.append({"role": role, "content": c})
+            continue
+        parts, calls, results = [], [], []
+        for b in c or []:
+            t = b.get("type")
+            if t == "text":
+                parts.append({"type": "text", "text": b.get("text", "")})
+            elif t == "image":
+                src = b.get("source") or {}
+                url = src.get("url") or "data:%s;base64,%s" % (src.get("media_type", "image/png"), src.get("data", ""))
+                parts.append({"type": "image_url", "image_url": {"url": url}})
+            elif t == "tool_use":
+                calls.append({"id": b.get("id"), "type": "function",
+                              "function": {"name": b.get("name"), "arguments": json.dumps(b.get("input") or {}, ensure_ascii=False)}})
+            elif t == "tool_result":
+                results.append({"role": "tool", "tool_call_id": b.get("tool_use_id"), "content": gw_text(b.get("content"))})
+        msgs.extend(results)
+        if role == "assistant" and (calls or parts):
+            msg = {"role": "assistant", "content": "".join(p["text"] for p in parts if p["type"] == "text") or None}
+            if calls:
+                msg["tool_calls"] = calls
+            msgs.append(msg)
+        elif parts:
+            msgs.append({"role": role, "content": parts if any(p["type"] == "image_url" for p in parts) else "".join(p["text"] for p in parts)})
+    out = {"messages": msgs, "model": LLAMA.model}
+    for src, dst in (("max_tokens", "max_tokens"), ("temperature", "temperature"), ("top_p", "top_p"), ("stop_sequences", "stop")):
+        if d.get(src) is not None:
+            out[dst] = d[src]
+    if d.get("tools"):
+        out["tools"] = [{"type": "function", "function": {"name": t.get("name"), "description": t.get("description", ""),
+                                                          "parameters": t.get("input_schema") or {"type": "object", "properties": {}}}}
+                        for t in d["tools"]]
+        tc = d.get("tool_choice") or {}
+        out["tool_choice"] = {"auto": "auto", "any": "required", "none": "none"}.get(tc.get("type"), "auto")
+        if tc.get("type") == "tool":
+            out["tool_choice"] = {"type": "function", "function": {"name": tc.get("name")}}
+    return out
+
+
+STOP_MAP = {"stop": "end_turn", "length": "max_tokens", "tool_calls": "tool_use"}
+
+
+def openai_to_anthropic(resp, model):
+    ch = (resp.get("choices") or [{}])[0]
+    msg = ch.get("message") or {}
+    blocks = []
+    if msg.get("content"):
+        blocks.append({"type": "text", "text": msg["content"]})
+    for c in msg.get("tool_calls") or []:
+        fn = c.get("function") or {}
+        try:
+            args = json.loads(fn.get("arguments") or "{}")
+        except ValueError:
+            args = {}
+        blocks.append({"type": "tool_use", "id": c.get("id") or "toolu_" + secrets.token_hex(8), "name": fn.get("name"), "input": args})
+    u = resp.get("usage") or {}
+    return {"id": "msg_" + secrets.token_hex(12), "type": "message", "role": "assistant", "model": model, "content": blocks or [{"type": "text", "text": ""}],
+            "stop_reason": STOP_MAP.get(ch.get("finish_reason"), "end_turn"), "stop_sequence": None,
+            "usage": {"input_tokens": u.get("prompt_tokens", 0), "output_tokens": u.get("completion_tokens", 0)}}
+
+
+def gateway_ready(h):
+    if LLAMA.state != "bereit":
+        h.send_json({"error": {"message": "Die KI startet gerade (Zustand: %s) – bitte gleich nochmal." % LLAMA.state, "type": "overloaded_error"}}, 503)
+        return False
+    return True
+
+
+def gateway_get(h, path):
+    key = api_key_check(h.headers.get("Authorization", "")[7:].strip() if h.headers.get("Authorization", "").lower().startswith("bearer ")
+                        else h.headers.get("x-api-key", "").strip())
+    if not key:
+        return h.send_json({"error": {"message": "Ungültiger oder fehlender API-Schlüssel", "type": "authentication_error"}}, 401)
+    if path in ("/v1/models", "/v1/models/"):
+        name = LLAMA.model or "butchies-ki"
+        return h.send_json({"object": "list", "data": [{"id": name, "object": "model", "created": int(time.time()), "owned_by": "butchies-ki"}]})
+    return h.send_json({"error": {"message": "Unbekannter Pfad", "type": "not_found_error"}}, 404)
+
+
+def gateway_post(h, path, data):
+    auth = h.headers.get("Authorization", "")
+    tok = auth[7:].strip() if auth.lower().startswith("bearer ") else h.headers.get("x-api-key", "").strip()
+    anth = path.startswith("/v1/messages")
+
+    def fail(msg, status, typ="api_error"):
+        if anth:
+            return h.send_json({"type": "error", "error": {"type": typ, "message": msg}}, status)
+        return h.send_json({"error": {"message": msg, "type": typ}}, status)
+    if not api_key_check(tok):
+        return fail("Ungültiger oder fehlender API-Schlüssel", 401, "authentication_error")
+    if path == "/v1/messages/count_tokens":
+        txt = json.dumps(data.get("messages", []), ensure_ascii=False) + gw_text(data.get("system"))
+        return h.send_json({"input_tokens": max(1, len(txt) // 3)})
+    if path not in ("/v1/chat/completions", "/v1/messages"):
+        return fail("Unbekannter Pfad", 404, "not_found_error")
+    if not gateway_ready(h):
+        return None
+    payload = anthropic_to_openai(data) if anth else dict(data, model=LLAMA.model)
+    want_stream = bool(data.get("stream"))
+    payload["stream"] = want_stream
+    if want_stream and not anth:
+        payload["stream_options"] = {"include_usage": True}
+    conn = None
+    try:
+        with ACTIVITY:
+            conn = http.client.HTTPConnection("127.0.0.1", LLAMA.port, timeout=1800)
+            conn.request("POST", "/v1/chat/completions", body=json.dumps(payload), headers={"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            if resp.status != 200:
+                return fail("KI-Fehler %d: %s" % (resp.status, resp.read(400).decode("utf-8", "replace")), 502)
+            model = LLAMA.model
+            if not want_stream:
+                raw = json.loads(resp.read())
+                return h.send_json(openai_to_anthropic(raw, model) if anth else raw)
+            h.send_response(200)
+            h.send_header("Content-Type", "text/event-stream")
+            h.send_header("Cache-Control", "no-store")
+            h.send_header("X-Accel-Buffering", "no")
+            h.end_headers()
+            if not anth:
+                while True:
+                    line = resp.readline()
+                    if not line:
+                        break
+                    h.wfile.write(line)
+                    h.wfile.flush()
+                    ACTIVITY.touch()
+                return None
+            gateway_stream_anthropic(h, resp, model)
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    except (OSError, http.client.HTTPException) as e:
+        if not getattr(h, "_headers_buffer", None) and not h.wfile.closed:
+            try:
+                fail("KI-Verbindung fehlgeschlagen: %s" % e, 502)
+            except OSError:
+                pass
+    finally:
+        if conn is not None:
+            conn.close()
+    return None
+
+
+def gateway_stream_anthropic(h, resp, model):
+    """OpenAI-SSE von llama-server → Anthropic-SSE (Text und Werkzeugaufrufe)."""
+    def ev(name, obj):
+        h.wfile.write(("event: %s\ndata: %s\n\n" % (name, json.dumps(obj, ensure_ascii=False))).encode("utf-8"))
+        h.wfile.flush()
+    ev("message_start", {"type": "message_start", "message": {"id": "msg_" + secrets.token_hex(12), "type": "message", "role": "assistant", "model": model,
+                                                              "content": [], "stop_reason": None, "stop_sequence": None,
+                                                              "usage": {"input_tokens": 0, "output_tokens": 0}}})
+    idx = -1            # laufender Block
+    kind = None         # "text" | "tool:<n>"
+    tool_slot = {}      # OpenAI tool index -> Anthropic block index
+    finish, out_tok, in_tok = "stop", 0, 0
+
+    def close():
+        nonlocal kind
+        if kind is not None:
+            ev("content_block_stop", {"type": "content_block_stop", "index": idx})
+            kind = None
+    while True:
+        line = resp.readline()
+        if not line:
+            break
+        ACTIVITY.touch()
+        line = line.strip()
+        if not line.startswith(b"data:"):
+            continue
+        body = line[5:].strip()
+        if body == b"[DONE]":
+            break
+        try:
+            d = json.loads(body)
+        except ValueError:
+            continue
+        if d.get("usage"):
+            in_tok, out_tok = d["usage"].get("prompt_tokens", in_tok), d["usage"].get("completion_tokens", out_tok)
+        ch = (d.get("choices") or [{}])[0]
+        delta = ch.get("delta") or {}
+        if delta.get("content"):
+            if kind != "text":
+                close()
+                idx += 1
+                kind = "text"
+                ev("content_block_start", {"type": "content_block_start", "index": idx, "content_block": {"type": "text", "text": ""}})
+            ev("content_block_delta", {"type": "content_block_delta", "index": idx, "delta": {"type": "text_delta", "text": delta["content"]}})
+        for tc in delta.get("tool_calls") or []:
+            n = tc.get("index", 0)
+            fn = tc.get("function") or {}
+            if n not in tool_slot:
+                close()
+                idx += 1
+                tool_slot[n] = idx
+                kind = "tool:%d" % n
+                ev("content_block_start", {"type": "content_block_start", "index": idx, "content_block": {
+                    "type": "tool_use", "id": tc.get("id") or "toolu_" + secrets.token_hex(8), "name": fn.get("name", ""), "input": {}}})
+            if fn.get("arguments"):
+                ev("content_block_delta", {"type": "content_block_delta", "index": tool_slot[n], "delta": {"type": "input_json_delta", "partial_json": fn["arguments"]}})
+        if ch.get("finish_reason"):
+            finish = ch["finish_reason"]
+    close()
+    ev("message_delta", {"type": "message_delta", "delta": {"stop_reason": STOP_MAP.get(finish, "end_turn"), "stop_sequence": None},
+                         "usage": {"input_tokens": in_tok, "output_tokens": out_tok}})
+    ev("message_stop", {"type": "message_stop"})
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ButchiesKI/" + VERSION
 
@@ -2721,6 +2978,8 @@ class Handler(BaseHTTPRequestHandler):
     # --- GET ---------------------------------------------------------------
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if path.startswith("/v1/"):
+            return gateway_get(self, path)
         if path in STATIC:
             fn, ctype = STATIC[path]
             try:
@@ -2832,6 +3091,10 @@ class Handler(BaseHTTPRequestHandler):
                                    "reboot_required": os.path.exists("/var/run/reboot-required")})
         if path == "/api/ext":
             return self.send_json({"ok": True, "ext": ext_list()})
+        if path == "/api/apikeys":
+            ip = ip_address()
+            return self.send_json({"ok": True, "keys": api_keys_public(), "model": LLAMA.model or "",
+                                   "base": "http://%s" % (socket.gethostname()), "base_ip": "http://%s" % ip})
         if path == "/api/music":
             return self.send_json({"ok": True, "installed": ext_installed("music"), "songs": song_list()})
         if re.fullmatch(r"/api/music/[a-f0-9]{24}\.(mp3|wav)", path):
@@ -2884,6 +3147,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/stt":
             return self.stt()
         data = self.body()
+        if path.startswith("/v1/"):
+            return gateway_post(self, path, data)
 
         if path == "/api/setup":
             pw = str(data.get("password", ""))
@@ -3123,6 +3388,14 @@ class Handler(BaseHTTPRequestHandler):
             CONFIG["auto_update"] = bool(data.get("on", True))
             save_config(CONFIG)
             return self.send_json({"ok": True, "auto_update": CONFIG["auto_update"]})
+        if path == "/api/apikeys/create":
+            token, key = api_key_create(str(data.get("name", "")))
+            return self.send_json({"ok": True, "key": token, "info": {k: v for k, v in key.items() if k != "hash"}})
+        if path == "/api/apikeys/revoke":
+            before = len(CONFIG.get("api_keys", []))
+            CONFIG["api_keys"] = [k for k in CONFIG.get("api_keys", []) if k["id"] != str(data.get("id", ""))]
+            save_config(CONFIG)
+            return self.send_json({"ok": len(CONFIG["api_keys"]) < before})
         if path == "/api/jobs/queue":
             ok = JOB.queue_action(str(data.get("action", "")), data.get("id"))
             return self.send_json({"ok": ok, "job": JOB.snapshot()})

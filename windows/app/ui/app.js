@@ -314,7 +314,7 @@ $("#pvSave").onclick = () => { const p = S.pv[S.pvIdx]; if (!p) return; const a 
 // ---------------------------------------------------------------- KI-Auswahl + Denken
 const LEVEL_DE = { auto: "Auto", low: "Niedrig", medium: "Mittel", high: "Hoch" };
 const HINT = { auto: "Automatisch – kurze Fragen schnell, schwierige gründlich.", low: "Schnell – antwortet fast sofort, denkt kaum nach.", medium: "Ausgewogen – denkt kurz nach, antwortet zügig.", high: "Gründlich – denkt länger, für schwierige Aufgaben." };
-const MODEL_INFO = [[/inkling/i, "Allrounder · liest Bilder · ⭐ Empfehlung", "medium"], [/coder/i, "Programmieren · am schnellsten", "low"], [/gpt-oss/i, "Denkt gründlich · gut für Recherche", "high"], [/qwen3.?8b/i, "klein und schnell", "low"]];
+const MODEL_INFO = [[/qwen3\.6/i, "Neu · denkt gründlich · liest Bilder", "medium"], [/inkling/i, "Allrounder · liest Bilder · ⭐ Empfehlung", "medium"], [/coder/i, "Programmieren · am schnellsten", "low"], [/gpt-oss/i, "Denkt gründlich · gut für Recherche", "high"], [/qwen3.?8b/i, "klein und schnell", "low"]];
 const info = (name) => MODEL_INFO.find((x) => x[0].test(name || "")) || [null, "", "medium"];
 const levelOf = (file, name) => (S.cfg.levels || {})[file] || "auto";
 // „Auto“: Denk-Stufe passend zur Frage
@@ -583,6 +583,32 @@ async function loadUpdates() {
   } catch (e) { $("#updBox").innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
 }
 
+// ---------------------------------------------------------------- Werkzeuge verbinden
+const cpy = (t) => { try { navigator.clipboard.writeText(t); toast("Kopiert"); } catch (e) { toast("Kopieren nicht möglich"); } };
+function toolCfg(base, key, model) {
+  const k = key || "DEIN_SCHLÜSSEL";
+  return [
+    ["Claude Code", `set ANTHROPIC_BASE_URL=${base}\nset ANTHROPIC_AUTH_TOKEN=${k}\nset ANTHROPIC_MODEL=${model}\nclaude`],
+    ["VS Code / Continue / OpenCode (OpenAI-kompatibel)", `Adresse: ${base}/v1\nSchlüssel: ${k}\nModell: ${model}`],
+  ];
+}
+async function loadTools(fresh) {
+  try {
+    const d = await mini("/api/apikeys"); const base = d.base_ip || d.base || "http://butchies-ki";
+    $("#tkList").innerHTML = (d.keys || []).length ? `<div class="upd">${d.keys.map((k) => `<span>${esc(k.name)}<br><span class="v">${esc(k.prefix)}${k.last_used ? " · zuletzt " + new Date(k.last_used * 1000).toLocaleString("de-DE") : " · noch nie benutzt"}</span></span><button class="btn sm" data-rv="${esc(k.id)}">Sperren</button>`).join("")}</div>` : '<span class="muted">Noch kein Schlüssel angelegt.</span>';
+    $$("[data-rv]").forEach((b) => b.onclick = async () => { if (await ask("Schlüssel sperren? Das Werkzeug damit kann die KI danach nicht mehr nutzen.", "Sperren", true)) { await mini("/api/apikeys/revoke", { id: b.dataset.rv }); loadTools(); } });
+    $("#tkCfg").innerHTML = toolCfg(base, fresh, d.model || "butchies-ki").map(([t, c]) => `<h4 style="margin:14px 0 4px">${esc(t)}</h4><pre class="cfg">${esc(c.replace(/\\n/g, "\n"))}</pre><button class="btn sm" data-cp="${esc(c)}">Kopieren</button>`).join("");
+    $$("[data-cp]").forEach((b) => b.onclick = () => cpy(b.dataset.cp.replace(/\\n/g, "\n")));
+  } catch (e) { $("#tkList").innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
+}
+$("#tkNew").onclick = async () => {
+  try {
+    const d = await mini("/api/apikeys/create", { name: $("#tkName").value.trim() || "Werkzeug" }); $("#tkName").value = "";
+    const b = $("#tkNewBox"); b.hidden = false; b.innerHTML = `<span>Dein neuer Schlüssel (wird nur jetzt angezeigt)<br><span class="v" style="user-select:all">${esc(d.key)}</span></span><button class="btn sm pri" id="tkCp">Kopieren</button>`;
+    $("#tkCp").onclick = () => cpy(d.key); loadTools(d.key);
+  } catch (e) { toast(e.message); }
+};
+
 // ---------------------------------------------------------------- Token-Rechner
 let CLOUD = [{ n: "Cloud-KI A", pin: 3, pout: 15, tps: 60 }, { n: "Cloud-KI B", pin: 1.25, pout: 10, tps: 80 }];
 try { CLOUD = JSON.parse(localStorage.getItem("bks-cloud")) || CLOUD; } catch (e) { /* */ }
@@ -622,7 +648,7 @@ $("#tokLast").onclick = () => { if (S.lastAnswer) { $("#cOut").textContent = Mat
 
 // ---------------------------------------------------------------- Einstellungen
 function openSet(sec) { $("#setDlg").showModal(); showSec(sec || "allg"); fillSettings(); }
-function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(); }
+function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(); if (sec === "tools") loadTools(); }
 $$(".set nav .snav").forEach((b) => b.onclick = () => showSec(b.dataset.s));
 $("#openSettings").onclick = () => openSet("allg"); $("#designBtn").onclick = () => openSet("design"); $("#setDone").onclick = () => $("#setDlg").close();
 $("#quitBtn").onclick = () => playBye();

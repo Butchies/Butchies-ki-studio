@@ -35,6 +35,36 @@
    ]
   },
   {
+   "id": "qwen3.6-35b-a3b",
+   "name": "Qwen3.6 35B-A3B",
+   "repo": "ggml-org/Qwen3.6-35B-A3B-GGUF",
+   "pattern": "Qwen3.6-35B-A3B-Q4_K_M.gguf",
+   "size_gb": 20.5,
+   "desc": "Neuer Allrounder von Qwen (Apache 2.0) – denkt gründlich, stark bei Code und Alltag, liest Bilder. Läuft trotz 35B flott, weil nur 3B gleichzeitig rechnen.",
+   "recommended": false,
+   "temperature": 0.7,
+   "top_p": 0.8,
+   "mmproj": "mmproj-Qwen3.6-35B-A3B-Q8_0.gguf",
+   "mmproj_gb": 0.61,
+   "variants": [
+    {
+     "label": "Q4_K_M – ausgewogen",
+     "pattern": "Qwen3.6-35B-A3B-Q4_K_M.gguf",
+     "size_gb": 20.5,
+     "stars": 5,
+     "rec": true,
+     "speed": "9–13 W/s"
+    },
+    {
+     "label": "Q8_0 – beste Qualität",
+     "pattern": "Qwen3.6-35B-A3B-Q8_0.gguf",
+     "size_gb": 36.9,
+     "stars": 4,
+     "speed": "5–8 W/s"
+    }
+   ]
+  },
+  {
    "id": "qwen3-coder-30b",
    "name": "Qwen3-Coder 30B-A3B",
    "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",

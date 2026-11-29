@@ -323,6 +323,7 @@
    <button class="snav" data-s="gpu"><svg class="ico"><use href="#i-gpu"/></svg>Grafikkarte-Helfer</button>
    <button class="snav" data-s="pc"><svg class="ico"><use href="#i-moon"/></svg>Mini-PC &amp; Strom</button>
    <button class="snav" data-s="konto"><svg class="ico"><use href="#i-user"/></svg>Konto &amp; Geräte</button>
+   <button class="snav" data-s="tools"><svg class="ico"><use href="#i-gear"/></svg>Werkzeuge verbinden</button>
    <button class="snav" data-s="upd"><svg class="ico"><use href="#i-dl"/></svg>Updates</button>
    <span style="flex:1"></span>
    <div class="muted" style="font-size:11.5px;padding:0 10px 8px" id="verInfo"></div>
@@ -364,6 +365,12 @@
    <div class="row2"><div>Passwort ändern<small>gilt auch für Linux/SSH</small></div><input type="password" id="pwOld" class="inp r" placeholder="altes" style="width:130px"><input type="password" id="pwNew" class="inp" placeholder="neues (mind. 8)" style="width:150px"><button class="btn sm" id="pwBtn">Ändern</button></div>
    <p class="muted" id="pwMsg" style="font-size:12.5px"></p>
    <div class="row2"><div>Abmelden<small>auf diesem PC</small></div><button class="btn sm r" id="logoutBtn">Abmelden</button></div>
+  </section>
+  <section id="s-tools"><h3>Werkzeuge verbinden</h3><p class="muted">Programmier-Werkzeuge (VS Code, Continue, OpenCode, Claude Code …) können deine lokale KI nutzen. Jedes Werkzeug bekommt einen eigenen Schlüssel, den du hier jederzeit sperren kannst.</p>
+   <div class="row2"><div>Neuer Schlüssel<small>Name des Werkzeugs, z. B. „VS Code“</small></div><span class="r" style="display:flex;gap:6px"><input id="tkName" placeholder="Name" style="width:150px"><button class="btn sm pri" id="tkNew">Erstellen</button></span></div>
+   <div id="tkNewBox" hidden class="upd" style="margin:8px 0"></div>
+   <div id="tkList"><span class="muted">lade …</span></div>
+   <div id="tkCfg"></div>
   </section>
   <section id="s-upd"><h3>Updates</h3><p class="muted">Kommen von GitHub. Mini-PC: beim Start und nachts um 3 Uhr. Windows-Programm: bei jedem Start und alle 6 Stunden. Ältere Versionen werden nie installiert.</p>
    <div class="row2"><div>Automatisch aktualisieren<small>Windows-Programm und Mini-PC holen neue Versionen selbst</small></div><select class="r" data-cfg="auto_update" data-bool><option value="true">An</option><option value="false">Aus</option></select></div>
