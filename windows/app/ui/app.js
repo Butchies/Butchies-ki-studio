@@ -1240,15 +1240,21 @@ function renderMuRun() {
   let name = "", pct = 0, text = "", where = "", t0 = 0;
   if (g.running && /^Song/.test(g.name || "")) { name = g.name; pct = g.percent || 0; text = g.text || ""; where = "auf deiner Grafikkarte"; t0 = (g.started || 0) * 1000; }
   else if (j.running && /^Song/.test(j.name || "")) { name = j.name; pct = j.percent || 0; text = j.text || ""; where = "auf dem Mini-PC"; if (!muRunSince) muRunSince = Date.now(); t0 = muRunSince; }
-  if (!name) { muRunSince = 0; box.hidden = true; return; }
+  if (!name) { muRunSince = 0; box.hidden = true; box.dataset.built = ""; return; }
   const sec = Math.max(0, Math.round((Date.now() - (t0 || Date.now())) / 1000));
   box.hidden = false;
-  box.innerHTML = `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b>${esc(name)} wird erzeugt …</b><span class="muted" style="font-size:12px">gerechnet ${where} · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} min</span><span style="font-weight:700">${pct} %</span><button class="btn sm" id="muStop" title="Abbrechen">■ Stopp</button></div><div class="blocks" id="muRunBlocks"></div><div class="muted" style="font-size:12px;margin-top:4px">${esc(text)}</div></div>`;
+  const tm = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+  if (box.dataset.built !== name + where) {      // Gerüst nur einmal bauen, damit der Knopf Klicks nicht verliert
+    box.dataset.built = name + where;
+    box.innerHTML = `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b>${esc(name)} wird erzeugt …</b><span class="muted" style="font-size:12px">gerechnet ${where} · <span id="muTm"></span> min</span><span style="font-weight:700" id="muPct"></span><button class="btn sm" id="muStop" title="Abbrechen">■ Stopp</button></div><div class="blocks" id="muRunBlocks"></div><div class="muted" style="font-size:12px;margin-top:4px" id="muTx"></div></div>`;
+    const isPc = !!(g.running && /^Song/.test(g.name || ""));
+    $("#muStop").onclick = async () => {
+      if (!(await ask("Song abbrechen?", "Abbrechen", true))) return;
+      try { if (isPc) await local("/gjob_cancel", {}); else await mini("/api/jobs/queue", { action: "cancel_running", id: null }); toast("Wird abgebrochen …"); } catch (e) { toast(e.message); }
+    };
+  }
+  $("#muTm").textContent = tm; $("#muPct").textContent = pct + " %"; $("#muTx").textContent = text;
   blocks($("#muRunBlocks"), pct);
-  $("#muStop").onclick = async () => {
-    if (!(await ask("Song abbrechen?", "Abbrechen", true))) return;
-    try { if (g.running && /^Song/.test(g.name || "")) await local("/gjob_cancel", {}); else await mini("/api/jobs/queue", { action: "cancel_running", id: null }); toast("Wird abgebrochen …"); } catch (e) { toast(e.message); }
-  };
 }
 setInterval(renderMuRun, 1000);
 
