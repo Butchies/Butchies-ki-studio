@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.6'
+VERSION = '0.7.7'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
@@ -682,18 +682,19 @@ def sd_server_image(prompt, width, height, steps, out, idx):
         return False
     try:
         p = SDSRV.get('proc')
-        if not p or p.poll() is not None or SDSRV['dev'] != idx:
+        key = (idx, bool(CFG.get('gpu_q8')))
+        if not p or p.poll() is not None or SDSRV['dev'] != key:
             sd_server_stop()
             env = dict(os.environ)
             if idx is not None:
                 env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
-            cmd = [str(exe), '-m', str(sd_model()), '--diffusion-fa', '--listen-port', str(SDSRV['port']), '--listen-ip', '127.0.0.1']
+            cmd = [str(exe), '-m', str(sd_model()), '--diffusion-fa'] + (['--type', 'q8_0'] if CFG.get('gpu_q8') else []) + [ '--listen-port', str(SDSRV['port']), '--listen-ip', '127.0.0.1']
             taesd = GPU_DIR / 'taesd.safetensors'
             if taesd.exists():
                 cmd += ['--taesd', str(taesd)]
             SDSRV['proc'] = subprocess.Popen(cmd, cwd=str(exe.parent), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                              creationflags=0x08000000 if os.name == 'nt' else 0)
-            SDSRV['dev'] = idx
+            SDSRV['dev'] = key
             for _ in range(120):
                 time.sleep(1)
                 if SDSRV['proc'].poll() is not None:
@@ -738,7 +739,7 @@ def gpu_image(prompt, width=512, height=512, steps=4):
     tail = []
     for extra in attempts:
         p = subprocess.Popen([str(exe), '-m', str(sd_model()), '-p', prompt, '-W', str(width), '-H', str(height),
-                              '--steps', str(steps), '--cfg-scale', '1.0', '--diffusion-fa'] + extra + ['-o', str(out)], cwd=str(exe.parent), env=env,
+                              '--steps', str(steps), '--cfg-scale', '1.0', '--diffusion-fa'] + (['--type', 'q8_0'] if CFG.get('gpu_q8') else []) + extra + ['-o', str(out)], cwd=str(exe.parent), env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=0x08000000 if os.name == 'nt' else 0)
         tail = []
         for line in p.stdout:
