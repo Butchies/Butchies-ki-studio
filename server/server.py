@@ -48,7 +48,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.21"
+VERSION = "0.7.22"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1986,10 +1986,17 @@ def builtin_openai_tools():
 
 def _safe_path(p):
     base = os.path.realpath(UPLOAD_DIR)
-    full = os.path.realpath(os.path.join(base, str(p or "")))
-    if full != base and not full.startswith(base + os.sep):
-        raise RuntimeError("Nur Dateien im Upload-Ordner (%s) sind erlaubt." % base)
-    return full
+    q = str(p or "")
+    if q.startswith("/api/dl/"):                       # Download-Link der KI = Datei im Download-Ordner
+        q = os.path.join(os.path.realpath(DL_DIR), q.rsplit("/", 1)[1])
+    cands = [os.path.realpath(os.path.join(base, q))]
+    if os.path.isabs(q):
+        cands.append(os.path.realpath(q))
+    for full in cands:
+        for root in (base, os.path.realpath(DL_DIR)):
+            if full == root or full.startswith(root + os.sep):
+                return full
+    raise RuntimeError("Nur Dateien im Upload- und Download-Ordner (%s, %s) sind erlaubt." % (base, os.path.realpath(DL_DIR)))
 
 
 def _tree(root, limit=150):
