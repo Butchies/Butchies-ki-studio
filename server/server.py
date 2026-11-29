@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.8"
+VERSION = "0.7.9"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1965,8 +1965,19 @@ def install_music():
                      lambda l: None) != 0:
         raise RuntimeError("git clone acestep.cpp fehlgeschlagen")
     JOB.progress(15, "Baue ACE-Step (dauert einige Minuten) …")
-    if run_streaming(["cmake", "-S", src, "-B", os.path.join(src, "build"), "-DCMAKE_BUILD_TYPE=Release",
-                      "-DGGML_BLAS=ON", "-DGGML_BLAS_VENDOR=OpenBLAS"], lambda l: None) != 0:
+    use_vk = CONFIG.get("backend", "vulkan") == "vulkan"
+    if use_vk:     # Grafikeinheit des Mini-PCs nutzen – sonst rechnet alles nur auf dem Prozessor
+        JOB.progress(12, "Installiere Vulkan-Werkzeuge …")
+        try:
+            apt_install(["libvulkan-dev", "glslc", "glslang-tools", "spirv-headers"], 12, 14)
+        except Exception:
+            use_vk = False
+    bdir = os.path.join(src, "build")
+    cm = ["cmake", "-S", src, "-B", bdir, "-DCMAKE_BUILD_TYPE=Release", "-DGGML_BLAS=ON", "-DGGML_BLAS_VENDOR=OpenBLAS"]
+    if use_vk and run_streaming(cm + ["-DGGML_VULKAN=ON"], lambda l: None) != 0:
+        use_vk = False
+        shutil.rmtree(bdir, ignore_errors=True)
+    if not use_vk and run_streaming(cm, lambda l: None) != 0:
         raise RuntimeError("cmake (acestep.cpp) fehlgeschlagen")
 
     def on_line(line):
@@ -1983,7 +1994,7 @@ def install_music():
     os.makedirs(models, exist_ok=True)
     for i, fn in enumerate(ACE_FILES):
         hf_download(ACE_HF, fn, models, 56 + 43 * i / len(ACE_FILES), 56 + 43 * (i + 1) / len(ACE_FILES), "Musik-Modell " + fn)
-    ext_mark("music", {"files": ACE_FILES})
+    ext_mark("music", {"files": ACE_FILES, "vulkan": use_vk})
 
 
 def clean_text(t):
@@ -2311,6 +2322,7 @@ def render_song(sid, caption, lyrics, duration, language, opts=None):
         raise RuntimeError("Die Musik-Erweiterung ist nicht eingerichtet.")
     os.makedirs(SONGS, exist_ok=True)
     started = time.time()
+    caption = clean_text(caption).strip(" „“”\"'")
     with tempfile.TemporaryDirectory(prefix=".song-", dir=SONGS) as work:
         req = os.path.join(work, "request.json")
         with open(req, "w", encoding="utf-8") as f:
