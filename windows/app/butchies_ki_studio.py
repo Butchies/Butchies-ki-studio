@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.68'
+VERSION = '0.8.69'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -2660,7 +2660,7 @@ def check_native():
     except Exception as e:  # noqa: BLE001
         ok = False
         print('FEHLER Symbol', e)
-    for f in ('index.html', 'tray.html', 'fonts/outfit-latin-wght-normal.woff2'):
+    for f in ('index.html', 'tray.html', 'token-video.html', 'fonts/outfit-latin-wght-normal.woff2'):
         if not (UI / f).is_file():
             ok = False
             print('FEHLT', f)

@@ -228,6 +228,7 @@
    </div>
   </div>
  </div>
+ <dialog id="tvDlg" class="bdlg" style="width:min(1000px,96vw);height:min(720px,92vh);padding:0;overflow:hidden"><div class="dlg-h"><h2>Wie funktionieren Tokens?</h2><span style="flex:1"></span><button class="btn sm" data-close>✕</button></div><iframe id="tvFrame" style="width:100%;height:calc(100% - 56px);border:0;background:#0b0614"></iframe></dialog>
  <dialog id="qDlg" class="bdlg"><div class="dlg-h"><h2>Warteschlange</h2><span class="muted" style="font-size:12px" id="qSum"></span><span style="flex:1"></span><button class="btn sm" data-close>✕</button></div>
   <div class="seg" style="width:300px;margin:4px 0 12px" id="qFilter"><button class="on" data-f="all">Alle</button><button data-f="run">Laufend</button><button data-f="wait">Wartend</button><button data-f="done">Fertig</button></div>
   <div class="q" id="qList"></div>
@@ -328,6 +329,7 @@
     <textarea id="tokText">Schreibe mir ein PowerShell-Skript, das einen USB-Stick prüft, formatiert und danach die Geschwindigkeit misst. Erkläre jeden Schritt.</textarea>
     <div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm" id="tokLast">Letzte Antwort übernehmen</button></div>
     <div class="bigcount"><div><b id="cIn">0</b><small>Eingabe-Tokens</small></div><div><b id="cOut">900</b><small id="cOutL">Antwort (geschätzt)</small></div></div>
+    <button class="btn sm" id="tokVid" style="margin-top:10px">▶ Wie funktionieren Tokens? (Erklärvideo, 3 Min.)</button>
     <div class="muted" id="tokInfo" style="font-size:12px;margin-top:6px"></div><div class="muted" id="tokLive" style="font-size:12px;margin-top:2px"></div>
     <div class="field">Wie oft pro Monat?<input id="perMonth" type="number" value="300"></div>
     <div class="field">Dein Strompreis (ct/kWh)<input id="ct" type="number" value="32"></div>

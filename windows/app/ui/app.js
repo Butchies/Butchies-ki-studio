@@ -894,6 +894,8 @@ function tokCount() {
   }, 350);
 }
 $("#tokText").oninput = tokCount; $("#perMonth").oninput = renderCmp; $("#ct").oninput = () => { saveCfg({ power_ct: +$("#ct").value || 32 }); renderCmp(); };
+$("#tokVid").onclick = () => { $("#tvFrame").src = "token-video.html"; $("#tvDlg").showModal(); };
+$("#tvDlg").addEventListener("close", () => { $("#tvFrame").src = "about:blank"; });
 $("#tokLast").onclick = () => { if (S.lastTokens) { $("#cOut").textContent = S.lastTokens; $("#cOutL").textContent = "Antwort (echt gezählt)"; renderCmp(); } else if (S.lastAnswer) { $("#cOut").textContent = Math.max(1, Math.round(S.lastAnswer.length / 4.2)); renderCmp(); } else toast("Noch keine Antwort in diesem Programmstart."); };
 
 // ---------------------------------------------------------------- Einstellungen

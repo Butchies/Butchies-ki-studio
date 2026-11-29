@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Wie funktionieren Tokens?</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#0b0614;color:#f6f1ff;font:500 16px/1.4 'DM Sans',system-ui,Segoe UI,sans-serif;overflow:hidden;user-select:none}
+#app{position:relative;height:100%;display:flex;flex-direction:column;background:radial-gradient(60% 50% at 15% 10%,#2a1456 0%,transparent 70%),radial-gradient(50% 45% at 90% 95%,#4a1740 0%,transparent 70%),#0b0614}
+#stage{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 34px 8px;gap:18px;min-height:0}
+h1{font:800 clamp(38px,7vw,78px)/1 Outfit,system-ui,sans-serif;letter-spacing:.02em;background:linear-gradient(90deg,#a46bff,#ff6fc4);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 24px #a46bff88)}
+h2{font:700 clamp(20px,3vw,32px)/1.2 Outfit,system-ui,sans-serif;text-align:center}
+.sub{color:#b3a6c9;font-size:clamp(14px,2vw,20px);text-align:center}
+.pop{opacity:0;transform:translateY(16px) scale(.92);transition:opacity .6s,transform .6s cubic-bezier(.2,1.4,.4,1)}
+.pop.on{opacity:1;transform:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
+.chip{position:relative;padding:8px 14px;border-radius:12px;font:600 clamp(16px,2.4vw,26px) 'JetBrains Mono',Consolas,monospace;background:hsl(var(--h) 70% 30% / .75);border:2px solid hsl(var(--h) 85% 62%);box-shadow:0 0 18px hsl(var(--h) 85% 55% / .35);white-space:pre}
+.chip .id{display:none;color:#fff}
+.chip.flip .tx{display:none}.chip.flip .id{display:inline}
+.cnt{font:800 clamp(26px,4vw,46px) Outfit,sans-serif;color:#ffcf5a}
+.lbl{font-size:clamp(13px,1.8vw,18px);color:#b3a6c9}
+.bars{width:min(720px,92%);display:grid;gap:12px}
+.bar{display:grid;grid-template-columns:150px 1fr 70px;gap:12px;align-items:center;font-size:clamp(13px,1.8vw,18px)}
+.bar .tr{height:24px;border-radius:12px;background:#ffffff14;overflow:hidden}
+.bar .fi{height:100%;width:0;border-radius:12px;background:linear-gradient(90deg,#a46bff,#ff6fc4);transition:width 1.6s cubic-bezier(.2,.8,.2,1)}
+.sent{font:700 clamp(24px,4vw,46px) Outfit,sans-serif;transition:opacity .8s,transform .8s}
+.sent.off{opacity:0;transform:translateY(-10px)}
+.grid{display:grid;grid-template-columns:repeat(30,1fr);gap:5px;width:min(700px,90%)}
+.grid i{aspect-ratio:1;border-radius:50%;background:hsl(var(--h) 80% 60%);opacity:0;animation:fi .5s forwards}
+@keyframes fi{to{opacity:.9}}
+.ctx{width:min(760px,94%);height:54px;border-radius:14px;background:#ffffff12;display:flex;overflow:hidden;border:1px solid #ffffff22}
+.ctx div{height:100%;width:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#0b0614;transition:width 1.4s cubic-bezier(.2,.8,.2,1);white-space:nowrap;overflow:hidden}
+.lane{display:flex;gap:6px;align-items:center}
+.lane b{width:90px;font-size:15px}
+.blk{width:26px;height:26px;border-radius:7px;background:#ffffff18;transition:background .25s,box-shadow .25s}
+.blk.lit{background:#a46bff;box-shadow:0 0 14px #a46bff}
+.blk.lit2{background:#ff6fc4;box-shadow:0 0 14px #ff6fc4}
+.tips{display:grid;gap:14px;width:min(700px,92%)}
+.tip{display:flex;gap:14px;align-items:center;padding:14px 18px;border-radius:16px;background:#ffffff10;border:1px solid #ffffff22;font-size:clamp(15px,2.1vw,22px)}
+.tip em{font-style:normal;font-size:30px}
+.out{font:600 clamp(20px,3vw,34px) 'JetBrains Mono',Consolas,monospace;min-height:2.6em;max-width:900px;text-align:center}
+.out span{padding:2px 4px;border-radius:6px;background:#a46bff33;margin:0 1px}
+.out span:last-child{background:#ff6fc466}
+#sub{min-height:86px;padding:10px 40px 14px;text-align:center;font:600 clamp(16px,2.3vw,24px)/1.4 'DM Sans',system-ui,sans-serif;color:#cfc4e4;background:linear-gradient(transparent,#00000066)}
+#sub span{transition:color .15s}#sub span.n{color:#fff;text-shadow:0 0 14px #a46bff}
+#ctl{display:flex;gap:8px;align-items:center;padding:8px 16px 12px;background:#00000055;flex-wrap:wrap}
+#ctl button{height:36px;min-width:42px;padding:0 12px;border-radius:10px;border:1px solid #ffffff2a;background:#ffffff12;color:#fff;font:600 14px 'DM Sans',system-ui,sans-serif;cursor:pointer}
+#ctl button:hover{background:#ffffff24}#ctl button.off{opacity:.45;text-decoration:line-through}
+#dots{flex:1;display:flex;gap:6px;align-items:center;min-width:140px}
+#dots i{flex:1;height:8px;border-radius:5px;background:#ffffff22;cursor:pointer;overflow:hidden;position:relative}
+#dots i b{position:absolute;inset:0;width:0;background:linear-gradient(90deg,#a46bff,#ff6fc4)}
+#start{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0b0614ee;cursor:pointer}
+#start .play{width:110px;height:110px;border-radius:50%;background:linear-gradient(135deg,#a46bff,#ff6fc4);display:flex;align-items:center;justify-content:center;font-size:48px;box-shadow:0 0 50px #a46bff99}
+</style></head><body>
+<div id="app">
+ <div id="start"><div class="play">▶</div><h2>Wie funktionieren Tokens?</h2><div class="sub">Erklärvideo · ca. 3 Minuten · mit Sprache, Musik und Untertiteln</div><div class="lbl" id="vinfo"></div></div>
+ <div id="stage"></div>
+ <div id="sub"></div>
+ <div id="ctl">
+  <button id="bPrev" title="Zurück">⏮</button><button id="bPlay" title="Pause / Weiter">⏸</button><button id="bNext" title="Weiter">⏭</button>
+  <div id="dots"></div>
+  <button id="bVoice" title="Sprache an/aus">🗣 Sprache</button><button id="bMusic" title="Musik an/aus">🎵 Musik</button><button id="bSub" title="Untertitel an/aus">💬 Untertitel</button>
+ </div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const HUES=[265,320,160,40,200,350,100];
+const chip=(t,i,d,extra)=>`<span class="chip pop" style="--h:${HUES[i%HUES.length]}" data-d="${d}" ${extra||""}><span class="tx">${t}</span><span class="id"></span></span>`;
+const chipId=(t,id,i,d,f)=>`<span class="chip pop" style="--h:${HUES[i%HUES.length]}" data-d="${d}" data-flip="${f}"><span class="tx">${t}</span><span class="id">${id}</span></span>`;
+const bar=(l,w,v,d)=>`<div class="bar pop" data-d="${d}"><span>${l}</span><div class="tr"><div class="fi" data-w="${w}"></div></div><b>${v}</b></div>`;
+
+const SC=[
+{t:"Willkommen! In den nächsten drei Minuten erfährst du, was Tokens sind, warum jede KI in Tokens denkt und warum der Token-Rechner in diesem Programm so wichtig für dich ist.",
+ html:`<h1 class="pop" data-d="300">TOKENS</h1><div class="sub pop" data-d="1800">Wie eine KI wirklich liest und schreibt</div><div class="row pop" data-d="3200">${["Hal","lo"," Wel","t","!"].map((x,i)=>chip(x,i,3200+i*300)).join("")}</div>`},
+{t:"Wenn du einer KI einen Satz schreibst, liest sie ihn nicht Buchstabe für Buchstabe und auch nicht Wort für Wort. Der Text wird zuerst in kleine Stücke zerschnitten. Diese Stücke heißen Tokens.",
+ html:`<div class="sent pop" id="s2" data-d="300">Die KI liest keine Buchstaben</div><div class="row" id="r2">${["Die"," KI"," liest"," keine"," Buch","staben"].map((x,i)=>chip(x,i,6500+i*450)).join("")}</div><div class="cnt pop" data-d="10000">6 Tokens</div>`,
+ at:[[5500,S=>$("#s2").classList.add("off")]]},
+{t:"Kurze, häufige Wörter sind meist ein einziges Token. Lange oder seltene Wörter werden in mehrere Stücke zerlegt. Je ungewöhnlicher ein Wort, desto mehr Tokens braucht es.",
+ html:`<h2 class="pop" data-d="200">Wie viele Tokens ist ein Wort?</h2>`+[["Haus",["Haus"]],["Unglaublich",["Un","glaub","lich"]],["Donaudampfschifffahrt",["Don","au","dampf","schiff","fahrt"]]].map((r,k)=>`<div class="row pop" data-d="${1500+k*3500}"><b style="width:210px;text-align:right;font-size:20px">${r[0]}</b><span style="margin:0 8px">→</span>${r[1].map((x,i)=>chip(x,i+k,2300+k*3500+i*350)).join("")}<span class="cnt" style="margin-left:14px">${r[1].length}</span></div>`).join("")},
+{t:"Als Faustregel ist ein Token im Durchschnitt etwa vier Zeichen lang. Im Englischen sind hundert Wörter rund hundertdreißig Tokens. Deutsch braucht meist mehr, weil unsere Wörter länger sind, und Programmcode oder Zahlen brauchen noch mehr.",
+ html:`<h2 class="pop" data-d="200">Tokens für 100 Wörter <small style="font-size:.55em;color:#b3a6c9">(grobe Faustregel)</small></h2><div class="bars">${bar("Englisch",52,"≈ 130",2500)}${bar("Deutsch",72,"≈ 180",6500)}${bar("Programmcode",100,"≈ 250+",10500)}</div><div class="lbl pop" data-d="12500">1 Token ≈ 4 Zeichen</div>`},
+{t:"Für den Computer sind Tokens nur Zahlen. Jedes Stück hat eine feste Nummer in einem riesigen Wörterbuch. Das Modell sieht niemals Text, sondern nur diese Zahlenreihe.",
+ html:`<div class="row">${[["Die",1734],[" KI",52091],[" liest",8812],[" keine",2290],[" Buch",14630],["staben",9051]].map((x,i)=>chipId(x[0],x[1],i,500+i*350,5200+i*500)).join("")}</div><div class="lbl pop" data-d="9500">Beispiel-Nummern · bei jedem Modell anders</div>`},
+{t:"Dieses Wörterbuch heißt Vokabular und hat bei modernen Modellen oft hunderttausend oder mehr Einträge. Es wurde beim Training festgelegt und ist bei jedem Modell etwas anders. Darum zählt auch jedes Modell ein bisschen anders.",
+ html:`<h2 class="pop" data-d="200">Das Vokabular</h2><div class="grid" id="g6">${Array.from({length:240},(_,i)=>`<i style="--h:${HUES[i%7]};animation-delay:${600+i*28}ms"></i>`).join("")}</div><div class="cnt" id="c6">0</div><div class="lbl">Einträge im Wörterbuch</div>`,
+ tick:(t)=>{const v=Math.min(150000,Math.max(0,(t-600)/6800*150000));$("#c6").textContent="≈ "+(Math.round(v/100)*100).toLocaleString("de-DE")}},
+{t:"Und was macht die KI damit? Sie sagt genau eine Sache voraus: Welches Token kommt als Nächstes? Dafür berechnet sie für jedes Token im Wörterbuch eine Wahrscheinlichkeit und wählt eines davon aus.",
+ html:`<div class="sent pop" data-d="300">Der Himmel ist …</div><div class="bars">${bar("blau",61,"61 %",4000)}${bar("grau",19,"19 %",5000)}${bar("klar",9,"9 %",6000)}${bar("bewölkt",7,"7 %",7000)}${bar("rot",4,"4 %",8000)}</div><div class="lbl pop" data-d="11000">… und das für alle 150.000 Einträge gleichzeitig</div>`},
+{t:"Dann hängt sie das gewählte Token an den Text an und fragt wieder von vorne. Eine Antwort entsteht also Token für Token, wie bei einem sehr schnellen Tipper. Wie viele Tokens pro Sekunde das schafft, siehst du im Programm als Geschwindigkeit.",
+ html:`<div class="sub pop" data-d="200">Frage: „Wie ist das Wetter?“</div><div class="out" id="o8"></div><div class="cnt" id="c8">0 Tokens</div><div class="lbl" id="l8">0 Tokens pro Sekunde</div>`,
+ tick:(t)=>{const W=["Heute"," ist"," es"," sonnig"," und"," warm",","," bei"," etwa"," 22"," Grad","."];const n=Math.max(0,Math.min(W.length,Math.floor((t-1500)/650)));$("#o8").innerHTML=W.slice(0,n).map(x=>`<span>${x}</span>`).join("");$("#c8").textContent=n+" Tokens";$("#l8").textContent=n?"≈ 1,5 Tokens pro Sekunde (hier absichtlich langsam gezeigt)":""}},
+{t:"Jede KI hat ein Gedächtnis mit fester Größe, den Kontext. Alles zusammen muss hineinpassen: deine Frage, der bisherige Chat und die Antwort. Ist der Platz voll, vergisst die KI das Älteste oder bricht ab.",
+ html:`<h2 class="pop" data-d="200">Das Gedächtnis (Kontext)</h2><div class="ctx" id="x9"><div style="background:#6fb3ff" data-s="6" data-d="1200">System</div><div style="background:#a46bff" data-s="40" data-d="3200">Bisheriger Chat</div><div style="background:#ffcf5a" data-s="10" data-d="5200">Frage</div><div style="background:#ff6fc4" id="a9" data-s="0">Antwort</div></div><div class="lbl" id="l9">Beispiel: 16.384 Tokens Gedächtnis</div>`,
+ tick:(t)=>{const w=Math.max(0,Math.min(34,(t-7000)/6000*34));$("#a9").style.width=w+"%";if(t>13500)$("#l9").innerHTML="Fast voll – <b style='color:#ff6b7a'>ältester Text fällt raus</b>"}},
+{t:"Beim Lesen der Eingabe arbeitet die Grafikkarte alles parallel und ist sehr schnell. Beim Schreiben der Antwort geht es nur Token für Token, das ist der langsame Teil. Online-Dienste rechnen pro Token ab, bei dir lokal kostet es nur Strom.",
+ html:`<div class="lane"><b>Lesen</b>${Array.from({length:12},()=>`<i class="blk l1"></i>`).join("")}<span class="lbl">alles gleichzeitig ⚡</span></div><div class="lane"><b>Schreiben</b>${Array.from({length:12},()=>`<i class="blk l2"></i>`).join("")}<span class="lbl">eins nach dem anderen 🐢</span></div><div class="row pop" data-d="10500"><div class="tip"><em>☁️</em>Online: Preis pro Token 🪙</div><div class="tip"><em>🖥️</em>Lokal: nur Strom ⚡</div></div>`,
+ tick:(t)=>{document.querySelectorAll(".l1").forEach(e=>e.classList.toggle("lit",t>1500&&t<7500));const n=Math.floor((t-2500)/450);document.querySelectorAll(".l2").forEach((e,i)=>e.classList.toggle("lit2",i<n))}},
+{t:"Kurze, klare Fragen sparen Tokens. Lange Chats solltest du irgendwann neu beginnen, weil sonst der alte Verlauf jedes Mal mitgelesen wird. Und große Dateien nur dann einfügen, wenn sie wirklich nötig sind.",
+ html:`<h2 class="pop" data-d="200">Drei Tipps</h2><div class="tips"><div class="tip pop" data-d="1500"><em>✂️</em>Kurze, klare Fragen sparen Tokens</div><div class="tip pop" data-d="5500"><em>🆕</em>Lange Chats neu beginnen</div><div class="tip pop" data-d="9500"><em>📎</em>Große Dateien nur wenn nötig</div></div>`},
+{t:"Im Token-Rechner siehst du jetzt echte Zahlen: wie viele Tokens dein Text hat, wie viel Gedächtnis noch frei ist und wie viele Tokens die KI gerade erzeugt hat. Viel Spaß beim Ausprobieren!",
+ html:`<h1 class="pop" data-d="300" style="font-size:clamp(34px,6vw,64px)">Token-Rechner</h1><div class="tips"><div class="tip pop" data-d="2500"><em>🔢</em>Echte Token-Zahl deines Textes</div><div class="tip pop" data-d="5000"><em>🧠</em>Freies Gedächtnis (Kontext)</div><div class="tip pop" data-d="7500"><em>⚡</em>Live-Zähler während die KI schreibt</div></div><div class="sub pop" data-d="10500">Viel Spaß! 🎉</div>`}
+];
+
+/* ---------- Motor ---------- */
+let idx=0,clock=0,playing=false,started=false,speechDone=true,voiceOn=true,musicOn=true,subOn=true,voice=null,q=[],last=0,fb=null;
+const stage=$("#stage"),sub=$("#sub");
+function pickVoice(){const v=speechSynthesis.getVoices().filter(x=>/^de/i.test(x.lang));voice=v.find(x=>/katja|hedda|conrad|natural|online/i.test(x.name))||v[0]||null;$("#vinfo").textContent=voice?"Stimme: "+voice.name:"Keine deutsche Windows-Stimme gefunden – das Video läuft nur mit Untertiteln."}
+if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+const est=s=>s.t.length*68+1800;
+function at(ms,fn){q.push({t:ms,fn,d:false})}
+function reveal(el){el.classList.add("on");el.querySelectorAll("[data-w]").forEach(f=>f.style.width=f.dataset.w+"%");if(el.dataset.s)el.style.width=el.dataset.s+"%"}
+function say(s){
+  speechSynthesis&&speechSynthesis.cancel();clearTimeout(fb);
+  const words=s.t.split(/(\s+)/);let pos=0;
+  sub.innerHTML=words.map(w=>{const o=`<span data-p="${pos}">${w}</span>`;pos+=w.length;return o}).join("");
+  sub.style.visibility=subOn?"visible":"hidden";
+  if(voiceOn&&voice&&window.speechSynthesis){
+    speechDone=false;const u=new SpeechSynthesisUtterance(s.t);u.voice=voice;u.lang=voice.lang;u.rate=.95;
+    u.onboundary=e=>{const sp=[...sub.children].filter(x=>x.dataset.p!==undefined&&+x.dataset.p<=e.charIndex);sub.querySelectorAll(".n").forEach(x=>x.classList.remove("n"));if(sp.length)sp[sp.length-1].classList.add("n")};
+    u.onend=()=>{speechDone=true};u.onerror=()=>{speechDone=true};
+    speechSynthesis.speak(u);if(!playing)speechSynthesis.pause();
+    fb=setTimeout(()=>{speechDone=true},est(s)*1.9+4000);
+  }else speechDone=true;
+}
+function go(i){
+  idx=Math.max(0,Math.min(SC.length-1,i));const s=SC[idx];clock=0;q=[];
+  stage.innerHTML=s.html;
+  stage.querySelectorAll("[data-d]").forEach(e=>at(+e.dataset.d,()=>reveal(e)));
+  stage.querySelectorAll("[data-flip]").forEach(e=>at(+e.dataset.flip,()=>e.classList.add("flip")));
+  (s.at||[]).forEach(a=>at(a[0],()=>a[1](stage)));
+  document.querySelectorAll("#dots i b").forEach((b,k)=>b.style.width=k<idx?"100%":"0");
+  say(s);
+}
+function frame(now){
+  const dt=Math.min(100,now-last);last=now;
+  if(playing&&started){
+    clock+=dt;const s=SC[idx];
+    q.forEach(x=>{if(!x.d&&clock>=x.t){x.d=true;x.fn()}});
+    s.tick&&s.tick(clock);
+    const need=Math.max(est(s)*(voiceOn&&voice?.7:1),6000);
+    $("#dots").children[idx].firstChild.style.width=Math.min(100,clock/Math.max(need,clock+1)*100)+"%";
+    if(speechDone&&clock>=(voiceOn&&voice?6000:est(s))){ if(idx<SC.length-1)go(idx+1);else{playing=false;$("#bPlay").textContent="↻";music.stop();}}
+  }
+  requestAnimationFrame(frame);
+}
+/* ---------- Musik (Web Audio, rein erzeugt) ---------- */
+const music={ctx:null,gain:null,timer:null,next:0,step:0,
+ chords:[[220,261.63,329.63],[174.61,220,261.63],[261.63,329.63,392],[196,246.94,293.66]],
+ start(){if(!musicOn)return;if(!this.ctx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return;this.ctx=new C();this.gain=this.ctx.createGain();this.gain.gain.value=.16;this.gain.connect(this.ctx.destination)}
+  this.ctx.resume();if(this.timer)return;this.next=this.ctx.currentTime+.1;this.timer=setInterval(()=>this.sched(),250)},
+ stop(){if(this.timer){clearInterval(this.timer);this.timer=null}if(this.ctx)this.ctx.suspend()},
+ note(f,t,d,type,vol,att){const c=this.ctx,o=c.createOscillator(),g=c.createGain(),l=c.createBiquadFilter();o.type=type;o.frequency.value=f;l.type="lowpass";l.frequency.value=1400;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+att);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(l);l.connect(g);g.connect(this.gain);o.start(t);o.stop(t+d+.1)},
+ sched(){const c=this.ctx;while(this.next<c.currentTime+1.5){const ch=this.chords[Math.floor(this.step/8)%4],k=this.step%8,t=this.next;
+   if(k===0){ch.forEach(f=>{this.note(f/2,t,4.2,"sine",.22,1.2);this.note(f,t,4.2,"triangle",.09,1.4);this.note(f*1.005,t,4.2,"triangle",.06,1.4)})}
+   if(k%2===0||k===5){this.note(ch[(k>>1)%3]*2,t,1.4,"sine",.13,.02)}
+   this.step++;this.next+=.5}}};
+/* ---------- Bedienung ---------- */
+function begin(){started=true;playing=true;$("#start").style.display="none";music.start();go(0);$("#bPlay").textContent="⏸"}
+$("#start").onclick=begin;
+$("#bPlay").onclick=()=>{if(!started)return begin();if(idx===SC.length-1&&!playing&&speechDone&&clock>2000){playing=true;music.start();go(0);$("#bPlay").textContent="⏸";return}
+ playing=!playing;$("#bPlay").textContent=playing?"⏸":"▶";if(window.speechSynthesis)playing?speechSynthesis.resume():speechSynthesis.pause();playing?music.start():music.stop()};
+$("#bNext").onclick=()=>{if(started)go(idx+1)};$("#bPrev").onclick=()=>{if(started)go(clock>3000?idx:idx-1)};
+$("#bVoice").onclick=e=>{voiceOn=!voiceOn;e.target.classList.toggle("off",!voiceOn);if(!voiceOn&&window.speechSynthesis){speechSynthesis.cancel();speechDone=true}else if(started)say(SC[idx])};
+$("#bMusic").onclick=e=>{musicOn=!musicOn;e.target.classList.toggle("off",!musicOn);musicOn&&playing?music.start():music.stop()};
+$("#bSub").onclick=e=>{subOn=!subOn;e.target.classList.toggle("off",!subOn);sub.style.visibility=subOn?"visible":"hidden"};
+$("#dots").innerHTML=SC.map((_,i)=>`<i title="Szene ${i+1}"><b></b></i>`).join("");
+[...$("#dots").children].forEach((d,i)=>d.onclick=()=>started&&go(i));
+requestAnimationFrame(t=>{last=t;frame(t)});
+window.addEventListener("pagehide",()=>{speechSynthesis&&speechSynthesis.cancel();music.stop()});
+</script></body></html>
