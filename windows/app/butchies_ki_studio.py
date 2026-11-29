@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.63'
+VERSION = '0.8.64'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -963,18 +963,24 @@ def yue_song(caption, lyrics, duration, language, opts):
             base = [str(yue_exe()), '--model', str(mp), '--vae', str(YUE_DIR / 'models' / yf[1]),
                     '--request', rq, '--out', out]
             ts = time.time()
-            for extra in (['--max-seq', str(seq)], ['--max-seq', '24576']):
-                p = track(subprocess.Popen(base + extra, cwd=work, env=env, stdout=lg, stderr=subprocess.STDOUT,
+            # 1) mit Grenze (Überschuss im RAM)  2) ohne Grenze, gleicher Kontext (Windows lagert selbst aus)  3) ohne Grenze, voller Kontext
+            attempts = [(['--max-seq', str(seq)], True), (['--max-seq', str(seq)], False), (['--max-seq', '24576'], False)]
+            for n, (extra, capped) in enumerate(attempts):
+                env_try = dict(env)
+                if not capped:
+                    env_try.pop('YUE_KV_GB', None)
+                if n:
+                    lg.write(('\n== Wiederholung %d (%s, %s) ==\n' % (n, ' '.join(extra), 'mit RAM-Grenze' if capped else 'ohne RAM-Grenze')).encode())
+                p = track(subprocess.Popen(base + extra, cwd=work, env=env_try, stdout=lg, stderr=subprocess.STDOUT,
                                            creationflags=0x08000000 if os.name == 'nt' else 0))
                 while p.poll() is None:
-                    gjob(5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 plant und singt den Song (dauert einige Minuten) …')
+                    gjob(5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 plant und singt den Song (dauert einige Minuten) …' if not n else 'YuE2 versucht es noch einmal (Versuch %d) …' % (n + 1))
                     time.sleep(1)
                 if GJOB.get('cancel'):
                     lg.close()
                     raise RuntimeError('Abgebrochen.')
                 if not p.returncode or os.path.exists(out):
                     break
-                lg.write(b'\n== Wiederholung mit vollem Kontext (--max-seq 24576) ==\n')
             lg.close()
             if p.returncode:
                 raise RuntimeError('YuE2 ist mit Fehler %s beendet (Protokoll: %s)' % (p.returncode, HOME / 'musik.log'))
