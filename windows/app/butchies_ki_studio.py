@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.8'
+VERSION = '0.8.9'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -627,14 +627,17 @@ def music_song(caption, lyrics, duration, language, opts):
             steps = [(5, 40, 'Plane Melodie und Text …', 'ace-lm', r0), (40, 90, 'Singe und spiele den Song ein …', 'ace-synth', os.path.join(work, 'request0.json'))]
             for a, b, label, exe, rq in steps:
                 gjob(a, label)
+                lg = open(str(HOME / 'musik.log'), 'ab')
+                lg.write(('\n== %s  Grafikkarte Vulkan-Nr. %s ==\n' % (exe, idx)).encode())
                 p = subprocess.Popen([str(ace_exe(exe)), '--models', str(MUSIC_DIR / 'models'), '--request', rq], cwd=work, env=env,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000 if os.name == 'nt' else 0)
+                                     stdout=lg, stderr=subprocess.STDOUT, creationflags=0x08000000 if os.name == 'nt' else 0)
                 ts = time.time()
                 while p.poll() is None:
                     gjob(a + (b - a) * (1 - 2.718 ** (-(time.time() - ts) / max(20.0, float(duration) / 3))), label)
                     time.sleep(1)
+                lg.close()
                 if p.returncode:
-                    raise RuntimeError('ACE-Step ist mit Fehler %s beendet' % p.returncode)
+                    raise RuntimeError('ACE-Step ist mit Fehler %s beendet (Protokoll: %s)' % (p.returncode, HOME / 'musik.log'))
             wav = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.endswith('.wav')), None)
             if not wav:
                 raise RuntimeError('ACE-Step hat keine Audiodatei erzeugt')
@@ -658,12 +661,43 @@ def music_song(caption, lyrics, duration, language, opts):
         FAST['hold'] = False
 
 
+VKDEV = {}
+
+
+def vk_devices(exe):
+    """Die Vulkan-Nummern, wie das KI-Programm sie selbst sieht (die Nummern aus Windows stimmen oft nicht damit überein)."""
+    import subprocess
+    key = str(exe)
+    if key in VKDEV:
+        return VKDEV[key]
+    devs = []
+    try:
+        out = subprocess.run([str(exe), '--models', str(MUSIC_DIR / 'models'), '--request', str(HOME / 'none.json')], capture_output=True, text=True,
+                             timeout=25, creationflags=0x08000000 if os.name == 'nt' else 0)
+        txt = (out.stdout or '') + (out.stderr or '')
+        for m in re.finditer(r'ggml_vulkan:\s*(\d+)\s*=\s*(.+?)\s*\(.*?uma:\s*(\d)', txt):
+            devs.append({'index': int(m.group(1)), 'name': m.group(2).strip(), 'uma': m.group(3) == '1'})
+    except Exception:  # noqa: BLE001
+        pass
+    if devs:
+        VKDEV[key] = devs
+    return devs
+
+
 def gpu_device_index():
-    """Welche Grafikkarte rechnet: Einstellung 'auto' = die stärkste echte Karte (RX 7000), sonst die gewählte Nummer."""
+    """Welche Grafikkarte rechnet: Einstellung 'auto' = die stärkste echte Karte (RX 7000), sonst die gewählte Nummer.
+    Die Nummer kommt aus Vulkan selbst; nur wenn das nicht geht, aus der Windows-Liste."""
     sel = str(CFG.get('gpu_device', 'auto'))
     if sel.isdigit():
         return int(sel)
     gl = GPUS[0] or []
+    ded = [g['name'] for g in gl if g.get('dedicated')]
+    exe = ace_exe('ace-lm') or fast_exe()
+    if exe:
+        devs = vk_devices(exe)
+        pick = next((d for d in devs if any(n.lower() in d['name'].lower() or d['name'].lower() in n.lower() for n in ded)), None) or next((d for d in devs if not d['uma']), None)
+        if pick:
+            return pick['index']
     best = sorted((g for g in gl if g.get('dedicated')), key=lambda g: -g.get('ram', 0))
     return best[0]['index'] if best else None
 
