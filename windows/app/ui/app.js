@@ -720,7 +720,7 @@ $("#pwBtn").onclick = async () => { try { await mini("/api/password", { old: $("
 $("#logoutBtn").onclick = async () => { if (!(await ask("Auf diesem PC abmelden?", "Abmelden"))) return; try { await mini("/api/logout", {}); } catch (e) { /* */ } await local("/logout", {}); $("#setDlg").close(); showGate("login"); };
 
 // ---------------------------------------------------------------- Start
-window.onShown = () => { poll(); if (S.cfg && S.cfg.anim_start !== false) replay(); };
+window.onShown = () => { window._lastReplay = Date.now(); poll(); if (S.cfg && S.cfg.anim_start !== false) replay(); };
 // ✕ mit „In die Taskleiste“: Abschied zeigen, dann nur verstecken (Programm läuft unten rechts weiter)
 let hideRunning = false;
 window.playHide = () => {
@@ -732,8 +732,25 @@ window.playHide = () => {
   setTimeout(() => g.classList.add("closing"), 2600);
   setTimeout(hide, 4300);
 };
+// ---- eigene Fensterleiste, automatisches Anpassen, Bildschirm-Wahl
+function setupWindowBar() {
+  if (!NATIVE()) return;
+  document.body.classList.add("native"); $("#wbar").hidden = false;
+  const api = window.pywebview.api;
+  $("#wbMin").onclick = () => api.minimize();
+  $("#wbMax").onclick = async () => { await api.maximize(); };
+  $("#wbClose").onclick = () => { S.cfg.close_to_tray !== false ? window.playHide() : playBye(); };
+  api.screens().then((l) => { if (l.length > 1) $("#wbScreen").hidden = false; });
+  $("#wbScreen").onclick = async () => { const n = await api.next_screen(); if (n >= 0) toast("Auf Bildschirm " + (n + 1) + " verschoben"); };
+  document.querySelector(".wdrag").ondblclick = () => api.maximize();
+}
+window.addEventListener("pywebviewready", () => { if (!document.body.classList.contains("native")) setupWindowBar(); });
+function fitLayout() { $("#app").classList.toggle("narrow", window.innerWidth < 1000); }
+window.addEventListener("resize", fitLayout); fitLayout();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.cfg && S.cfg.anim_start !== false && Date.now() - (window._lastReplay || 0) > 2500) { window._lastReplay = Date.now(); replay(); } });
 (async function init() {
   try { const d = await local("/state"); S.cfg = d.config; S.ver = d.version; } catch (e) { /* */ }
+  setupWindowBar();
   applyTheme(S.cfg.theme || "himmel"); document.body.dataset.fontsize = S.cfg.fontsize || "normal";
   $("#ct").value = S.cfg.power_ct || 32;
   if (S.cfg.sidebar === "closed") $("#app").classList.add("collapsed");

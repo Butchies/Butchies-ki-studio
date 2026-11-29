@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.1'
+VERSION = '0.7.2'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'fast_on': False, 'use_fast': False, 'fast_key': '',
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
@@ -1070,6 +1070,7 @@ def app_update_loop():
 
 # ---------------------------------------------------------------- Fenster (nur Windows)
 NATIVE = [False]
+MAXED = [False]
 
 
 def autostart(on=None):
@@ -1125,8 +1126,45 @@ def run_native(port, start_hidden=True, open_flyout=False):
             VISIBLE[0] = False
             main.hide()
 
-    main = webview.create_window(APP_NAME, url, width=1400, height=900, min_size=(980, 640), js_api=Api(),
-                                 hidden=start_hidden, background_color='#f3f7fc', text_select=True)
+        def maximize(self):
+            if MAXED[0]:
+                main.restore()
+            else:
+                main.maximize()
+            MAXED[0] = not MAXED[0]
+            return MAXED[0]
+
+        def screens(self):
+            try:
+                return [{'i': i, 'w': sc.width, 'h': sc.height} for i, sc in enumerate(webview.screens)]
+            except Exception:  # noqa: BLE001
+                return []
+
+        def next_screen(self):
+            """Fenster auf den nächsten Bildschirm schieben und merken."""
+            try:
+                scs = list(webview.screens)
+                if len(scs) < 2:
+                    return -1
+                cur = CFG.get('screen', -1)
+                nxt = (cur + 1) % len(scs) if cur >= 0 else 1
+                move_to_screen(nxt)
+                update_config(screen=nxt)
+                return nxt
+            except Exception:  # noqa: BLE001
+                return -1
+
+    main = webview.create_window(APP_NAME, url, width=1400, height=900, min_size=(760, 520), js_api=Api(),
+                                 hidden=start_hidden, background_color='#f3f7fc', text_select=True,
+                                 frameless=True, easy_drag=False)
+
+    def move_to_screen(i):
+        scs = list(webview.screens)
+        if 0 <= i < len(scs):
+            sc = scs[i]
+            w, h = min(1400, sc.width - 80), min(900, sc.height - 120)
+            main.resize(w, h)
+            main.move(sc.x + (sc.width - w) // 2, sc.y + (sc.height - h) // 2)
     fw, fh = 400, 470
     l, t, r, b = work_area()
     flyout = webview.create_window(APP_NAME + ' – Status', furl, width=fw, height=fh, x=int(r - fw - 12), y=int(b - fh - 12),
@@ -1139,6 +1177,12 @@ def run_native(port, start_hidden=True, open_flyout=False):
         VISIBLE[0] = True
         main.show()
         main.restore()
+        MAXED[0] = False
+        try:
+            if CFG.get('screen', -1) >= 0:
+                move_to_screen(int(CFG['screen']))
+        except Exception:  # noqa: BLE001
+            pass
         try:
             main.evaluate_js('window.onShown && window.onShown()')
         except Exception:  # noqa: BLE001
