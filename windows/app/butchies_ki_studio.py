@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.26'
+VERSION = '0.8.27'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1599,6 +1599,49 @@ def work_area():
         return 0, 0, 1920, 1040
 
 
+GEO = {}
+
+
+def monitor_work_area(win):
+    """Arbeitsbereich (ohne Taskleiste) des Bildschirms, auf dem das Fenster gerade liegt – in den Einheiten von pywebview."""
+    try:
+        from ctypes import wintypes
+
+        class MI(ctypes.Structure):
+            _fields_ = [('cbSize', wintypes.DWORD), ('rcMonitor', wintypes.RECT), ('rcWork', wintypes.RECT), ('dwFlags', wintypes.DWORD)]
+        scale = (ctypes.windll.user32.GetDpiForSystem() or 96) / 96
+        pt = wintypes.POINT(int((win.x + win.width / 2) * scale), int((win.y + win.height / 2) * scale))
+        hmon = ctypes.windll.user32.MonitorFromPoint(pt, 2)
+        mi = MI()
+        mi.cbSize = ctypes.sizeof(MI)
+        ctypes.windll.user32.GetMonitorInfoW(hmon, ctypes.byref(mi))
+        r = mi.rcWork
+        return int(r.left / scale), int(r.top / scale), int(r.right / scale), int(r.bottom / scale)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def max_window(win, on):
+    """Maximieren OHNE Vollbild: Fenster füllt den Arbeitsbereich, die Taskleiste bleibt sichtbar. (Das eingebaute Maximieren deckt bei Fenstern ohne Rahmen den ganzen Bildschirm ab.)"""
+    key = id(win)
+    if on:
+        wa = monitor_work_area(win)
+        if not wa:
+            win.maximize()
+            return
+        GEO[key] = (int(win.x), int(win.y), int(win.width), int(win.height))
+        l, t, r, b = wa
+        win.resize(r - l, b - t)
+        win.move(l, t)
+    else:
+        g = GEO.pop(key, None)
+        if g:
+            win.resize(g[2], g[3])
+            win.move(g[0], g[1])
+        else:
+            win.restore()
+
+
 def run_native(port, start_hidden=True, open_flyout=False):
     import webview
     import pystray
@@ -1621,10 +1664,10 @@ def run_native(port, start_hidden=True, open_flyout=False):
             main.hide()
 
         def maximize(self):
-            if MAXED[0]:
-                main.restore()
-            else:
-                main.maximize()
+            if FULL[0]:
+                main.toggle_fullscreen()
+                FULL[0] = False
+            max_window(main, not MAXED[0])
             MAXED[0] = not MAXED[0]
             save_win()
             return MAXED[0]
@@ -1656,7 +1699,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
             def big(*_):
                 if x is not None:
                     try:
-                        win.maximize()
+                        max_window(win, True)
                     except Exception:  # noqa: BLE001
                         pass
             win.events.closed += gone
@@ -1680,7 +1723,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
 
         def win_max(self, on):
             w = webview.active_window()
-            w.maximize() if on else w.restore()
+            max_window(w, bool(on))
 
         def win_close(self):
             webview.active_window().destroy()
@@ -1778,7 +1821,6 @@ def run_native(port, start_hidden=True, open_flyout=False):
         VISIBLE[0] = True
         main.show()
         main.restore()
-        MAXED[0] = False
         for w in list(EXTRA):
             try:
                 w.restore()
@@ -1937,7 +1979,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
                 FULL[0] = True
             elif sv2.get('max') and not start_hidden:
                 time.sleep(0.6)
-                main.maximize()
+                max_window(main, True)
                 MAXED[0] = True
         except Exception:  # noqa: BLE001
             pass
