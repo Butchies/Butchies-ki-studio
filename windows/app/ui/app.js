@@ -605,7 +605,7 @@ function sunoPrepare(caption, lyrics) {
   const tags = txt.split(/\s*,\s*/).filter((x) => x.length > 1);
   const seen = new Set(); const out = [];
   [...tags, ...L.extra.flatMap((e) => e.split(/\s*,\s*/))].forEach((s) => { const k = Object.keys(TAG_EN).find((q) => q.toLowerCase() === s.toLowerCase()); const v = k ? TAG_EN[k] : s; if (!seen.has(v.toLowerCase())) { seen.add(v.toLowerCase()); out.push(v); } });
-  r.caption = out.join(", ").slice(0, 900); r.lyrics = L.lyrics; r.language = sunoLang(L.lyrics, c);
+  r.caption = out.join(", ").slice(0, 900); r.extra = L.extra; r.lyrics = L.lyrics; r.language = sunoLang(L.lyrics, c);
   return r;
 }
 function modelCaption(caption, gender) {
@@ -691,11 +691,27 @@ $("#muGo").onclick = async () => {
   const body = { caption: $("#muCaption").value, lyrics: $("#muLyrics").value, duration: +$("#muLen").value, language: "de", instrumental: $("#muInstr").classList.contains("on") };
   if (custom) Object.assign(body, { gender: $("#muGender").value, ref: $("#muRef").value, weird: +$("#muWeird").value, influence: +$("#muInfl").value, exclude: $("#muExcl").value.trim() });
   if (custom) Object.assign(body, { title: $("#muTitle").value, bpm: +$("#muBpm").value || null, key: $("#muKey").value, timesig: +$("#muSig").value || null, seed: $("#muSeed").value === "" ? null : +$("#muSeed").value, variants: $("#muVar").classList.contains("on") ? 2 : 1 });
-  { const sp = sunoPrepare(body.caption, body.lyrics); body.caption = sp.caption || body.caption; body.lyrics = sp.lyrics; if (sp.language) body.language = sp.language;
+  const rawCap = body.caption; let spExtra = [];
+  { const sp = sunoPrepare(body.caption, body.lyrics); body.caption = sp.caption || body.caption; body.lyrics = sp.lyrics; spExtra = sp.extra || []; if (sp.language) body.language = sp.language;
     if (sp.instrumental) body.instrumental = true;
     if (sp.bpm && !body.bpm) body.bpm = sp.bpm; if (sp.key && !body.key) body.key = sp.key; if (sp.timesig && !body.timesig) body.timesig = sp.timesig;
     if (sp.duration) body.duration = sp.duration;
     $("#muMsg").textContent = "Übergeben: " + [sp.bpm && sp.bpm + " BPM", sp.key, Math.floor(body.duration / 60) + ":" + String(body.duration % 60).padStart(2, "0") + " Länge", "Sprache " + (body.language || "de")].filter(Boolean).join(" · "); }
+  // KI-Aufbereitung (lokales Sprachmodell auf dem Mini-PC): formt lange Suno-Prompts in saubere ACE-Step-Felder um; Liedtext bleibt unberührt
+  if (rawCap.length > 100 && !body.task) {
+    $("#muMsg").textContent = "Die KI bereitet deinen Prompt für ACE-Step vor …";
+    try {
+      const r = await mini("/api/music/prepare", { caption: rawCap, lyrics: body.lyrics }); const f = r.fields || {};
+      if (r.ai && f.caption) {
+        const ex = (spExtra || []).filter((e) => !f.caption.toLowerCase().includes(e.toLowerCase()));
+        body.caption = f.caption + (ex.length ? ", " + ex.join(", ") : "");
+        if (f.bpm) body.bpm = f.bpm; if (f.key) body.key = f.key; if (f.timesig) body.timesig = f.timesig; if (f.duration) body.duration = f.duration;
+        if (f.language && !/^(de|en)$/.test(body.language || "")) body.language = f.language;
+        if (f.instrumental && !String(body.lyrics).trim()) body.instrumental = true;
+        $("#muMsg").textContent = "KI-Aufbereitung: " + [body.bpm && body.bpm + " BPM", body.key, Math.floor(body.duration / 60) + ":" + String(body.duration % 60).padStart(2, "0"), "Sprache " + (body.language || "de")].filter(Boolean).join(" · ");
+      }
+    } catch (e) { /* ohne KI: Regeln reichen */ }
+  }
   body.caption = modelCaption(body.caption, body.gender);
   const pcMusic = NATIVE() && S.cfg.gpu_music !== false && S.music_ready && !body.ref && !body.exclude && (body.weird === undefined || body.weird === 50) && (body.influence === undefined || body.influence === 50);
   if (pcMusic) {

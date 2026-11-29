@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.3"
+VERSION = "0.7.4"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2161,6 +2161,60 @@ def opt_plan(findings, hw):
         return rule, "Regelbasierter Vorschlag (die KI-Antwort war nicht lesbar).", "regeln"
 
 
+MUSIC_RULES = ("Du bereitest Prompts für das Musikmodell ACE-Step 1.5 vor. Eingabe ist ein Prompt im Suno-Stil (Stilbeschreibung, oft mit BPM, Tonart, Länge und Anweisungen) und optional Liedtext. "
+              "Regeln von ACE-Step: Die Caption ist eine kommagetrennte Stil-Beschreibung oder ein natürlicher englischer Text: Genre, Stimmung, Instrumente, Klangfarbe, Produktion, Gesangsmerkmale (Geschlecht, hauchig, Falsett …), Tempo-Gefühl, Struktur-Hinweise (z. B. building intro, euphoric drop). "
+              "BPM, Tonart, Taktart und Länge gehören NICHT in die Caption, sondern in eigene Felder. Caption auf Englisch, höchstens 600 Zeichen, keine Widersprüche, keine Anweisungen wie 'strict target'. "
+              "Antworte ausschließlich mit JSON: {\"caption\": \"...\", \"bpm\": Zahl oder null, \"key\": \"z. B. D Minor\" oder \"\", \"timesig\": 2|3|4|6 oder null, \"duration\": Sekunden oder null, \"language\": \"de\"|\"en\"|... oder \"\", \"instrumental\": true|false}. "
+              "Erfinde nichts, was nicht im Prompt steht; BPM muss zum Stil passen.")
+
+
+def music_prepare(caption, lyrics):
+    """Die lokale KI formt einen Suno-Prompt in saubere ACE-Step-Felder um. Nur Felder, kein Liedtext (der bleibt unangetastet)."""
+    if DRYRUN or not LLAMA.healthy():
+        return None
+    user = "Prompt:\n" + str(caption)[:2000] + ("\n\nLiedtext (nur zur Spracherkennung):\n" + str(lyrics)[:600] if lyrics else "")
+    try:
+        with ACTIVITY:
+            conn = http.client.HTTPConnection("127.0.0.1", LLAMA.port, timeout=120)
+            try:
+                conn.request("POST", "/v1/chat/completions", body=json.dumps({"messages": [{"role": "system", "content": MUSIC_RULES}, {"role": "user", "content": user}],
+                                                                              "temperature": 0.2, "max_tokens": 700, "stream": False}), headers={"Content-Type": "application/json"})
+                raw = conn.getresponse().read()
+            finally:
+                conn.close()
+        text = (json.loads(raw).get("choices") or [{}])[0].get("message", {}).get("content", "")
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+        m = re.search(r"\{.*\}", text, re.S)
+        d = json.loads(m.group(0)) if m else {}
+    except Exception:  # noqa: BLE001
+        return None
+    out = {}
+    cap = re.sub(r"\s+", " ", str(d.get("caption") or "")).strip()
+    if 5 <= len(cap) <= 900:
+        out["caption"] = cap
+    try:
+        b = int(d.get("bpm") or 0)
+        if 30 <= b <= 300:
+            out["bpm"] = b
+    except (TypeError, ValueError):
+        pass
+    if re.fullmatch(r"[A-G][#b]? ?(Major|Minor)", str(d.get("key") or ""), re.I):
+        out["key"] = str(d["key"]).strip().title()
+    if d.get("timesig") in (2, 3, 4, 6):
+        out["timesig"] = d["timesig"]
+    try:
+        du = int(d.get("duration") or 0)
+        if 10 <= du <= 600:
+            out["duration"] = du
+    except (TypeError, ValueError):
+        pass
+    if re.fullmatch(r"[a-z]{2}", str(d.get("language") or "")):
+        out["language"] = d["language"]
+    if d.get("instrumental") is True:
+        out["instrumental"] = True
+    return out or None
+
+
 def song_title(caption, lyrics=""):
     """Automatischer Liedname: erste echte Textzeile, sonst die ersten Wörter der Stilbeschreibung."""
     for line in clean_text(lyrics).splitlines():
@@ -3935,10 +3989,13 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 uninstall_ext(eid)
             return self.send_json({"ok": True})
+        if path == "/api/music/prepare":
+            r = music_prepare(data.get("caption", ""), data.get("lyrics", ""))
+            return self.send_json({"ok": True, "ai": bool(r), "fields": r or {}})
         if path == "/api/music/generate":
             if not ext_installed("music"):
                 return self.error("Bitte zuerst die Erweiterung „Musik (ACE-Step 1.5)“ installieren", 409)
-            caption = clean_text(data.get("caption", ""))[:500]
+            caption = clean_text(data.get("caption", ""))[:900]
             if not caption:
                 return self.error("Bitte den Stil beschreiben (z. B. „deutscher Pop, Sommer, weibliche Stimme, 110 BPM“)")
             lyrics = str(data.get("lyrics", ""))[:4000]
@@ -3949,7 +4006,7 @@ class Handler(BaseHTTPRequestHandler):
             lang = str(data.get("language", "de"))[:5]
             gender = {"f": "female vocals", "m": "male vocals"}.get(str(data.get("gender", "")))
             if gender and gender not in caption:
-                caption = (caption + ", " + gender)[:500]
+                caption = (caption + ", " + gender)[:900]
             task = str(data.get("task", "text2music"))
             if task not in ("text2music", "cover", "repaint", "extend"):
                 task = "text2music"
