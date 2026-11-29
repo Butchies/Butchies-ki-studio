@@ -1154,7 +1154,7 @@ $$("[data-lc]").forEach((b) => b.onclick = async () => { try { await navigator.c
 
 function muOpen(e) {
   try { localStorage.setItem("bks-mu-eng", e); } catch (er) { /* */ }
-  $("#muEngine").value = e; $("#muLanding").hidden = true; $("#muStudio").hidden = false;
+  $("#muEngine").value = e; $("#muLanding").hidden = true; $("#muStudio").hidden = false; muRestore(e);
   $("#engName").textContent = e === "yue" ? "YuE2 – Studio" : "ACE-Step 1.5 – Studio";
   document.body.dataset.mu = e;
   $$("[data-aceonly]").forEach((x) => x.hidden = e === "yue");
@@ -1241,3 +1241,27 @@ $("#spdGo").onclick = async () => {
   out.innerHTML = `<b>Ergebnis (15 s Musik):</b> Grafikkarte ${res.pcErr ? "Fehler: " + esc(res.pcErr) : f(res.pc)} · Mini-PC ${res.miniErr ? "Fehler: " + esc(res.miniErr) : f(res.mini)}<br>${verdict}<br><span style="font-size:12px">Hinweis: Die erste Messung enthält das Laden der Modelle; ein zweiter Lauf zeigt den Normalwert.</span>`;
   btn.disabled = false;
 };
+
+// Musik-Studio: letzte Eingaben je Programm merken und beim nächsten Öffnen wiederherstellen
+const MU_F = ["muCaption", "muLyrics", "muTitle", "muBpm", "muKey", "muSig", "muSeed", "muWeird", "muInfl", "muGender", "muLen", "muExcl"];
+const muDone = {};
+function muSave() {
+  try {
+    const e = $("#muEngine").value, o = {}; MU_F.forEach((id) => { const el = $("#" + id); if (el) o[id] = el.value; });
+    o.instr = $("#muInstr").classList.contains("on"); o.var = $("#muVar").classList.contains("on");
+    const mb = document.querySelector("#muMode button.on"); o.mode = mb ? mb.dataset.m : "";
+    localStorage.setItem("bks-mu-f-" + e, JSON.stringify(o));
+  } catch (er) { /* */ }
+}
+function muRestore(e) {
+  if (muDone[e]) return; muDone[e] = true;
+  let o = null; try { o = JSON.parse(localStorage.getItem("bks-mu-f-" + e) || "null"); } catch (er) { /* */ }
+  if (!o) return;
+  MU_F.forEach((id) => { const el = $("#" + id); if (el && o[id] !== undefined) { el.value = o[id]; el.dispatchEvent(new Event("input")); } });
+  if (typeof drawChips === "function") { try { drawChips(); } catch (er) { /* */ } }
+  if (!!o.instr !== $("#muInstr").classList.contains("on")) $("#muInstr").click();
+  if (!!o.var !== $("#muVar").classList.contains("on")) $("#muVar").click();
+  if (o.mode) { const mb = document.querySelector('#muMode button[data-m="' + o.mode + '"]'); if (mb && !mb.classList.contains("on")) mb.click(); }
+}
+{ let tm = 0; const sv = () => { clearTimeout(tm); tm = setTimeout(muSave, 400); };
+  ["input", "change", "click"].forEach((ev) => $("#muStudio").addEventListener(ev, sv)); $("#muGo").addEventListener("click", muSave, true); }
