@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.13'
+VERSION = '0.7.14'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -884,6 +884,13 @@ class Handler(BaseHTTPRequestHandler):
             if 'autostart' in data and ACTIONS.get('autostart'):
                 ACTIONS['autostart'](bool(data['autostart']))
             return self._send(200, {'ok': True, 'config': {k: CFG.get(k) for k in PUBLIC_KEYS}})
+        if path == '/local/app_check' and method == 'POST':
+            try:
+                best = app_update_check()
+                APP_UPDATE['error'] = ''
+                return self._send(200, {'ok': True, 'latest': best[0] if best else '', 'state': APP_UPDATE.get('state', ''), 'error': ''})
+            except Exception as e:  # noqa: BLE001
+                return self._send(200, {'ok': False, 'latest': '', 'error': str(e)[:200]})
         if path == '/local/app_update' and method == 'POST':
             def go():
                 try:
@@ -1133,7 +1140,7 @@ def app_update_loop():
         return
     time.sleep(30)
     while True:
-        wait = 6 * 3600
+        wait = 3600
         if CFG.get('auto_update', True):
             try:
                 best = app_update_check()

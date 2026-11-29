@@ -46,7 +46,7 @@ function go(v) {
   $$(".side .snav[data-go]").forEach((x) => x.classList.toggle("on", x.dataset.go === v));
   $$(".view").forEach((e) => e.classList.toggle("on", e.id === "v-" + v));
   $("#barTitle").textContent = v === "chat" ? (curChat()?.title || "Neuer Chat") : TITLES[v];
-  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(); } if (v === "tokens") renderCmp(); if (v === "music") loadMusic();
+  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(true); } if (v === "tokens") renderCmp(); if (v === "music") loadMusic();
   requestAnimationFrame(drawAll);
 }
 $$("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
@@ -641,7 +641,8 @@ setInterval(() => { const j = (S.st && S.st.job) || {}; if (lastJobName && !j.ru
 // ---------------------------------------------------------------- Updates
 function vt(v) { const n = String(v || "0").match(/\d+/g) || [0]; return n.slice(0, 3).map(Number).concat([0, 0, 0]).slice(0, 3); }
 function vNewer(a, b) { const x = vt(a), y = vt(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; }
-async function loadUpdates() {
+async function loadUpdates(force) {
+  if (force) { try { const r = await local("/app_check", {}); S.appUpd = Object.assign({}, S.appUpd, { latest: r.latest || "", error: r.error || "" }); } catch (e) { /* */ } try { await mini("/api/updates/check", {}); await new Promise((r) => setTimeout(r, 2500)); } catch (e) { /* */ } }
   const au = S.appUpd || {}, wu = { cur: S.appVer || S.ver || "", latest: au.latest || "", state: au.state || "" };
   try {
     const d = await mini("/api/updates"); const newer = d.app_latest && vNewer(d.app_latest, d.app); S.updLatest = newer ? d.app_latest : ""; const ll = d.llama_latest && d.llama && d.llama_latest !== d.llama;
@@ -650,7 +651,7 @@ async function loadUpdates() {
       <span>Ubuntu-Pakete<br><span class="v">${d.apt == null ? "unbekannt" : d.apt === 0 ? "keine offen" : d.apt + " verfügbar"}</span></span>${d.apt ? '<button class="btn sm" data-up="all">Installieren</button>' : '<span class="tag ok">aktuell</span>'}
       <span>Windows-Programm<br><span class="v">${esc(wu.cur)}${wu.latest ? " → " + esc(wu.latest) : ""}</span></span>${wu.latest ? `<button class="btn sm pri" data-wup>${wu.state === "lädt" || wu.state === "installiert" ? "wird installiert …" : "Jetzt aktualisieren"}</button>` : '<span class="tag ok">aktuell</span>'}
       <span>Update-Sperre<br><span class="v">ältere Versionen werden nie installiert</span></span><span class="tag ok">an</span>`;
-    $("#updBox").innerHTML = html; $("#updList").innerHTML = `<div class="upd">${html}</div>`;
+    $("#updBox").innerHTML = html + (au.error ? `<span class="muted" style="font-size:12px">Prüfung: ${esc(au.error)}</span>` : ""); $("#updList").innerHTML = `<div class="upd">${html}</div>`;
     $$("[data-wup]").forEach((b) => b.onclick = async () => { try { await local("/app_update", {}); toast("Windows-Programm wird aktualisiert – es startet gleich neu."); } catch (e) { toast(e.message); } });
     $$("[data-up]").forEach((b) => b.onclick = async () => { try { await mini(b.dataset.up === "app" ? "/api/app/update" : "/api/updates/run", { llama: true }); toast("Update gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
   } catch (e) { $("#updBox").innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
@@ -721,7 +722,7 @@ $("#tokLast").onclick = () => { if (S.lastAnswer) { $("#cOut").textContent = Mat
 
 // ---------------------------------------------------------------- Einstellungen
 function openSet(sec) { $("#setDlg").showModal(); showSec(sec || "allg"); fillSettings(); }
-function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(); if (sec === "tools") loadTools(); }
+function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(true); if (sec === "tools") loadTools(); }
 $$(".set nav .snav").forEach((b) => b.onclick = () => showSec(b.dataset.s));
 $("#openSettings").onclick = () => openSet("allg"); $("#designBtn").onclick = () => openSet("design"); $("#setDone").onclick = () => $("#setDlg").close();
 $("#quitBtn").onclick = () => playBye();
