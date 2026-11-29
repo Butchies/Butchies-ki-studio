@@ -611,3 +611,11 @@ input[type=range]{width:100%}
 .tagbar{margin-bottom:10px}
 .tagbar button{border:1px solid var(--line,#d6e0ee);background:transparent;border-radius:999px;padding:4px 12px;cursor:pointer;color:inherit;font:inherit;font-size:12.5px;white-space:nowrap;flex:0 0 auto}
 .tagbar button.on{background:var(--a,#1c7be0);color:#fff;border-color:transparent}
+
+#muCaption,#muLyrics,#muExcl{white-space:pre-wrap!important;overflow-wrap:anywhere;word-break:break-word;overflow-x:hidden}
+.stylebox{max-width:100%}
+.chips.scroll button{max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.ctxmenu{position:fixed;z-index:10000;background:var(--card,#fff);border:1px solid var(--line,#d6e0ee);border-radius:10px;box-shadow:0 8px 24px rgba(20,50,90,.25);padding:5px;display:flex;flex-direction:column;min-width:170px}
+.ctxmenu button{text-align:left;background:none;border:0;padding:7px 12px;border-radius:7px;cursor:pointer;font:inherit;color:inherit}
+.ctxmenu button:hover:not(:disabled){background:rgba(40,120,220,.12)}
+.ctxmenu button:disabled{opacity:.4;cursor:default}

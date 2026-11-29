@@ -622,8 +622,8 @@ let chipPool = [];
 function shuffleChips() { chipPool = ALL_TAGS.slice().sort(() => Math.random() - 0.5); drawChips(); }
 function drawChips() {
   const cur = tagList().map((s) => s.toLowerCase());
-  const shown = [...new Set([...tagList(), ...chipPool.slice(0, 14)])];
-  $("#muChips").innerHTML = shown.map((s) => `<button class="${cur.includes(s.toLowerCase()) ? "on" : ""}">${esc(s)}</button>`).join("");
+  const chipShown = [...new Set([...tagList().filter((s) => s.length <= 30), ...chipPool.slice(0, 14)])];
+  $("#muChips").innerHTML = chipShown.map((s) => `<button class="${cur.includes(s.toLowerCase()) ? "on" : ""}">${esc(s)}</button>`).join("");
   $$("#muChips button").forEach((b) => b.onclick = () => { const l = tagList(), i = l.findIndex((s) => s.toLowerCase() === b.textContent.toLowerCase()); if (i >= 0) l.splice(i, 1); else l.push(b.textContent); setTags(l); });
 }
 $("#muShuffle").onclick = shuffleChips;
@@ -975,3 +975,22 @@ $("#netGo").onclick = async () => {
   } catch (e) { m.textContent = "Test fehlgeschlagen – Mini-PC erreichbar?"; }
   b.disabled = false;
 };
+
+// ---- Rechtsklick-Menü für Eingabefelder (Ausschneiden / Kopieren / Einfügen / Alles auswählen)
+document.addEventListener("contextmenu", (e) => {
+  const el = e.target.closest("input, textarea"); const sel = String(getSelection() || "");
+  if (!el && !sel) return; e.preventDefault();
+  document.querySelectorAll(".ctxmenu").forEach((m) => m.remove());
+  const editable = el && !el.readOnly && !el.disabled && !["checkbox", "radio", "range", "button"].includes(el.type);
+  const selText = el && typeof el.selectionStart === "number" ? el.value.slice(el.selectionStart, el.selectionEnd) : sel;
+  const m = document.createElement("div"); m.className = "ctxmenu";
+  const add = (l, on, f) => { const b = document.createElement("button"); b.textContent = l; b.disabled = !on; b.onclick = async () => { m.remove(); try { await f(); } catch (x) { toast("Zwischenablage gesperrt – bitte Strg+V benutzen"); } }; m.appendChild(b); };
+  const ins = (txt) => { el.focus(); el.setRangeText(txt, el.selectionStart, el.selectionEnd, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); };
+  if (editable) add("Ausschneiden", !!selText, async () => { await navigator.clipboard.writeText(selText); ins(""); });
+  add("Kopieren", !!selText, () => navigator.clipboard.writeText(selText));
+  if (editable) add("Einfügen", true, async () => ins(await navigator.clipboard.readText()));
+  if (el) add("Alles auswählen", true, () => { el.focus(); el.select(); });
+  document.body.appendChild(m);
+  m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 6) + "px"; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 6) + "px";
+  setTimeout(() => document.addEventListener("mousedown", function h(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("mousedown", h); } }), 0);
+});
