@@ -1274,7 +1274,7 @@ function muRestore(e) {
   ["input", "change", "click"].forEach((ev) => $("#muStudio").addEventListener(ev, sv)); $("#muGo").addEventListener("click", muSave, true); }
 
 // Zeichenzähler wie bei Suno: Stil höchstens 1000, Liedtext höchstens 5000 Zeichen
-[["muCaption", 1000], ["muLyrics", 5000]].forEach(([id, max]) => {
+[["muCaption", 1000], ["muLyrics", 6000]].forEach(([id, max]) => {
   const el = $("#" + id); if (!el) return; const c = document.createElement("small"); c.className = "muted"; c.style.cssText = "display:block;text-align:right;margin-top:2px";
   el.insertAdjacentElement("afterend", c); const f = () => { c.textContent = el.value.length + " / " + max; c.style.color = el.value.length >= max ? "var(--bad,#d33)" : ""; };
   el.addEventListener("input", f); f(); new MutationObserver(f).observe(el, { attributes: true }); setInterval(f, 1500);

@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.33'
+VERSION = '0.8.34'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1336,13 +1336,13 @@ class Handler(BaseHTTPRequestHandler):
             if not yue_ready():
                 return self._send(400, {'ok': False, 'error': 'YuE2 ist noch nicht eingerichtet (Einstellungen → Grafikkarte-Helfer)'})
             o = data.get('opts') or {}
-            return self._send(200, {'ok': run_gjob('Song (YuE2)', yue_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:5000],
+            return self._send(200, {'ok': run_gjob('Song (YuE2)', yue_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:6000],
                                                    max(10, min(360, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
         if path == '/local/music_song':
             if not music_ready():
                 return self._send(400, {'ok': False, 'error': 'Musik auf der Grafikkarte ist nicht eingerichtet'})
             o = data.get('opts') or {}
-            return self._send(200, {'ok': run_gjob('Song', music_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:5000],
+            return self._send(200, {'ok': run_gjob('Song', music_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:6000],
                                                    max(10, min(600, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
         if path == '/local/gpu_image':
             prompt = str(data.get('prompt', '')).strip()[:1000]
