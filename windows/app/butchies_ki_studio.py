@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.6'
+VERSION = '0.8.7'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1532,7 +1532,13 @@ def run_native(port, start_hidden=True, open_flyout=False):
             except Exception:  # noqa: BLE001
                 return -1
 
-    main = webview.create_window(APP_NAME, url, width=1400, height=900, min_size=(760, 520), js_api=Api(),
+    mw, mh = 1400, 900                 # Startgröße: passt immer in den Bildschirm (ca. 80 % davon)
+    try:
+        sc0 = webview.screens[0]
+        mw, mh = max(760, min(1400, int(sc0.width * 0.8))), max(520, min(900, int(sc0.height * 0.78)))
+    except Exception:  # noqa: BLE001
+        pass
+    main = webview.create_window(APP_NAME, url, width=mw, height=mh, min_size=(760, 520), js_api=Api(),
                                  hidden=start_hidden, background_color='#f3f7fc', text_select=True,
                                  frameless=True, easy_drag=False)
 
@@ -1540,7 +1546,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
         scs = list(webview.screens)
         if 0 <= i < len(scs):
             sc = scs[i]
-            w, h = min(1400, sc.width - 80), min(900, sc.height - 120)
+            w, h = min(1400, int(sc.width * 0.8)), min(900, int(sc.height * 0.78))
             main.resize(w, h)
             main.move(sc.x + (sc.width - w) // 2, sc.y + (sc.height - h) // 2)
     fw, fh = 400, 470
