@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.10'
+VERSION = '0.7.11'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -912,7 +912,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {'ok': False, 'error': 'Musik auf der Grafikkarte ist nicht eingerichtet'})
             o = data.get('opts') or {}
             return self._send(200, {'ok': run_gjob('Song', music_song, str(data.get('caption', ''))[:500], str(data.get('lyrics', ''))[:4000],
-                                                   max(10, min(300, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
+                                                   max(10, min(600, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
         if path == '/local/gpu_image':
             prompt = str(data.get('prompt', '')).strip()[:1000]
             if not prompt or not gpu_ready():

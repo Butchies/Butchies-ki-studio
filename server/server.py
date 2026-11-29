@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.11"
+VERSION = "0.6.12"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -3662,7 +3662,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error("Bitte den Stil beschreiben (z. B. „deutscher Pop, Sommer, weibliche Stimme, 110 BPM“)")
             lyrics = str(data.get("lyrics", ""))[:4000]
             try:
-                duration = max(10, min(300, int(data.get("duration", 120))))
+                duration = max(10, min(600, int(data.get("duration", 120))))
             except (TypeError, ValueError):
                 duration = 120
             lang = str(data.get("language", "de"))[:5]

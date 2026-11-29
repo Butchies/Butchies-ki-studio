@@ -843,3 +843,5 @@ $("#conBtn").onclick = () => { $("#conHost").textContent = ((S.st && S.st.host) 
 $("#conForm").onsubmit = (e) => { e.preventDefault(); const v = $("#conIn").value.trim(); $("#conIn").value = ""; conRun(v); };
 $("#conIn").onkeydown = (e) => { if (e.key === "ArrowUp" && conIdx > 0) { conIdx--; e.target.value = conHist[conIdx]; e.preventDefault(); } if (e.key === "ArrowDown") { conIdx = Math.min(conHist.length, conIdx + 1); e.target.value = conHist[conIdx] || ""; e.preventDefault(); } };
 $$("#conQuick [data-c]").forEach((b) => b.onclick = () => conRun(b.dataset.c));
+
+{ const f = () => { const v = +$("#muLen").value; $("#muLenV").textContent = Math.floor(v / 60) + ":" + String(v % 60).padStart(2, "0"); }; $("#muLen").addEventListener("input", f); f(); }
