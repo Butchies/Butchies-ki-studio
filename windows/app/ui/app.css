@@ -626,3 +626,6 @@ input[type=range]{width:100%}
 .orisk{background:rgba(31,157,87,.14);color:#1f9d57;border-radius:999px;padding:1px 8px;margin-left:6px}.orisk.mid{background:rgba(217,138,0,.16);color:#b87400}
 .oact{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.obrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;font-size:12.5px}
 .oact[hidden]{display:none!important}
+
+#updBanner{position:fixed;right:18px;bottom:18px;z-index:9000;display:flex;gap:12px;align-items:center;background:var(--card,#fff);border:1px solid var(--line,#d6e0ee);border-radius:14px;padding:10px 14px;box-shadow:0 12px 34px rgba(20,50,90,.25);font-size:13px}
+#updBanner[hidden]{display:none}

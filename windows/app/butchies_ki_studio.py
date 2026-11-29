@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.0'
+VERSION = '0.8.1'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1044,6 +1044,7 @@ class Handler(BaseHTTPRequestHandler):
                         app_update_install(*best)
                 except Exception as e:  # noqa: BLE001
                     APP_UPDATE['error'] = str(e)[:200]
+                    APP_UPDATE['state'] = ''
             threading.Thread(target=go, daemon=True).start()
             return self._send(200, {'ok': True})
         if path == '/local/wake':
@@ -1285,23 +1286,30 @@ def app_update_install(ver, asset):
 def app_update_loop():
     if os.name != 'nt' or not getattr(sys, 'frozen', False):
         return
-    time.sleep(30)
+    time.sleep(20)
+    since = 0.0
     while True:
-        wait = 3600
+        wait = 1800
         if CFG.get('auto_update', True):
             try:
                 best = app_update_check()
                 APP_UPDATE['error'] = ''
                 if best:
-                    if VISIBLE[0]:
-                        APP_UPDATE['state'] = 'wartet'   # nicht mitten in der Arbeit – sobald das Fenster zu ist
-                        wait = 600
-                    else:
+                    now = time.time()
+                    since = since or now
+                    # Fenster zu -> sofort. Fenster offen -> Hinweis im Programm, nach 5 Minuten (und wenn keine Aufgabe läuft) von selbst.
+                    if not VISIBLE[0] or (now - since > 300 and not GJOB.get('running')):
                         app_update_install(*best)
                         wait = 3600
+                    else:
+                        APP_UPDATE['state'] = 'wartet'
+                        wait = 60
+                else:
+                    since = 0.0
             except Exception as e:  # noqa: BLE001
                 APP_UPDATE['error'] = str(e)[:200]
-                wait = 1800
+                APP_UPDATE['state'] = ''
+                wait = 600
         time.sleep(wait)
 
 

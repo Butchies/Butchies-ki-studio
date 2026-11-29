@@ -58,6 +58,7 @@ async function poll() {
   try {
     const d = await local("/state");
     S.gpuReady = d.gpu_ready; S.gjob = d.gjob; renderGpu();
+    S.appUpd = d.app_update || S.appUpd; updBanner();
     S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.fast = d.fast; S.music_ready = d.music_ready; S.ver = d.version; S.appVer = d.app_version; S.appUpd = d.app_update || {};
     if (d.online && d.logged_in === false) showGate(d.needs_password ? "setup" : "login");
     else if (!d.online && !S.st) showGate("offline");
@@ -1033,3 +1034,11 @@ document.addEventListener("click", async (e) => {
     else { if (!(await ask("Die KI sucht aus der festen Liste aus und wendet es an. Vorher wird automatisch ein Backup angelegt; zurückspielen geht jederzeit.", "KI optimiert"))) return; const ids = await optPlan(t); if (!ids.length) toast("Die KI sieht nichts zu ändern"); else await optApply(t, ids, "KI-Optimierung"); }
   } catch (x) { toast(x.message); } finally { b.disabled = false; }
 });
+
+function updBanner() {
+  const u = S.appUpd || {}; let b = document.getElementById("updBanner");
+  const show = !!u.latest && u.state !== "installiert";
+  if (!show) { if (b) b.hidden = true; return; }
+  if (!b) { b = document.createElement("div"); b.id = "updBanner"; b.innerHTML = '<span></span><button class="btn sm pri">Jetzt aktualisieren</button>'; document.body.appendChild(b); b.querySelector("button").onclick = async () => { b.querySelector("button").disabled = true; try { await local("/app_update", {}); toast("Update läuft – das Programm startet gleich neu."); } catch (e) { toast(e.message); } }; }
+  b.hidden = false; b.firstChild.textContent = "Neue Version " + u.latest + " ist da" + (u.state === "lädt" ? " – wird geladen …" : " – wird in wenigen Minuten von selbst installiert");
+}
