@@ -601,3 +601,4 @@ input[type=range]{width:100%}
 .stylebox { width: 100%; max-width: 100%; box-sizing: border-box; overflow: hidden; }
 .stylebox textarea { width: 100%; box-sizing: border-box; }
 .stylebox .chips.scroll { max-width: 100%; min-width: 0; }
+.netbox[hidden]{display:none!important}
