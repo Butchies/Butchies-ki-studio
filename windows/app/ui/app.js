@@ -555,45 +555,59 @@ const TAG_EN = { "Deutscher Pop": "German pop", "Schlager": "German schlager", "
 const TAG_DE = Object.assign(Object.fromEntries(Object.entries(TAG_EN).map(([d, e]) => [e.toLowerCase(), d])), { "female singer": "Sängerin", "male singer": "Sänger" });
 const MALE = /\b(male|man|men|männer\w*|männlich\w*|mann)\b/i, FEMALE = /\b(female|woman|women|frauen\w*|weiblich\w*|frau)\b/i;
 
-// ---- Suno-Prompts für ACE-Step aufbereiten (Stil-Text, Struktur-Tags im Text, BPM/Tonart/Länge, Sprache)
-const SEC = [[/pre[- ]?chorus|prechorus|build[- ]?up|riser|lift/i, "[verse]"], [/chorus|hook|refrain|drop/i, "[chorus]"], [/verse|strophe/i, "[verse]"], [/bridge|break(down)?|middle 8/i, "[bridge]"], [/intro|opening/i, "[intro]"], [/outro|ending|fade|end\b/i, "[outro]"], [/instrumental|solo|interlude|inst\b|guitar|synth|beat/i, "[instrumental]"]];
+// ---- Suno-Prompts für ACE-Step aufbereiten (nach den offiziellen ACE-Step-1.5-Regeln)
+// Struktur-Tags bleiben erhalten ([Pre-Chorus], [Build], [Drop], [Guitar Solo] …), kurze Zusätze nach EINEM Bindestrich bleiben
+// im Tag, lange Gesangs-/Klangbeschreibungen wandern in den Stil-Text. BPM/Tonart/Länge gehen nur als Parameter weiter.
+const TAGFIX = [[/^pre[- ]?chorus/i, "Pre-Chorus"], [/^(post[- ]?chorus)/i, "Chorus"], [/^chorus|^hook|^refrain/i, "Chorus"], [/^verse|^strophe/i, "Verse"], [/^bridge|^middle 8/i, "Bridge"],
+  [/^intro/i, "Intro"], [/^outro|^end(ing)?$/i, "Outro"], [/^build[- ]?up|^riser/i, "Build"], [/^build/i, "Build"], [/^drop/i, "Drop"], [/^break ?down|^breakdown/i, "Breakdown"],
+  [/^instrumental( break)?$|^inst$/i, "Instrumental"], [/^fade[- ]?out/i, "Fade Out"], [/^silence/i, "Silence"], [/^interlude/i, "Instrumental"]];
 function sunoLyrics(raw) {
   const extra = []; const out = [];
+  const tagOf = (inner) => {
+    const parts = inner.split(/\s[-–—]\s|\s*[:|]\s*/); const head = parts[0].trim(); const desc = parts.slice(1).join(", ").trim();
+    const hit = TAGFIX.find((t) => t[0].test(head));
+    let name;
+    if (hit) { const num = head.match(/\b(\d)\b/); name = hit[1] + (num && /Verse|Chorus|Bridge/.test(hit[1]) ? " " + num[1] : ""); }
+    else name = head.replace(/\b\w/g, (c) => c.toUpperCase());
+    let keep = "";
+    if (desc) { if (desc.split(/\s+/).length <= 3 && !/,/.test(desc)) keep = " - " + desc.toLowerCase(); else extra.push(desc); }
+    return "[" + name + keep + "]";
+  };
   String(raw || "").replace(/\r/g, "").split("\n").forEach((ln) => {
-    const m = ln.trim().match(/^\[(.+?)\]$/);
-    if (m) {
-      const inner = m[1]; const hit = SEC.find((s) => s[0].test(inner));
-      const rest = inner.split(/\s[-–—]\s|:|\|/).slice(1).join(",").trim();              // z. B. "Verse 1 - female vocals, soft"
-      if (rest) extra.push(rest);
-      out.push(hit ? hit[1] : "[verse]"); return;
-    }
-    if (/^\(.*\)$/.test(ln.trim()) && /(guitar|synth|drum|beat|solo|pad|bass|fx)/i.test(ln)) return;   // Regieanweisungen wie "(guitar solo)"
+    const t = ln.trim(); const m = t.match(/^\[(.+?)\]$/);
+    if (m) { out.push(tagOf(m[1])); return; }
+    const d = t.match(/^\((.*(guitar|synth|drum|beat|solo|pad|bass|fx|piano|strings|break|build|drop).*)\)$/i);   // Regieanweisung "(guitar solo)" -> Tag
+    if (d) { out.push(tagOf(d[1])); return; }
     out.push(ln.replace(/\s+$/, ""));
   });
   return { lyrics: out.join("\n").replace(/\n{3,}/g, "\n\n").trim(), extra };
 }
 function sunoLang(lyrics, caption) {
-  const en = (String(lyrics).toLowerCase().match(/\b(the|you|and|i|my|your|we|love|in|of|to|me|it|is|with|this)\b/g) || []).length;
-  const de = (String(lyrics).toLowerCase().match(/\b(und|ich|du|der|die|das|nicht|mit|ein|ist|wir|mein|dein|zu|auf|es)\b/g) || []).length + (/[äöüß]/i.test(lyrics) ? 3 : 0);
+  const text = String(lyrics).replace(/\[[^\]]*\]/g, " ").toLowerCase();
+  const en = (text.match(/\b(the|you|and|i|my|your|we|love|in|of|to|me|it|is|with|this|all|like|that)\b/g) || []).length;
+  const de = (text.match(/\b(und|ich|du|der|die|das|nicht|mit|ein|ist|wir|mein|dein|zu|auf|es|im|den|von)\b/g) || []).length + (/[äöüß]/i.test(text) ? 3 : 0);
   if (en + de < 4) return /german|deutsch/i.test(caption) ? "de" : /english|englisch/i.test(caption) ? "en" : "";
-  return en > de * 1.3 ? "en" : "de";
+  return en > de * 1.3 ? "en" : de > en * 1.3 ? "de" : "";
 }
 function sunoPrepare(caption, lyrics) {
-  let c = String(caption || ""); const r = { bpm: null, key: "", duration: 0, instrumental: false };
-  let m = c.match(/(\d{2,3})\s*bpm/i); if (m) r.bpm = +m[1];
-  m = c.match(/\b([A-G][#b♯♭]?)\s*(major|minor|maj|min|dur|moll)\b/i); if (m) r.key = m[1].toUpperCase().replace("♯", "#") + " " + (/min|moll/i.test(m[2]) ? "minor" : "major");
+  const c = String(caption || ""); const r = { bpm: null, key: "", duration: 0, instrumental: false, timesig: null };
+  let m = c.match(/(\d{2,3})\s*bpm/i); if (m && +m[1] >= 30 && +m[1] <= 300) r.bpm = +m[1];
+  m = c.match(/\b([A-G][#b♯♭]?)\s*(major|minor|maj|min|dur|moll)\b/i); if (m) r.key = m[1][0].toUpperCase() + m[1].slice(1).replace("♯", "#").replace("♭", "b") + " " + (/min|moll/i.test(m[2]) ? "Minor" : "Major");
+  m = c.match(/\b([2-9])\/(4|8)\b/); if (m) r.timesig = +m[1];
   m = c.match(/\b(\d{1,2}):([0-5]\d)\b/); if (m) r.duration = +m[1] * 60 + +m[2];
   else { m = c.match(/(\d+(?:[.,]\d+)?)\s*(?:min(?:ute)?s?|minuten)\b/i); if (m) r.duration = Math.round(parseFloat(m[1].replace(",", ".")) * 60); }
   r.duration = r.duration >= 10 && r.duration <= 600 ? r.duration : 0;
   if (/\b(instrumental|no vocals|without vocals|ohne gesang)\b/i.test(c) && !String(lyrics || "").trim()) r.instrumental = true;
   const L = sunoLyrics(lyrics);
-  // Stil-Text: in Stichworte zerlegen, Zahlen/Anweisungen entfernen, deutsche Chips übersetzen, kurz halten
-  const parts = c.replace(/\b\d{2,3}\s*bpm\b/gi, ",").replace(/\b[A-G][#b♯♭]?\s*(major|minor|maj|min|dur|moll)\b/gi, ",").replace(/\b\d{1,2}:[0-5]\d\b/g, ",")
-    .split(/[,;\n]|\.\s+|\s[–—-]\s/).map((s) => s.trim().replace(/^(and|with|plus|und|mit)\s+/i, "").replace(/\.$/, "")).filter((s) => s && s.length > 2 && !/^(strict|target|length|duration|dauer|länge|make sure|keep|ensure|no more than|exactly)\b/i.test(s));
-  const tags = [];
-  [...parts, ...L.extra].forEach((s) => { const k = Object.keys(TAG_EN).find((q) => q.toLowerCase() === s.toLowerCase()); let v = k ? TAG_EN[k] : s; if (v.length > 70) v = v.split(/\s+/).slice(0, 9).join(" "); if (!tags.some((x) => x.toLowerCase() === v.toLowerCase())) tags.push(v); });
-  let out = []; let n = 0; for (const s of tags) { if (n + s.length > 330) break; out.push(s); n += s.length + 2; }
-  r.caption = out.join(", "); r.lyrics = L.lyrics; r.language = sunoLang(L.lyrics, c);
+  // Stil-Text bleibt natürlicher Text: nur Metadaten und Anweisungen an die Länge entfernen, nichts zerhacken
+  const sentences = c.replace(/\r/g, "").split(/\n|(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean)
+    .filter((x) => !/^(strict|target|length|duration|dauer|länge|make sure|keep|ensure|no more than|exactly|the song must|must be)\b/i.test(x) || /\b(vocal|synth|drum|bass|guitar|piano)\b/i.test(x));
+  let txt = sentences.join(", ").replace(/\b\d{2,3}\s*bpm\b/gi, "").replace(/\b[A-G][#b♯♭]?\s*(major|minor|maj|min|dur|moll)\b/gi, "").replace(/\b\d{1,2}:[0-5]\d\b/g, "")
+    .replace(/\b\d+\s*\/\s*(4|8)\b/g, "").replace(/\b(strict(ly)?\s+)?(target|length|duration)[^,.;]*/gi, "").replace(/[.;]+\s*/g, ", ").replace(/(\s*,){2,}/g, ",").replace(/^[\s,]+|[\s,]+$/g, "").replace(/\s{2,}/g, " ");
+  const tags = txt.split(/\s*,\s*/).filter((x) => x.length > 1);
+  const seen = new Set(); const out = [];
+  [...tags, ...L.extra.flatMap((e) => e.split(/\s*,\s*/))].forEach((s) => { const k = Object.keys(TAG_EN).find((q) => q.toLowerCase() === s.toLowerCase()); const v = k ? TAG_EN[k] : s; if (!seen.has(v.toLowerCase())) { seen.add(v.toLowerCase()); out.push(v); } });
+  r.caption = out.join(", ").slice(0, 900); r.lyrics = L.lyrics; r.language = sunoLang(L.lyrics, c);
   return r;
 }
 function modelCaption(caption, gender) {
@@ -602,7 +616,7 @@ function modelCaption(caption, gender) {
   if (gender === "m") tags = tags.filter((s) => !FEMALE.test(s)).filter((s) => !/\bmale vocals?\b/i.test(s));
   if (gender === "f") tags.unshift("female vocals", "female singer");
   if (gender === "m") tags.unshift("male vocals", "male singer");
-  return tags.join(", ").slice(0, 480);
+  return tags.join(", ").slice(0, 900);
 }
 function songTags(x) { return clean(x.caption).split(",").map((s) => s.trim()).filter((s) => s && s.length < 28).slice(0, 6).map((s) => TAG_DE[s.toLowerCase()] || s); }
 const COVERS = {};
@@ -626,11 +640,6 @@ document.addEventListener("play", (e) => { document.querySelectorAll("audio").fo
 const clean = (t) => String(t || "").replace(/```\w*/g, "").trim();
 async function loadMusic() {
   let d; try { d = await mini("/api/music"); } catch (e) { $("#muMsg").textContent = e.message; return; }
-  { const sp = sunoPrepare(body.caption, body.lyrics); body.caption = sp.caption || body.caption; body.lyrics = sp.lyrics; if (sp.language) body.language = sp.language;
-    if (sp.instrumental) body.instrumental = true;
-    if (sp.bpm && !body.bpm) body.bpm = sp.bpm; if (sp.key && !body.key) body.key = sp.key;
-    if (sp.duration) { body.duration = sp.duration; $("#muMsg").textContent = "Aus dem Prompt übernommen: " + (sp.bpm ? sp.bpm + " BPM · " : "") + (sp.key ? sp.key + " · " : "") + Math.floor(sp.duration / 60) + ":" + String(sp.duration % 60).padStart(2, "0") + " Länge" + " · Sprache " + (body.language || "de"); } }
-  body.caption = modelCaption(body.caption, body.gender);
   const pcMusic = NATIVE() && S.cfg.gpu_music !== false && S.music_ready;
   $("#muGo").disabled = !d.installed && !pcMusic;
   if (!d.installed && !pcMusic) $("#muMsg").innerHTML = 'Erst einmal die Erweiterung installieren (ca. 5,7 GB, baut sich auf dem Mini-PC selbst): <button class="btn sm pri" id="muInst">Musik installieren</button>';
@@ -684,6 +693,12 @@ $("#muGo").onclick = async () => {
   const body = { caption: $("#muCaption").value, lyrics: $("#muLyrics").value, duration: +$("#muLen").value, language: "de", instrumental: $("#muInstr").classList.contains("on") };
   if (custom) Object.assign(body, { gender: $("#muGender").value, ref: $("#muRef").value, weird: +$("#muWeird").value, influence: +$("#muInfl").value, exclude: $("#muExcl").value.trim() });
   if (custom) Object.assign(body, { title: $("#muTitle").value, bpm: +$("#muBpm").value || null, key: $("#muKey").value, timesig: +$("#muSig").value || null, seed: $("#muSeed").value === "" ? null : +$("#muSeed").value, variants: $("#muVar").classList.contains("on") ? 2 : 1 });
+  { const sp = sunoPrepare(body.caption, body.lyrics); body.caption = sp.caption || body.caption; body.lyrics = sp.lyrics; if (sp.language) body.language = sp.language;
+    if (sp.instrumental) body.instrumental = true;
+    if (sp.bpm && !body.bpm) body.bpm = sp.bpm; if (sp.key && !body.key) body.key = sp.key; if (sp.timesig && !body.timesig) body.timesig = sp.timesig;
+    if (sp.duration) body.duration = sp.duration;
+    $("#muMsg").textContent = "Übergeben: " + [sp.bpm && sp.bpm + " BPM", sp.key, Math.floor(body.duration / 60) + ":" + String(body.duration % 60).padStart(2, "0") + " Länge", "Sprache " + (body.language || "de")].filter(Boolean).join(" · "); }
+  body.caption = modelCaption(body.caption, body.gender);
   const pcMusic = NATIVE() && S.cfg.gpu_music !== false && S.music_ready && !body.ref && !body.exclude && (body.weird === undefined || body.weird === 50) && (body.influence === undefined || body.influence === 50);
   if (pcMusic) {
     $("#muGo").disabled = true;
