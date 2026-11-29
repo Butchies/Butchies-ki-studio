@@ -499,6 +499,7 @@ async function loadExt() {
   try { S.ext = (await mini("/api/ext")).ext; } catch (e) { $("#extCards").innerHTML = `<div class="card muted">${esc(e.message)}</div>`; return; }
   $("#extCards").innerHTML = S.ext.filter((x) => x.id !== "yue" && x.id !== "vision").map((x) => `<div class="card ext ${x.speed === "coming_soon" ? "soon" : ""}"><div class="eic"><svg><use href="#${EXT_ICON[x.id] || "i-plug"}"/></svg></div><h2>${esc(x.name)}</h2><p>${esc(x.desc || "")}</p><div class="foot">${x.speed === "coming_soon" ? '<span class="tag">Kommt später</span>' : x.installed ? `<span class="tag ok">installiert</span><button class="btn sm" data-rm="${x.id}">Entfernen</button>` : `<button class="btn sm pri" data-in="${x.id}">Installieren</button>`}<span class="muted" style="font-size:12px">${x.size_gb ? de(x.size_gb) + " GB" : ""}</span></div></div>`).join("")
 ;
+  loadGit();
   $$("[data-in]").forEach((b) => b.onclick = async () => { try { await mini("/api/ext/install", { id: b.dataset.in }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
   $$("[data-rm]").forEach((b) => b.onclick = async () => { if (!(await ask("Erweiterung entfernen?", "Entfernen", true))) return; try { await mini("/api/ext/remove", { id: b.dataset.rm }); loadExt(); } catch (e) { toast(e.message); } });
 }
@@ -1147,3 +1148,17 @@ $$("#muEngines .eng").forEach((b) => b.onclick = () => {
 });
 $("#muHelp").onclick = () => { if (!$("#muGuide").open) $("#muGuide").showModal(); };
 $("#muGuideOk").onclick = () => { $("#muGuide").close(); try { localStorage.setItem("bks-mu-guide", "1"); } catch (e) { /* */ } };
+
+async function loadGit() {
+  const c = $("#gitCard"); let d; try { d = await mini("/api/git/info"); } catch (e) { c.hidden = true; return; }
+  if (!d.installed) { c.hidden = true; return; }
+  c.hidden = false;
+  c.innerHTML = `<h2>Eigenes GitHub (intern, offline)<span class="sub">${d.running ? "läuft" : "gestoppt"}</span></h2>
+   <div class="kv2"><div><small>Adresse (im Heimnetz)</small><b><a href="${esc(d.url)}" target="_blank" style="color:var(--a)">${esc(d.url)}</a></b></div><div><small>Benutzer</small><b>${esc(d.user)}</b></div>
+   <div><small>Passwort</small><b id="gitPw" style="user-select:text">${esc(d.password)}</b></div><div><small>API-Token (für Programme)</small><b id="gitTok" style="user-select:text;word-break:break-all">${esc(d.token)}</b></div></div>
+   <p class="muted" style="font-size:12.5px">Per Link und API erreichst du den Server von jedem Gerät im Heimnetz: <code>${esc(d.url)}/api/v1/…</code> mit dem Token. Swagger-Doku unter <code>${esc(d.url)}/api/swagger</code>.</p>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="gitRepos" class="inp" style="flex:1;min-width:260px" value="Butchies/Butchies-ki-studio" placeholder="GitHub-Projekte, mit Komma getrennt">
+   <button class="btn sm pri" id="gitMirror">Als Offline-Kopie spiegeln</button><button class="btn sm" id="gitCp">Zugang kopieren</button></div><p class="muted" id="gitMsg" style="font-size:12.5px;margin:8px 0 0"></p>`;
+  $("#gitMirror").onclick = async () => { $("#gitMsg").textContent = "Spiegle …"; try { const r = await mini("/api/git/mirror", { repos: $("#gitRepos").value.split(",").map((x) => x.trim()).filter(Boolean) }); $("#gitMsg").textContent = r.results.map((x) => x.repo + ": " + (x.ok ? "ok" + (x.error ? " (" + x.error + ")" : "") : "Fehler " + (x.error || ""))).join(" · "); } catch (e) { $("#gitMsg").textContent = e.message; } };
+  $("#gitCp").onclick = async () => { try { await navigator.clipboard.writeText(`URL: ${d.url}\nBenutzer: ${d.user}\nPasswort: ${d.password}\nToken: ${d.token}`); toast("Zugang kopiert."); } catch (e) { toast("Kopieren nicht möglich."); } };
+}

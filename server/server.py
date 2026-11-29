@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.5"
+VERSION = "0.7.6"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1539,6 +1539,9 @@ EXTENSIONS = [
     {"id": "ghidra", "name": "Ghidra für REA (Programme genauer zerlegen)",
      "desc": "Gibt REA den Ghidra-Dekompiler dazu (Java 21 + Ghidra). Erst „Programme analysieren“ installieren.",
      "size_gb": 0.5, "speed": ""},
+    {"id": "git", "name": "Eigenes GitHub (Gitea, offline)",
+     "desc": "Interner Git-Server im Heimnetz für deine Projekte: Quellcode, Releases und Downloads, ohne Internet nutzbar, mit Zugriff per Link und API. Projekte von GitHub lassen sich als Offline-Kopie spiegeln.",
+     "size_gb": 0.1, "speed": ""},
     {"id": "video", "name": "Videos erzeugen",
      "desc": "Kommt später. Ohne starke Grafikkarte würde ein kurzer Clip Stunden dauern.",
      "size_gb": 0, "speed": "coming_soon"},
@@ -2359,13 +2362,129 @@ def render_song(sid, caption, lyrics, duration, language, opts=None):
     log("Song fertig: %s (%d s Rechenzeit)" % (caption[:60], meta["seconds"]))
 
 
+GIT_PORT = 3000
+GIT_USER = "butchiesgit"
+GIT_PROC = [None]
+
+
+def git_paths():
+    d = ext_path("git")
+    return {"dir": d, "bin": os.path.join(d, "gitea"), "data": os.path.join(d, "data"), "ini": os.path.join(d, "data", "custom", "conf", "app.ini"),
+            "acc": os.path.join(d, "zugang.json")}
+
+
+def git_env():
+    P = git_paths()
+    return dict(os.environ, HOME=P["dir"], GITEA_WORK_DIR=P["data"], GITEA_CUSTOM=os.path.join(P["data"], "custom"), USER=GIT_USER, LOGNAME=GIT_USER)
+
+
+def git_run(args, timeout=120):
+    P = git_paths()
+    r = subprocess.run(["runuser", "-u", GIT_USER, "--", P["bin"]] + args + ["--config", P["ini"], "--work-path", P["data"]],
+                       capture_output=True, text=True, timeout=timeout, env=git_env())
+    return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+
+def git_secret(kind):
+    P = git_paths()
+    r = subprocess.run(["runuser", "-u", GIT_USER, "--", P["bin"], "generate", "secret", kind], capture_output=True, text=True, timeout=30, env=git_env())
+    return r.stdout.strip()
+
+
+def git_account():
+    try:
+        with open(git_paths()["acc"], encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def git_start():
+    if DRYRUN or not ext_installed("git"):
+        return
+    if GIT_PROC[0] and GIT_PROC[0].poll() is None:
+        return
+    P = git_paths()
+    GIT_PROC[0] = subprocess.Popen(["runuser", "-u", GIT_USER, "--", P["bin"], "web", "--config", P["ini"], "--work-path", P["data"]],
+                                   stdout=open(os.path.join(DATA_DIR, "git.log"), "ab"), stderr=subprocess.STDOUT, env=git_env(), start_new_session=True)
+    log("Interner Git-Server gestartet (Port %d)" % GIT_PORT)
+
+
+def git_stop():
+    p = GIT_PROC[0]
+    if p and p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    GIT_PROC[0] = None
+
+
+def git_api(method, path, body=None):
+    acc = git_account()
+    req = urllib.request.Request("http://127.0.0.1:%d/api/v1%s" % (GIT_PORT, path), method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": "token " + acc.get("token", ""), "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def install_git():
+    if DRYRUN:
+        raise RuntimeError("Git-Server-Installation ist im Testmodus deaktiviert.")
+    P = git_paths()
+    os.makedirs(P["data"], exist_ok=True)
+    git_stop()
+    JOB.progress(3, "Suche Gitea …")
+    tag, name, url = github_asset("go-gitea/gitea", [[lambda n: re.fullmatch(r"gitea-[\d.]+-linux-amd64", n) is not None]])
+    if not url:
+        raise RuntimeError("Gitea-Programm nicht gefunden (Internet nötig)")
+    tmp = P["bin"] + ".neu"
+    download(url, tmp, lambda frac, done, total: JOB.progress(5 + 60 * frac, "Lade Gitea %s: %s / %s" % (tag, gb(done), gb(total))))
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, P["bin"])
+    JOB.progress(70, "Lege Benutzer und Ordner an …")
+    if subprocess.run(["id", GIT_USER], capture_output=True).returncode != 0:
+        subprocess.run(["useradd", "-r", "-m", "-d", P["dir"], "-s", "/bin/bash", GIT_USER], check=True)
+    for sub in ("custom/conf", "repositories", "log"):
+        os.makedirs(os.path.join(P["data"], sub), exist_ok=True)
+    subprocess.run(["chown", "-R", GIT_USER + ":" + GIT_USER, P["dir"]], check=True)
+    os.chmod(P["bin"], 0o755)
+    sec, tok, jwt = git_secret("SECRET_KEY"), git_secret("INTERNAL_TOKEN"), git_secret("JWT_SECRET")
+    ini = ("APP_NAME = Butchies Git\nRUN_USER = %(u)s\nRUN_MODE = prod\n\n[server]\nHTTP_ADDR = 0.0.0.0\nHTTP_PORT = %(p)d\nDISABLE_SSH = true\nOFFLINE_MODE = true\nLFS_START_SERVER = false\n\n"
+           "[database]\nDB_TYPE = sqlite3\nPATH = %(d)s/gitea.db\n\n[repository]\nROOT = %(d)s/repositories\n\n[log]\nMODE = file\nROOT_PATH = %(d)s/log\n\n"
+           "[security]\nINSTALL_LOCK = true\nSECRET_KEY = %(s)s\nINTERNAL_TOKEN = %(t)s\n\n[oauth2]\nJWT_SECRET = %(j)s\n\n"
+           "[service]\nDISABLE_REGISTRATION = true\nREQUIRE_SIGNIN_VIEW = true\n\n[mirror]\nDEFAULT_INTERVAL = 8h\n\n[api]\nENABLE_SWAGGER = true\n") % {
+               "u": GIT_USER, "p": GIT_PORT, "d": P["data"], "s": sec, "t": tok, "j": jwt}
+    with open(P["ini"], "w", encoding="utf-8") as f:
+        f.write(ini)
+    subprocess.run(["chown", "-R", GIT_USER + ":" + GIT_USER, P["dir"]], check=True)
+    JOB.progress(80, "Lege Administrator an …")
+    pw = secrets.token_urlsafe(12)
+    rc, out = git_run(["admin", "user", "create", "--admin", "--username", "butchies", "--password", pw, "--email", "butchies@local", "--must-change-password=false"])
+    if rc != 0 and "already exists" not in out:
+        raise RuntimeError("Gitea-Administrator konnte nicht angelegt werden: " + out[-300:])
+    rc, token = git_run(["admin", "user", "generate-access-token", "--username", "butchies", "--token-name", "api-" + str(int(time.time())), "--scopes", "all", "--raw"])
+    token = token.strip().splitlines()[-1] if token.strip() else ""
+    with open(P["acc"], "w", encoding="utf-8") as f:
+        json.dump({"user": "butchies", "password": pw, "token": token}, f)
+    os.chmod(P["acc"], 0o600)
+    ext_mark("git", {"version": tag})
+    JOB.progress(92, "Starte Git-Server …")
+    git_start()
+    JOB.progress(99, "Fertig – erreichbar unter Port %d" % GIT_PORT)
+
+
 INSTALLERS = {"vision": install_vision, "stt": install_stt, "tts": install_tts,
-              "images": install_images, "rea": install_rea, "music": install_music, "ghidra": install_ghidra}
+              "images": install_images, "rea": install_rea, "music": install_music, "ghidra": install_ghidra, "git": install_git}
 
 
 def uninstall_ext(eid):
     if eid == "vision":
         VISION.stop()
+    if eid == "git":
+        git_stop()
     shutil.rmtree(ext_path(eid), ignore_errors=True)
     log("Erweiterung entfernt: " + eid)
 
@@ -3574,6 +3693,13 @@ class Handler(BaseHTTPRequestHandler):
             repo, ref = studio_update_source()
             return self.send_json({"ok": True, "git": local_git_info(), "host": socket.gethostname(),
                                    "user": CONFIG.get("username") or "butchies", "repo": repo, "ref": ref})
+        if path == "/api/git/info":
+            if not self.session():
+                return self.error("Bitte anmelden", 401)
+            acc = git_account()
+            up = bool(GIT_PROC[0] and GIT_PROC[0].poll() is None)
+            return self.send_json({"ok": True, "installed": ext_installed("git"), "running": up, "url": "http://%s:%d" % (self.headers.get("Host", "").split(":")[0] or socket.gethostname(), GIT_PORT),
+                                   "user": acc.get("user", ""), "password": acc.get("password", ""), "token": acc.get("token", "")})
         if path == "/api/logs":
             if not self.session():
                 return self.error("Bitte anmelden", 401)
@@ -4002,6 +4128,22 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 uninstall_ext(eid)
             return self.send_json({"ok": True})
+        if path == "/api/git/mirror":
+            if not self.session():
+                return self.error("Bitte anmelden", 401)
+            if not ext_installed("git"):
+                return self.error("Der interne Git-Server ist nicht installiert", 409)
+            repos = [str(r).strip() for r in (data.get("repos") or ["Butchies/Butchies-ki-studio"]) if re.fullmatch(r"[\w.-]+/[\w.-]+", str(r).strip())][:20]
+            res = []
+            for r in repos:
+                try:
+                    git_api("POST", "/repos/migrate", {"clone_addr": "https://github.com/%s.git" % r, "repo_name": r.split("/")[1], "mirror": True, "service": "github", "private": True, "repo_owner": "butchies"})
+                    res.append({"repo": r, "ok": True})
+                except urllib.error.HTTPError as e:
+                    res.append({"repo": r, "ok": e.code == 409, "error": "gibt es schon" if e.code == 409 else "HTTP %d" % e.code})
+                except Exception as e:  # noqa: BLE001
+                    res.append({"repo": r, "ok": False, "error": str(e)[:120]})
+            return self.send_json({"ok": True, "results": res})
         if path == "/api/music/prepare":
             r = music_prepare(data.get("caption", ""), data.get("lyrics", ""))
             return self.send_json({"ok": True, "ai": bool(r), "fields": r or {}})
@@ -4415,6 +4557,8 @@ def main():
     threading.Thread(target=update_check_thread, daemon=True).start()
     if ext_installed("vision"):
         VISION.start()
+    if ext_installed("git"):
+        git_start()
     threading.Thread(target=sleep_thread, daemon=True).start()
     if CONFIG.get("opt_governor") and not DRYRUN:
         opt_governor_apply(CONFIG["opt_governor"])
