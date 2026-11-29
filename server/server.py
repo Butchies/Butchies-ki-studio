@@ -48,7 +48,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.23"
+VERSION = "0.7.24"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2285,7 +2285,7 @@ def render_yue(sid, caption, lyrics, duration, opts):
     os.makedirs(SONGS, exist_ok=True)
     started = time.time()
     o = opts or {}
-    caption = clean_text(caption).strip(" „“”\"'")[:1000]
+    caption = clean_text(caption).strip(" „“”\"'")[:4000]
     with tempfile.TemporaryDirectory(prefix=".song-", dir=SONGS) as work:
         req = {"style": caption, "lyrics": "" if o.get("instrumental") else lyrics, "duration": float(duration),
                "cot": "full", "output_format": "wav24", "peak_clip": 10}
@@ -4633,7 +4633,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error("Bitte zuerst die Erweiterung „Musik (YuE2)“ installieren", 409)
             if not use_yue and not ext_installed("music"):
                 return self.error("Bitte zuerst die Erweiterung „Musik (ACE-Step 1.5)“ installieren", 409)
-            caption = clean_text(data.get("caption", ""))[:1000]
+            caption = clean_text(data.get("caption", ""))[:4000]
             if not caption:
                 return self.error("Bitte den Stil beschreiben (z. B. „deutscher Pop, Sommer, weibliche Stimme, 110 BPM“)")
             lyrics = str(data.get("lyrics", ""))[:6000]
@@ -4644,7 +4644,7 @@ class Handler(BaseHTTPRequestHandler):
             lang = str(data.get("language", "de"))[:5]
             gender = {"f": "female vocals", "m": "male vocals"}.get(str(data.get("gender", "")))
             if gender and gender not in caption:
-                caption = (caption + ", " + gender)[:1000]
+                caption = (caption + ", " + gender)[:4000]
             task = str(data.get("task", "text2music"))
             if task not in ("text2music", "cover", "repaint", "extend"):
                 task = "text2music"

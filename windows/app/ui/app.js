@@ -46,7 +46,7 @@ function go(v) {
   $$(".side .snav[data-go]").forEach((x) => x.classList.toggle("on", x.dataset.go === v));
   $$(".view").forEach((e) => e.classList.toggle("on", e.id === "v-" + v));
   $("#barTitle").textContent = v === "chat" ? (curChat()?.title || "Neuer Chat") : TITLES[v];
-  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(true); } if (v === "tokens") renderCmp(); if (v === "music") { try { if (!localStorage.getItem("bks-mu-guide")) setTimeout(() => { if (!$("#muGuide").open) $("#muGuide").showModal(); }, 300); } catch (e) { /* */ } } if (v === "music") { let le = ""; try { le = localStorage.getItem("bks-mu-eng") || ""; } catch (e) { /* */ } if (le === "ace" || le === "yue") muOpen(le); else { $("#muStudio").hidden = true; $("#muLanding").hidden = false; loadMusic(); } }
+  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(true); } if (v === "tokens") renderCmp(); if (v === "music") { if (!S.cfg.mu_guide) setTimeout(() => { if (!$("#muGuide").open) $("#muGuide").showModal(); }, 300); } if (v === "music") { let le = ""; try { le = localStorage.getItem("bks-mu-eng") || ""; } catch (e) { /* */ } if (le === "ace" || le === "yue") muOpen(le); else { $("#muStudio").hidden = true; $("#muLanding").hidden = false; loadMusic(); } }
   requestAnimationFrame(drawAll);
 }
 $$("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
@@ -636,7 +636,7 @@ function sunoPrepare(caption, lyrics) {
   const tags = txt.split(/\s*,\s*/).filter((x) => x.length > 1);
   const seen = new Set(); const out = [];
   [...tags, ...L.extra.flatMap((e) => e.split(/\s*,\s*/))].forEach((s) => { const k = Object.keys(TAG_EN).find((q) => q.toLowerCase() === s.toLowerCase()); const v = k ? TAG_EN[k] : s; if (!seen.has(v.toLowerCase())) { seen.add(v.toLowerCase()); out.push(v); } });
-  r.caption = out.join(", ").slice(0, 1000); r.extra = L.extra; r.lyrics = L.lyrics; r.language = sunoLang(L.lyrics, c);
+  r.caption = out.join(", ").slice(0, 4000); r.extra = L.extra; r.lyrics = L.lyrics; r.language = sunoLang(L.lyrics, c);
   return r;
 }
 function modelCaption(caption, gender) {
@@ -645,7 +645,7 @@ function modelCaption(caption, gender) {
   if (gender === "m") tags = tags.filter((s) => !FEMALE.test(s)).filter((s) => !/\bmale vocals?\b/i.test(s));
   if (gender === "f") tags.unshift("female vocals", "female singer");
   if (gender === "m") tags.unshift("male vocals", "male singer");
-  return tags.join(", ").slice(0, 1000);
+  return tags.join(", ").slice(0, 4000);
 }
 function songTags(x) { return clean(x.caption).split(",").map((s) => s.trim()).filter((s) => s && s.length < 28).slice(0, 6).map((s) => TAG_DE[s.toLowerCase()] || s); }
 const COVERS = {};
@@ -754,7 +754,7 @@ $("#muGo").onclick = async () => {
     if (!body.instrumental && !tags.some((t) => /vocal|voice|singer/i.test(t))) tags.push(body.gender === "m" ? "male vocal" : "female vocal");
     ex.forEach((x) => tags.push("no " + x));                                                     // … und zusätzlich als Verbot mitgeben
     if (body.timesig) tags.push(body.timesig + "/4"); if (body.bpm) tags.push(body.bpm + " BPM");
-    body.caption = tags.join(", ").slice(0, 1000);
+    body.caption = tags.join(", ").slice(0, 4000);
     if (ex.length) $("#muMsg").textContent = "Ausgeschlossen: " + ex.join(", ");
   }
   body.engine = eng;
@@ -1198,7 +1198,7 @@ function muOpen(e) {
 $$("#muLanding .mubtn").forEach((b) => b.onclick = () => muOpen(b.dataset.e));
 $("#muBack").onclick = () => { $("#muStudio").hidden = true; $("#muLanding").hidden = false; };
 $("#muHelp").onclick = () => { if (!$("#muGuide").open) $("#muGuide").showModal(); };
-$("#muGuideOk").onclick = () => { $("#muGuide").close(); try { localStorage.setItem("bks-mu-guide", "1"); } catch (e) { /* */ } };
+$("#muGuideOk").onclick = () => { $("#muGuide").close(); saveCfg({ mu_guide: true }); };
 
 async function loadGit() {
   const c = $("#gitCard"); let d; try { d = await mini("/api/git/info"); } catch (e) { c.hidden = true; return; }
@@ -1272,8 +1272,8 @@ function muRestore(e) {
 { let tm = 0; const sv = () => { clearTimeout(tm); tm = setTimeout(muSave, 400); };
   ["input", "change", "click"].forEach((ev) => $("#muStudio").addEventListener(ev, sv)); $("#muGo").addEventListener("click", muSave, true); }
 
-// Zeichenzähler wie bei Suno: Stil höchstens 1000, Liedtext höchstens 5000 Zeichen
-[["muCaption", 1000], ["muLyrics", 6000]].forEach(([id, max]) => {
+// Zeichenzähler wie bei Suno: Stil höchstens 4000, Liedtext höchstens 6000 Zeichen
+[["muCaption", 4000], ["muLyrics", 6000]].forEach(([id, max]) => {
   const el = $("#" + id); if (!el) return; const c = document.createElement("small"); c.className = "muted"; c.style.cssText = "display:block;text-align:right;margin-top:2px";
   el.insertAdjacentElement("afterend", c); const f = () => { c.textContent = el.value.length + " / " + max; c.style.color = el.value.length >= max ? "var(--bad,#d33)" : ""; };
   el.addEventListener("input", f); f(); new MutationObserver(f).observe(el, { attributes: true }); setInterval(f, 1500);
