@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.8"
+VERSION = "0.6.9"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2045,7 +2045,14 @@ def render_song(sid, caption, lyrics, duration, language, opts=None):
                     JOB.progress(p_from + (p_to - p_from) * frac, label)
                     time.sleep(2)
                 if proc.returncode:
-                    raise RuntimeError("ACE-Step ist mit Fehler %s beendet – Details in musik.log" % proc.returncode)
+                    try:
+                        with open(logf, "rb") as lf:
+                            lf.seek(0, 2)
+                            lf.seek(max(0, lf.tell() - 600))
+                            tail = " ".join(lf.read().decode("utf-8", "replace").split())[-300:]
+                    except OSError:
+                        tail = ""
+                    raise RuntimeError("ACE-Step ist mit Fehler %s beendet – Details in musik.log. Letzte Zeilen: %s" % (proc.returncode, tail))
         wav = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.endswith(".wav")), None)
         mp3 = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.endswith(".mp3")), None)
         if not wav and not mp3:
