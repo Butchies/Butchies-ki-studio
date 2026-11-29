@@ -4790,7 +4790,7 @@ class Handler(BaseHTTPRequestHandler):
         if code != 0:
             os.remove(wav)
             return self.error("Mastering fehlgeschlagen: " + out[:200], 500)
-        cap, lyr = clean_text(meta.get("caption", ""))[:1000], clean_text(meta.get("lyrics", ""))[:6000]
+        cap, lyr = clean_text(meta.get("caption", ""))[:4000], clean_text(meta.get("lyrics", ""))[:6000]
         rec = {"id": sid, "caption": cap, "title": (str(meta.get("title", "")).strip() or song_title(cap, lyr))[:80],
                "lyrics": lyr, "duration": meta.get("duration", 0), "created": time.time(),
                "seconds": int(meta.get("seconds", 0) or 0), "wav": True, "gpu": str(meta.get("gpu", ""))[:60],
