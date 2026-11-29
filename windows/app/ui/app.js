@@ -46,7 +46,7 @@ function go(v) {
   $$(".side .snav[data-go]").forEach((x) => x.classList.toggle("on", x.dataset.go === v));
   $$(".view").forEach((e) => e.classList.toggle("on", e.id === "v-" + v));
   $("#barTitle").textContent = v === "chat" ? (curChat()?.title || "Neuer Chat") : TITLES[v];
-  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(true); } if (v === "tokens") renderCmp(); if (v === "music") loadMusic();
+  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(true); } if (v === "tokens") renderCmp(); if (v === "music") { try { if (!localStorage.getItem("bks-mu-guide")) setTimeout(() => { if (!$("#muGuide").open) $("#muGuide").showModal(); }, 300); } catch (e) { /* */ } } if (v === "music") loadMusic();
   requestAnimationFrame(drawAll);
 }
 $$("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
@@ -1138,3 +1138,12 @@ async function loadLogs() {
 }
 $("#logReload").onclick = loadLogs;
 $$("[data-lc]").forEach((b) => b.onclick = async () => { try { await navigator.clipboard.writeText($("#" + b.dataset.lc).textContent); toast("Kopiert."); } catch (e) { toast("Kopieren nicht möglich – Text markieren und Strg+C."); } });
+
+$$("#muEngines .eng").forEach((b) => b.onclick = () => {
+  $$("#muEngines .eng").forEach((x) => x.classList.toggle("on", x === b)); $("#muEngine").value = b.dataset.e;
+  if (b.dataset.e === "yue" && !(NATIVE() && S.yue_ready)) $("#muMsg").textContent = "YuE2 ist noch nicht eingerichtet: Einstellungen → Grafikkarte-Helfer → „Musik mit Gesang (YuE2)“ → Einrichten (ca. 4,5 GB).";
+  else if (b.dataset.e === "yue") $("#muMsg").textContent = "YuE2: ein Song dauert mehrere Minuten bis deutlich länger – dafür steht der Gesang mehr im Vordergrund.";
+  else $("#muMsg").textContent = "";
+});
+$("#muHelp").onclick = () => { if (!$("#muGuide").open) $("#muGuide").showModal(); };
+$("#muGuideOk").onclick = () => { $("#muGuide").close(); try { localStorage.setItem("bks-mu-guide", "1"); } catch (e) { /* */ } };
