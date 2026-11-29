@@ -34,6 +34,7 @@ Stand: 29.11.2026 · Windows-App 0.8.47 · Mini-PC-Server 0.7.19 (Datei `VERSION
 - Bild im Chat: lange nichts zu sehen → Übersetzung lief VOR der Anzeige (bis 60 s). Jetzt erscheint die Nachricht sofort, Übersetzung höchstens 20 s; weicht das Programm auf den Mini-PC aus, steht der Grund dabei (App 0.8.47)
 - Mini-PC-Bild »Protokoll prüfen«, aber es gab kein Protokoll → jetzt `/var/lib/butchies-ki/bild.log` + Grund in der Meldung (Server 0.7.19)
 
+- Bild-Auftrag nach »Nochmal versuchen«/↻ landete bei der Text-KI (»Ich kann kein Bild erstellen«) → geht jetzt wieder an das Bildmodell (App 0.8.47)
 ## Wiederkehrende Probleme (hier aufpassen)
 9. **»Fehler 200«** – heißt immer: Server antwortete ok=false ohne Text. Jede ok=false-Antwort braucht ein `error`.
 10. **Speicher auf dem PC** – alles, was Modelle lädt, muss nach getaner Arbeit wieder raus (RUNP/free_runp, SD_IDLE, FAST_IDLE).

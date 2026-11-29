@@ -299,8 +299,15 @@ function wireMsgs() {
   $$("#msgs details.think summary").forEach((sm) => sm.onclick = () => { sm.parentElement.dataset.user = "1"; });
   $$("#msgs [data-copy]").forEach((b) => b.onclick = () => { const art = b.closest(".m-ai"); const m = c.messages[+art.dataset.i]; const bl = codeBlocks(m.content)[+b.dataset.copy]; navigator.clipboard.writeText(bl ? bl.code : ""); toast("Kopiert"); });
   $$("#msgs [data-copymsg]").forEach((b) => b.onclick = () => { navigator.clipboard.writeText(c.messages[+b.dataset.copymsg].content); toast("Kopiert"); });
-  $$("#msgs [data-regen]").forEach((b) => b.onclick = () => { if (S.busy) return; c.messages.splice(+b.dataset.regen); send(null, true); });
-  $$("#msgs [data-retry]").forEach((b) => b.onclick = () => { if (S.busy) return; c.messages.splice(+b.dataset.retry); send(null, true); });
+  // Nochmal/neu erzeugen: war es ein Bild-Auftrag, wieder zum Bildmodell – nicht zur Text-KI („Ich kann kein Bild erstellen“)
+  const redo = (i) => {
+    if (S.busy) return;
+    const u = c.messages[i - 1];
+    if (u && u.role === "user" && /^Bild: /.test(u.content || "")) { c.messages.splice(i - 1); renderChat(); return makeImage(u.content.slice(6)); }
+    c.messages.splice(i); send(null, true);
+  };
+  $$("#msgs [data-regen]").forEach((b) => b.onclick = () => redo(+b.dataset.regen));
+  $$("#msgs [data-retry]").forEach((b) => b.onclick = () => redo(+b.dataset.retry));
   $$("#msgs [data-art]").forEach((b) => b.onclick = () => { const art = b.closest(".m-ai"); const m = c.messages[+art.dataset.i]; const pages = codeBlocks(m.content).filter((x) => /^(html|svg)$/i.test(x.lang) || /^\s*<!doctype html|^\s*<html|^\s*<svg/i.test(x.code)); openPreview(pages); });
 }
 
