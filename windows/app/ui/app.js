@@ -534,6 +534,7 @@ function renderGpu() {
   $("#gpuJobName").textContent = g.error ? "Fehler: " + g.error : g.name; $("#gpuJobPct").textContent = g.running ? g.percent + " %" : ""; $("#gpuJobText").textContent = g.text || ""; blocks($("#gpuJobBlocks"), g.percent || 0);
 }
 $("#fastSetup").onclick = async () => { try { await local("/fast_setup", {}); toast("Schnell-KI wird geladen (ca. 12 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
+$("#yueMini").onclick = async () => { try { await mini("/api/ext/install", { id: "yue" }); toast("Einrichtung auf dem Mini-PC gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } };
 $("#yueSetup").onclick = async () => { try { await local("/yue_setup", {}); toast("YuE2 wird geladen (ca. 4,5 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 $("#musSetup").onclick = async () => { try { await local("/music_setup", {}); toast("Musik wird geladen (ca. 6 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 $("#fluxSetup").onclick = async () => { try { await local("/flux_setup", {}); toast("FLUX.2 klein wird geladen (ca. 6 GB) – Fortschritt in den Einstellungen."); poll(); } catch (e) { toast(e.message); } };
