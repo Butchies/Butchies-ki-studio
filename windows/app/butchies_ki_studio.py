@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.55'
+VERSION = '0.8.56'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -936,8 +936,9 @@ def yue_song(caption, lyrics, duration, language, opts):
             lg.write(('\n== yue-synth  Grafikkarte Vulkan-Nr. %s ==\n' % idx).encode())
             try: gb = float(CFG.get('yue_gb') or 6)
             except Exception: gb = 6.0
-            need = int(float(dur) * 100 + 4096)                            # Tokens, die der Song wirklich braucht – nie mehr, nie weniger
-            seq = max(4096, min(24576, (need + 1023) // 1024 * 1024))
+            # Platzbedarf = Plan (bis 4096) + Liedtext + Gesangs-Token (ca. 50 je Sekunde) + Reserve – nicht mehr (Messung: 180 s ≈ 14,5 k Token statt 24,5 k)
+            need = int(4096 + len(ylyr) / 2.0 + float(dur) * 50 + 1536)
+            seq = max(8192, min(24576, (need + 1023) // 1024 * 1024))
             kv_gb = max(0.3, gb - YUE_QUANTS.get(CFG.get('yue_quant'), 3.81) - 0.6 - 0.8)                               # Grenze minus Modell (ca. 4,4 GB) und Rechenpuffer (ca. 0,8 GB)
             env['YUE_KV_GB'] = '%.2f' % kv_gb                               # darüber legt YuE2 den Zwischenspeicher in den Arbeitsspeicher
             lg.write(('YuE2 Grafikspeicher-Grenze %.1f GB -> Zwischenspeicher bis %.1f GB auf der Grafikkarte, Rest im RAM; --max-seq %d\n' % (gb, kv_gb, seq)).encode())
@@ -949,7 +950,7 @@ def yue_song(caption, lyrics, duration, language, opts):
             base = [str(yue_exe()), '--model', str(mp), '--vae', str(YUE_DIR / 'models' / yf[1]),
                     '--request', rq, '--out', out]
             ts = time.time()
-            for extra in (['--max-seq', str(seq)], []):
+            for extra in (['--max-seq', str(seq)], ['--max-seq', '24576']):
                 p = track(subprocess.Popen(base + extra, cwd=work, env=env, stdout=lg, stderr=subprocess.STDOUT,
                                            creationflags=0x08000000 if os.name == 'nt' else 0))
                 while p.poll() is None:
@@ -960,7 +961,7 @@ def yue_song(caption, lyrics, duration, language, opts):
                     raise RuntimeError('Abgebrochen.')
                 if not p.returncode or os.path.exists(out):
                     break
-                lg.write(b'\n== Wiederholung ohne --max-seq ==\n')
+                lg.write(b'\n== Wiederholung mit vollem Kontext (--max-seq 24576) ==\n')
             lg.close()
             if p.returncode:
                 raise RuntimeError('YuE2 ist mit Fehler %s beendet (Protokoll: %s)' % (p.returncode, HOME / 'musik.log'))
