@@ -1191,3 +1191,19 @@ $("#memFile").onchange = async () => {
   let n = 0; for (const it of items) { try { await mini("/api/workspace", { kind: "memory", action: "save", name: String(it.name).slice(0, 120), text: String(it.text).slice(0, 3000) }); n++; } catch (e) { $("#memMsg").textContent = e.message; break; } }
   $("#memFile").value = ""; if (n) $("#memMsg").textContent = n + " Einträge importiert."; loadMem();
 };
+
+// laufender Song: erscheint oben in „Deine Songs“ mit Fortschritt und Laufzeit
+let muRunSince = 0;
+function renderMuRun() {
+  const box = $("#muRun"); if (!box) return;
+  const g = S.gjob || {}, j = (S.st && S.st.job) || {};
+  let name = "", pct = 0, text = "", where = "", t0 = 0;
+  if (g.running && /^Song/.test(g.name || "")) { name = g.name; pct = g.percent || 0; text = g.text || ""; where = "auf deiner Grafikkarte"; t0 = (g.started || 0) * 1000; }
+  else if (j.running && /^Song/.test(j.name || "")) { name = j.name; pct = j.percent || 0; text = j.text || ""; where = "auf dem Mini-PC"; if (!muRunSince) muRunSince = Date.now(); t0 = muRunSince; }
+  if (!name) { muRunSince = 0; box.hidden = true; return; }
+  const sec = Math.max(0, Math.round((Date.now() - (t0 || Date.now())) / 1000));
+  box.hidden = false;
+  box.innerHTML = `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b>${esc(name)} wird erzeugt …</b><span class="muted" style="font-size:12px">gerechnet ${where} · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} min</span><span style="font-weight:700">${pct} %</span></div><div class="blocks" id="muRunBlocks"></div><div class="muted" style="font-size:12px;margin-top:4px">${esc(text)}</div></div>`;
+  blocks($("#muRunBlocks"), pct);
+}
+setInterval(renderMuRun, 1000);
