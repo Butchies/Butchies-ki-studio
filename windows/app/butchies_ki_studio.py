@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.49'
+VERSION = '0.8.50'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -927,12 +927,11 @@ def yue_song(caption, lyrics, duration, language, opts):
             lg.write(('\n== yue-synth  Grafikkarte Vulkan-Nr. %s ==\n' % idx).encode())
             try: gb = float(CFG.get('yue_gb') or 6)
             except Exception: gb = 6.0
-            budget = int(8192 + max(0.0, gb - 4.8) * 8192)                # ca. 8192 Token je GB; ~1 GB Reserve für Windows/Treiber
-            budget = max(6144, min(24576, budget)) // 1024 * 1024
-            need = int(float(duration) * 100 + 4096)                       # grob: Tokens, die der Song braucht
-            seq = max(need, min(budget, 24576))                            # Länge wird nie gekürzt
-            seq = max(4096, min(24576, seq)) // 1024 * 1024
-            lg.write(('YuE2 Speichergrenze %.1f GB -> --max-seq %d\n' % (gb, seq)).encode())
+            need = int(float(dur) * 100 + 4096)                            # Tokens, die der Song wirklich braucht – nie mehr, nie weniger
+            seq = max(4096, min(24576, (need + 1023) // 1024 * 1024))
+            kv_gb = max(0.3, gb - 4.4 - 0.8)                               # Grenze minus Modell (ca. 4,4 GB) und Rechenpuffer (ca. 0,8 GB)
+            env['YUE_KV_GB'] = '%.2f' % kv_gb                               # darüber legt YuE2 den Zwischenspeicher in den Arbeitsspeicher
+            lg.write(('YuE2 Grafikspeicher-Grenze %.1f GB -> Zwischenspeicher bis %.1f GB auf der Grafikkarte, Rest im RAM; --max-seq %d\n' % (gb, kv_gb, seq)).encode())
             base = [str(yue_exe()), '--model', str(YUE_DIR / 'models' / YUE_FILES[0]), '--vae', str(YUE_DIR / 'models' / YUE_FILES[1]),
                     '--request', rq, '--out', out]
             ts = time.time()

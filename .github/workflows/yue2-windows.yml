@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/yue2-windows.yml'
+      - 'tools/yue_kv_patch.py'
 
 permissions:
   contents: write
@@ -30,6 +31,9 @@ jobs:
 
       - name: Quelltext holen
         run: git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/ServeurpersoCom/yue2.cpp.git src
+
+      - name: Speichergrenze einbauen
+        run: python tools/yue_kv_patch.py src
 
       - name: Bauen
         run: |

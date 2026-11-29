@@ -48,7 +48,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.22"
+VERSION = "0.7.23"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2254,6 +2254,13 @@ def install_yue():
     if run_streaming(["git", "clone", "--depth", "1", "--recurse-submodules", "--shallow-submodules", YUE_REPO, src], lambda l: None) != 0:
         raise RuntimeError("git clone yue2.cpp fehlgeschlagen")
     bdir = os.path.join(src, "build")
+    try:                                                   # Speichergrenze für den Zwischenspeicher (YUE_KV_GB) einbauen
+        pr = urllib.request.urlopen("https://raw.githubusercontent.com/Butchies/Butchies-ki-studio/main/tools/yue_kv_patch.py", timeout=30).read()
+        pf = os.path.join(ext_path("yue"), "yue_kv_patch.py")
+        open(pf, "wb").write(pr)
+        run_streaming([sys.executable, pf, src], lambda l: None)
+    except Exception as e:
+        print("YuE2-Patch nicht angewendet:", e)
     if run_streaming(["cmake", "-S", src, "-B", bdir, "-DCMAKE_BUILD_TYPE=Release", "-DGGML_VULKAN=ON"], lambda l: None) != 0:
         raise RuntimeError("cmake (yue2.cpp, Vulkan) fehlgeschlagen")
 
