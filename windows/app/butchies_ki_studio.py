@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.73'
+VERSION = '0.8.74'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1939,7 +1939,7 @@ def start_server(port=0):
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     HOME.mkdir(parents=True, exist_ok=True)
-    (HOME / 'studio.port').write_text('%d\n%s' % (srv.server_address[1], QUIT_KEY), encoding='ascii')
+    (HOME / 'studio.port').write_text('%d\n%s\n%d' % (srv.server_address[1], QUIT_KEY, os.getpid()), encoding='ascii')
     return srv.server_address[1]
 
 
@@ -1965,6 +1965,31 @@ def other_instance(action='flyout'):
     except OSError:
         pass
     return True
+
+
+def kill_hung_instance():
+    """Altes Programm hängt (antwortet nicht mehr, Symbol bleibt in der Taskleiste)? Dann beenden, damit nicht zwei laufen."""
+    if os.name != 'nt':
+        return
+    try:
+        import subprocess
+        lines = (HOME / 'studio.port').read_text(encoding='ascii').split()
+        port, pid = int(lines[0]), int(lines[2]) if len(lines) > 2 else 0
+        if not pid or pid == os.getpid():
+            return
+        for _ in range(2):  # kurz warten, falls es nur gerade beschäftigt ist
+            try:
+                with urllib.request.urlopen('http://127.0.0.1:%d/local/ping' % port, timeout=4) as r:
+                    if json.loads(r.read()).get('app') == APP_NAME:
+                        return
+            except (OSError, ValueError):
+                pass
+        out = subprocess.run(['tasklist', '/FI', 'PID eq %d' % pid, '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=10, creationflags=0x08000000).stdout.lower()
+        if Path(sys.executable).name.lower() in out:
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(pid)], capture_output=True, timeout=15, creationflags=0x08000000)
+            time.sleep(1.0)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def quit_running():
@@ -2704,6 +2729,8 @@ def main():
     kill_children_with_me()
     if '--no-window' not in args and other_instance('show' if show else 'flyout'):
         return
+    if '--no-window' not in args:
+        kill_hung_instance()
     port = start_server(port)
     threading.Thread(target=lambda: poll_loop(lambda k, i: POLL_HOOK[0] and POLL_HOOK[0](k, i)), daemon=True).start()
     threading.Thread(target=lambda: GPUS.__setitem__(0, detect_gpus()), daemon=True).start()
