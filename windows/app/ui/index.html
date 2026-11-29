@@ -169,6 +169,15 @@
      <div class="legend" style="margin-top:6px"><label><i style="background:#7c3aed"></i>Empfangen</label><label><i style="background:#38a5f5"></i>Senden</label></div>
     </div>
    </div>
+   <div class="card" id="netCard">
+   <h2>Verbindung<span class="sub" id="netSub">PC ↔ Mini-PC</span></h2>
+   <div class="grid3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+    <div class="stat"><small>Antwortzeit</small><b id="netPing">–</b></div><div class="stat"><small>Schwankung</small><b id="netJit">–</b></div><div class="stat"><small>Verlust</small><b id="netLoss">–</b></div>
+    <div class="stat"><small>Download</small><b id="netDown">–</b></div><div class="stat"><small>Upload</small><b id="netUp">–</b></div><div class="stat"><small>Bewertung</small><b id="netRate">–</b></div>
+   </div>
+   <canvas id="netCv" width="400" height="70" style="width:100%;height:70px;margin-top:10px"></canvas>
+   <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button class="btn sm pri" id="netGo">Geschwindigkeit testen</button><span class="muted" id="netMsg" style="font-size:12px">Live-Antwortzeit läuft ständig mit</span></div>
+  </div>
   </div>
   <div class="col cm">
    <div class="card">
@@ -190,15 +199,6 @@
      <span style="margin-left:auto">Strom geschätzt: <b style="color:var(--text)" id="watt">–</b></span>
     </div>
    </div>
-  </div>
-  <div class="card" id="netCard">
-   <h2>Verbindung<span class="sub" id="netSub">PC ↔ Mini-PC</span></h2>
-   <div class="grid3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-    <div class="stat"><small>Antwortzeit</small><b id="netPing">–</b></div><div class="stat"><small>Schwankung</small><b id="netJit">–</b></div><div class="stat"><small>Verlust</small><b id="netLoss">–</b></div>
-    <div class="stat"><small>Download</small><b id="netDown">–</b></div><div class="stat"><small>Upload</small><b id="netUp">–</b></div><div class="stat"><small>Bewertung</small><b id="netRate">–</b></div>
-   </div>
-   <canvas id="netCv" width="400" height="70" style="width:100%;height:70px;margin-top:10px"></canvas>
-   <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button class="btn sm pri" id="netGo">Geschwindigkeit testen</button><span class="muted" id="netMsg" style="font-size:12px">Live-Antwortzeit läuft ständig mit</span></div>
   </div>
   <div class="card vl">
    <h2>Verlauf<span class="sub">seit Programmstart</span></h2>
