@@ -575,3 +575,8 @@ body[data-theme=nacht] .wbar{background:linear-gradient(180deg,#1a2233,#141a28)}
 
 .musicgrid>.card{min-width:0}
 @media (max-width:1000px){.musicgrid{grid-template-columns:minmax(0,1fr)}}
+
+.sact{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+input[type=range]{width:100%}
+#sgDlg{border:1px solid var(--line);border-radius:16px;padding:20px;background:var(--bg2);color:var(--text)}
+#sgDlg::backdrop{background:rgba(20,40,70,.35)}

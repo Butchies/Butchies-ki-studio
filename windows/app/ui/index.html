@@ -263,6 +263,13 @@
      <label class="field">Takt<select id="muSig" class="inp"><option value="">Auto</option><option>4</option><option>3</option><option>6</option><option>2</option></select></label>
      <label class="field">Seed (gleich = reproduzierbar)<input id="muSeed" class="inp" type="number" placeholder="Zufall"></label>
     </div>
+    <div class="muadv">
+     <label class="field">Stimme<select id="muGender" class="inp"><option value="">Egal</option><option value="f">Weiblich</option><option value="m">Männlich</option></select></label>
+     <label class="field">Referenz-Stimme (eigener Song)<select id="muRef" class="inp"><option value="">keine</option></select></label>
+     <label class="field">Experimentierfreude <small id="muWeirdV">50</small><input id="muWeird" type="range" min="0" max="100" value="50"></label>
+     <label class="field">Stil-Treue <small id="muInflV">50</small><input id="muInfl" type="range" min="0" max="100" value="50"></label>
+    </div>
+    <label class="field">Das soll nicht vorkommen (Stile ausschließen)<input id="muExcl" class="inp" placeholder="z. B. Autotune, Schlagzeug-Solo, Rap"></label>
     <label class="row2" style="padding:6px 0"><div>2 Varianten erzeugen<small>doppelte Rechenzeit, du suchst dir die bessere aus</small></div><span class="sw" id="muVar"></span></label>
    </div>
    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
@@ -387,6 +394,11 @@
  </div>
 </dialog>
 
+<dialog id="sgDlg" class="dlg"><form method="dialog" id="sgForm" style="min-width:380px">
+ <h3 id="sgTitle" style="margin:0 0 4px">Song</h3><p class="muted" id="sgSub" style="margin:0 0 12px;font-size:13px"></p>
+ <div id="sgBody"></div>
+ <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" type="button" id="sgNo">Abbrechen</button><button class="btn pri" type="button" id="sgOk">Los</button></div>
+</form></dialog>
 <div class="toast" id="toast" hidden></div>
 <script src="app.js"></script>
 </body></html>

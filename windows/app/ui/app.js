@@ -545,6 +545,7 @@ async function makeImage(prompt) {
 }
 
 // ---------------------------------------------------------------- Musik
+let SONGS = [];
 const clean = (t) => String(t || "").replace(/```\w*/g, "").trim();
 async function loadMusic() {
   let d; try { d = await mini("/api/music"); } catch (e) { $("#muMsg").textContent = e.message; return; }
@@ -556,21 +557,25 @@ async function loadMusic() {
   const songs = d.songs || []; $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
   const favs = JSON.parse(localStorage.getItem("bks-fav") || "[]");
   songs.sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || b.created - a.created);
-  $("#muList").innerHTML = songs.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || clean(x.caption).split(/\s+/).slice(0, 4).join(" "))}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sdel="${x.id}" title="Löschen">✕</button></div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
+  $("#muList").innerHTML = songs.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || clean(x.caption).split(/\s+/).slice(0, 4).join(" "))}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sren="${x.id}" title="Umbenennen">✎</button><button class="btn sm" data-sdel="${x.id}" title="Löschen">✕</button></div><div class="sact"><button class="btn sm" data-sact="cover" data-id="${x.id}">Cover / neuer Stil</button><button class="btn sm" data-sact="extend" data-id="${x.id}">Verlängern</button><button class="btn sm" data-sact="repaint" data-id="${x.id}">Abschnitt neu</button><button class="btn sm" data-sact="reuse" data-id="${x.id}">Stil &amp; Text übernehmen</button></div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
   $$("[data-fav]").forEach((b) => b.onclick = () => { const i = favs.indexOf(b.dataset.fav); i < 0 ? favs.push(b.dataset.fav) : favs.splice(i, 1); localStorage.setItem("bks-fav", JSON.stringify(favs)); loadMusic(); });
+  SONGS = songs; const rs = $("#muRef"), cur = rs.value; rs.innerHTML = '<option value="">keine</option>' + songs.map((x) => `<option value="${x.id}">${esc(x.title || clean(x.caption).slice(0, 30))}</option>`).join(""); rs.value = cur;
+  $$("[data-sren]").forEach((b) => b.onclick = async () => { const x = songs.find((y) => y.id === b.dataset.sren); const t = prompt("Neuer Name für den Song:", x.title || ""); if (t === null) return; await mini("/api/music/rename", { id: x.id, title: t }); loadMusic(); });
+  $$("[data-sact]").forEach((b) => b.onclick = () => songAction(b.dataset.sact, songs.find((y) => y.id === b.dataset.id)));
   $$("[data-sdel]").forEach((b) => b.onclick = async () => { if (!(await ask("Song löschen?", "Löschen", true))) return; await mini("/api/music/delete", { id: b.dataset.sdel }); loadMusic(); });
 }
 $$("#muChips button").forEach((b) => b.onclick = () => { const c = $("#muCaption"); c.value = (c.value ? c.value + ", " : "") + b.textContent; });
 $("#muGo").onclick = async () => {
   const custom = $("#muMode .on").dataset.m === "custom";
   const body = { caption: $("#muCaption").value, lyrics: $("#muLyrics").value, duration: +$("#muLen").value, language: "de", instrumental: $("#muInstr").classList.contains("on") };
+  if (custom) Object.assign(body, { gender: $("#muGender").value, ref: $("#muRef").value, weird: +$("#muWeird").value, influence: +$("#muInfl").value, exclude: $("#muExcl").value.trim() });
   if (custom) Object.assign(body, { title: $("#muTitle").value, bpm: +$("#muBpm").value || null, key: $("#muKey").value, timesig: +$("#muSig").value || null, seed: $("#muSeed").value === "" ? null : +$("#muSeed").value, variants: $("#muVar").classList.contains("on") ? 2 : 1 });
-  const pcMusic = NATIVE() && S.cfg.gpu_music !== false && S.music_ready;
+  const pcMusic = NATIVE() && S.cfg.gpu_music !== false && S.music_ready && !body.ref && !body.exclude && (body.weird === undefined || body.weird === 50) && (body.influence === undefined || body.influence === 50);
   if (pcMusic) {
     $("#muGo").disabled = true;
     try {
       for (let v = 0; v < (body.variants || 1); v++) {
-        try { await local("/music_song", { caption: body.caption, lyrics: body.lyrics, duration: body.duration, language: body.language, opts: { title: body.title || "", instrumental: body.instrumental, bpm: body.bpm, key: body.key, timesig: body.timesig, seed: body.seed } }); }
+        try { await local("/music_song", { caption: body.caption + (body.gender === "f" ? ", female vocals" : body.gender === "m" ? ", male vocals" : ""), lyrics: body.lyrics, duration: body.duration, language: body.language, opts: { title: body.title || "", instrumental: body.instrumental, bpm: body.bpm, key: body.key, timesig: body.timesig, seed: body.seed } }); }
         catch (e) { if (/Spiel/.test(e.message)) { await mini("/api/music/generate", body); $("#muMsg").textContent = "Ein Spiel läuft – der Mini-PC erzeugt den Song (einige Minuten, Fortschritt im Cockpit)."; return; } throw e; }
         for (;;) { await new Promise((r) => setTimeout(r, 1000)); const d = await local("/state"); const g = d.gjob; $("#muMsg").textContent = (body.variants > 1 ? `Variante ${v + 1}: ` : "") + (g.text || "Grafikkarte arbeitet …") + " " + (g.percent || 0) + " %"; if (!g.running) { if (g.error) { if (/Spiel/.test(g.error)) { await mini("/api/music/generate", body); $("#muMsg").textContent = "Ein Spiel läuft – der Mini-PC erzeugt den Song."; return; } throw new Error(g.error); } break; } }
       }
@@ -585,6 +590,26 @@ $$("#muMode button").forEach((b) => b.onclick = () => { $$("#muMode button").for
 $("#muInstr").onclick = () => { $("#muInstr").classList.toggle("on"); $("#muLyrF").hidden = $("#muInstr").classList.contains("on"); };
 $("#muVar").onclick = () => $("#muVar").classList.toggle("on");
 
+$("#muWeird").oninput = () => $("#muWeirdV").textContent = $("#muWeird").value; $("#muInfl").oninput = () => $("#muInflV").textContent = $("#muInfl").value;
+function songAction(kind, x) {
+  const name = x.title || clean(x.caption).slice(0, 30);
+  if (kind === "reuse") { $("#muCaption").value = clean(x.caption); $("#muLyrics").value = clean(x.lyrics); $("#muTitle").value = ""; $("#muMsg").textContent = "Stil und Text von „" + name + "“ übernommen – ändere, was du willst, und erzeuge neu."; window.scrollTo(0, 0); return; }
+  const d = $("#sgDlg"), body = $("#sgBody"); $("#sgSub").textContent = "Ausgangs-Song: " + name;
+  const strength = '<label class="field">Wie stark soll sich der neue Song am Original orientieren? <small id="sgSV">60</small><input id="sgStr" type="range" min="0" max="100" value="60"></label>';
+  if (kind === "cover") { $("#sgTitle").textContent = "Cover / neuer Stil"; body.innerHTML = `<label class="field">Neuer Stil<input id="sgCap" class="inp" value="${esc(clean(x.caption))}"></label>${strength}<label class="row2"><div>Nah am Original bleiben<small>behält Melodie und Aufbau</small></div><span class="sw" id="sgClose"></span></label>`; $("#sgClose").onclick = () => $("#sgClose").classList.toggle("on"); }
+  if (kind === "extend") { $("#sgTitle").textContent = "Song verlängern"; body.innerHTML = '<label class="field">Um wie viele Sekunden?<select id="sgExtra" class="inp"><option>15</option><option selected>30</option><option>60</option><option>90</option><option>120</option></select></label>'; }
+  if (kind === "repaint") { $("#sgTitle").textContent = "Abschnitt neu singen"; body.innerHTML = `<div class="muadv"><label class="field">von Sekunde<input id="sgFrom" class="inp" type="number" min="0" max="${Math.round(x.duration)}" value="0"></label><label class="field">bis Sekunde<input id="sgTo" class="inp" type="number" min="1" max="${Math.round(x.duration)}" value="${Math.min(30, Math.round(x.duration))}"></label></div><label class="field">Neuer Text / Stil für den Abschnitt (optional)<input id="sgCap" class="inp" value="${esc(clean(x.caption))}"></label>`; }
+  const sv = $("#sgStr"); if (sv) sv.oninput = () => $("#sgSV").textContent = sv.value;
+  $("#sgNo").onclick = () => d.close();
+  $("#sgOk").onclick = async () => {
+    const b = { caption: ($("#sgCap") ? $("#sgCap").value : clean(x.caption)), lyrics: clean(x.lyrics), duration: Math.round(x.duration), language: "de", title: name + (kind === "cover" ? " (Cover)" : kind === "extend" ? " (verlängert)" : " (neu)"), task: kind, src: x.id };
+    if (kind === "cover") Object.assign(b, { strength: +$("#sgStr").value / 100, close: $("#sgClose").classList.contains("on") });
+    if (kind === "extend") b.extra = +$("#sgExtra").value;
+    if (kind === "repaint") Object.assign(b, { rstart: +$("#sgFrom").value, rend: +$("#sgTo").value });
+    d.close(); try { await mini("/api/music/generate", b); $("#muMsg").textContent = "Wird auf dem Mini-PC erzeugt – Fortschritt im Cockpit unter „Aufgaben“."; } catch (e) { $("#muMsg").textContent = e.message; }
+  };
+  d.showModal();
+}
 $("#muWrite").onclick = () => { const st = $("#muCaption").value || "fröhlicher deutscher Pop"; go("chat"); newChat(); $("#input").value = `Schreib mir einen deutschen Liedtext (Stil: ${st}) mit [Strophe], [Refrain] und [Bridge]. Nur den Text, ohne Erklärung.`; $("#input").focus(); };
 let lastJobName = "";
 setInterval(() => { const j = (S.st && S.st.job) || {}; if (lastJobName && !j.running && /^Song/.test(lastJobName)) { toast("Song fertig! 🎵"); if ($("#v-music").classList.contains("on")) loadMusic(); } lastJobName = j.running ? j.name : ""; }, 3000);

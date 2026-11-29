@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.6"
+VERSION = "0.6.7"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1893,6 +1893,50 @@ def song_title(caption, lyrics=""):
     return (" ".join(words).capitalize() or "Neuer Song")[:50]
 
 
+def song_audio_path(sid):
+    sid = str(sid or "")
+    if not re.fullmatch(r"[a-f0-9]{24}", sid):
+        return ""
+    for ext in (".wav", ".mp3"):
+        path = os.path.join(SONGS, sid + ext)
+        if os.path.exists(path):
+            return path
+    return ""
+
+
+def song_meta(sid):
+    try:
+        return json.loads(read_file(os.path.join(SONGS, sid + ".json"), "{}"))
+    except ValueError:
+        return {}
+
+
+def suno_request_fields(o):
+    """Suno-artige Regler -> ACE-Step-Felder."""
+    r = {}
+    task = o.get("task") or "text2music"
+    if task == "cover":
+        r["task_type"] = "cover-nofsq" if o.get("close") else "cover"
+        r["audio_cover_strength"] = max(0.0, min(1.0, float(o.get("strength", 0.6))))
+    elif task == "repaint":
+        r["task_type"] = "repaint"
+        r["repainting_start"] = float(o.get("rstart") or 0)
+        r["repainting_end"] = float(o.get("rend") if o.get("rend") not in (None, "") else -1)
+    elif task == "extend":
+        base = float((song_meta(str(o.get("src") or ""))).get("duration") or 0)
+        r["task_type"] = "repaint"
+        r["repainting_start"] = base
+        r["repainting_end"] = base + max(10.0, min(120.0, float(o.get("extra") or 30)))
+        r["duration"] = r["repainting_end"]
+    if o.get("weird") not in (None, ""):          # Weirdness 0-100 -> Temperatur 0.6 … 1.2
+        r["lm_temperature"] = round(0.6 + 0.6 * max(0, min(100, float(o["weird"]))) / 100, 2)
+    if o.get("influence") not in (None, ""):      # Stil-Einfluss 0-100 -> Führung 1 … 4
+        r["lm_cfg_scale"] = round(1.0 + 3.0 * max(0, min(100, float(o["influence"]))) / 100, 2)
+    if o.get("exclude"):
+        r["lm_negative_prompt"] = str(o["exclude"])[:300]
+    return r
+
+
 def song_list():
     try:
         rows = [json.loads(read_file(os.path.join(SONGS, f), "{}")) for f in os.listdir(SONGS) if f.endswith(".json")]
@@ -1919,7 +1963,17 @@ def render_song(sid, caption, lyrics, duration, language, opts=None):
             for k_in, k_out in (("bpm", "bpm"), ("key", "keyscale"), ("timesig", "timesignature"), ("seed", "seed")):
                 if o.get(k_in) not in (None, "", 0):
                     request[k_out] = o[k_in]
+            request.update(suno_request_fields(o))
             json.dump(request, f, ensure_ascii=False)
+        extra_args = []
+        src = song_audio_path(o.get("src"))
+        if o.get("task") in ("cover", "repaint", "extend"):
+            if not src:
+                raise RuntimeError("Der Ausgangs-Song wurde nicht gefunden.")
+            extra_args += ["--src-audio", src]
+        ref = song_audio_path(o.get("ref"))
+        if ref:
+            extra_args += ["--ref-audio", ref]
         env = dict(os.environ, OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))
         logf = os.path.join(DATA_DIR, "musik.log")
         steps = [(5, 45, "Plane Melodie und Text …", ace_bin("ace-lm"), req),
@@ -1927,7 +1981,8 @@ def render_song(sid, caption, lyrics, duration, language, opts=None):
         for p_from, p_to, label, binary, request in steps:
             JOB.progress(p_from, label)
             with open(logf, "ab") as log_handle:
-                proc = subprocess.Popen([binary, "--models", ext_path("music", "models"), "--request", request],
+                proc = subprocess.Popen([binary, "--models", ext_path("music", "models"), "--request", request]
+                                        + (extra_args if binary == ace_bin("ace-synth") else []),
                                         stdout=log_handle, stderr=subprocess.STDOUT, env=env, start_new_session=True)
                 t0 = time.time()
                 while proc.poll() is None:
@@ -3548,7 +3603,21 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 duration = 120
             lang = str(data.get("language", "de"))[:5]
-            opts = {"title": (str(data.get("title", "")).strip() or song_title(caption, lyrics))[:80], "instrumental": bool(data.get("instrumental")),
+            gender = {"f": "female vocals", "m": "male vocals"}.get(str(data.get("gender", "")))
+            if gender and gender not in caption:
+                caption = (caption + ", " + gender)[:500]
+            task = str(data.get("task", "text2music"))
+            if task not in ("text2music", "cover", "repaint", "extend"):
+                task = "text2music"
+            if task != "text2music" and not song_audio_path(data.get("src")):
+                return self.error("Der Ausgangs-Song wurde nicht gefunden")
+            if task == "extend":
+                duration = int(song_meta(str(data.get("src", ""))).get("duration") or 0) + max(10, min(120, int(data.get("extra") or 30)))
+            opts = {"task": task, "src": str(data.get("src", ""))[:24], "ref": str(data.get("ref", ""))[:24],
+                    "strength": data.get("strength", 0.6), "close": bool(data.get("close")), "rstart": data.get("rstart"),
+                    "rend": data.get("rend"), "extra": data.get("extra"), "weird": data.get("weird"),
+                    "influence": data.get("influence"), "exclude": str(data.get("exclude", ""))[:300],
+                    "title": (str(data.get("title", "")).strip() or song_title(caption, lyrics))[:80], "instrumental": bool(data.get("instrumental")),
                     "bpm": data.get("bpm"), "key": str(data.get("key", ""))[:12], "timesig": data.get("timesig"),
                     "seed": data.get("seed")}
             ok = True
@@ -3556,6 +3625,15 @@ class Handler(BaseHTTPRequestHandler):
                 ok = JOB.start("Song: " + (opts["title"] or caption[:40]) + (" (Variante 2)" if vi else ""), render_song, secrets.token_hex(12), caption, lyrics,
                                duration, lang, opts) and ok
             return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
+        if path == "/api/music/rename":
+            sid = str(data.get("id", ""))
+            if not re.fullmatch(r"[a-f0-9]{24}", sid) or not os.path.exists(os.path.join(SONGS, sid + ".json")):
+                return self.error("Song nicht gefunden", 404)
+            meta = song_meta(sid)
+            meta["title"] = str(data.get("title", "")).strip()[:80] or song_title(meta.get("caption", ""), meta.get("lyrics", ""))
+            with open(os.path.join(SONGS, sid + ".json"), "w", encoding="utf-8") as fh:
+                json.dump(meta, fh, ensure_ascii=False)
+            return self.send_json({"ok": True, "title": meta["title"]})
         if path == "/api/music/delete":
             sid = str(data.get("id", ""))
             if not re.fullmatch(r"[a-f0-9]{24}", sid):
