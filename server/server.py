@@ -20,6 +20,7 @@ Umgebungsvariablen (vor allem zum Testen):
 """
 
 import base64
+import collections
 import hashlib
 import ipaddress
 import hmac
@@ -47,7 +48,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.18"
+VERSION = "0.7.19"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2883,6 +2884,7 @@ def generate_image(prompt, steps, name, width, height):
                           "--cfg-scale", "1.0", "-t", threads, "-o", out],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     buf = ""
+    tail = collections.deque(maxlen=40)
     while True:
         ch = p.stdout.read(1)
         if not ch:
@@ -2890,12 +2892,26 @@ def generate_image(prompt, steps, name, width, height):
         if ch in "\r\n":
             if buf:
                 on_line(buf)
+                tail.append(buf)
             buf = ""
         else:
             buf += ch
         ACTIVITY.touch()
-    if p.wait() != 0 or not os.path.exists(out):
-        raise RuntimeError("Bild konnte nicht erzeugt werden (Protokoll prüfen)")
+    rc = p.wait()
+    if rc != 0 or not os.path.exists(out):
+        logf = os.path.join(DATA_DIR, "bild.log")
+        try:
+            with open(logf, "a", encoding="utf-8") as f:
+                f.write("\n== %s  Code %s  %dx%d  %s ==\n%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), rc, width, height, os.path.basename(model),
+                                                            "\n".join(tail)))
+        except OSError:
+            pass
+        last = next((x for x in reversed(list(tail)) if re.search(r"error|fail|cannot|could not|unable|out of memory|abort", x, re.I)), "")
+        if not last and tail:
+            last = list(tail)[-1]
+        why = " Grund: " + last.strip()[:160] if last else ""
+        hint = " (Grafikspeicher zu klein – kleinere Bildgröße wählen)" if re.search(r"out of memory|alloc", last, re.I) else ""
+        raise RuntimeError("Mini-PC konnte das Bild nicht malen (Code %s).%s%s Protokoll: %s" % (rc, why, hint, logf))
     with open(out + ".json", "w", encoding="utf-8") as f:
         json.dump({"prompt": prompt, "steps": steps}, f, ensure_ascii=False)
     log("Bild erzeugt: " + name)

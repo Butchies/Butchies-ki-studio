@@ -529,17 +529,24 @@ $("#musSetup").onclick = async () => { try { await local("/music_setup", {}); to
 $("#fluxSetup").onclick = async () => { try { await local("/flux_setup", {}); toast("FLUX.2 klein wird geladen (ca. 6 GB) – Fortschritt in den Einstellungen."); poll(); } catch (e) { toast(e.message); } };
 $("#zimgSetup").onclick = async () => { try { await local("/zimage_setup", {}); toast("Z-Image Turbo wird geladen (ca. 6 GB) – Fortschritt in den Einstellungen."); poll(); } catch (e) { toast(e.message); } };
 $("#gpuSetup").onclick = async () => { try { await local("/gpu_setup", {}); toast("Grafikkarte wird eingerichtet – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
-async function toEn(text, edit) { try { const r = await mini("/api/images/translate", { text, edit: !!edit }); return (r && r.text) || text; } catch (e) { return text; } }
+async function toEn(text, edit, ms = 20000) {        // höchstens 20 s übersetzen, sonst mit dem deutschen Text weiter
+  const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), ms);
+  try { const r = await mini("/api/images/translate", { text, edit: !!edit }, { signal: ac.signal }); return (r && r.text) || text; } catch (e) { return text; } finally { clearTimeout(tm); }
+}
 async function makeImage(prompt0) {
-  const prompt = await toEn(prompt0);
   let c = curChat();
   if (!c) { c = { id: uid(), title: "Bild: " + prompt0.slice(0, 40), created: Date.now(), messages: [] }; S.chats.unshift(c); S.cur = c.id; }
   c.messages.push({ role: "user", content: "Bild: " + prompt0, display: "🖼 " + prompt0 });
-  const useGpu = S.gpuReady && S.cfg.gpu_images !== false && S.cfg.img_where !== "mini";
-  const m = { role: "assistant", content: "", steps: [{ k: "img", t: useGpu ? "Deine Grafikkarte malt …" : "Der Mini-PC malt …" }], streaming: true, model: useGpu ? ((S.cfg.img_model === "flux" && S.fluxReady ? "FLUX.2 klein" : S.cfg.img_model === "zimage" && S.zimgReady ? "Z-Image Turbo" : "SD Turbo") + " · Grafikkarte") : "SD Turbo · Mini-PC" };
+  const wantPc = S.cfg.img_where !== "mini";
+  const useGpu = S.gpuReady && S.cfg.gpu_images !== false && wantPc;
+  // Warum nicht die PC-Grafikkarte? Klar sagen statt still auf den Mini-PC auszuweichen
+  const why = !wantPc ? "" : S.cfg.gpu_images === false ? "„Bilder erzeugen“ auf der Grafikkarte ist in den Einstellungen aus" : !S.gpuReady ? "die PC-Grafikkarte ist für Bilder noch nicht eingerichtet (Einstellungen → Grafikkarte-Helfer → „Einrichten“)" : "";
+  const m = { role: "assistant", content: "", steps: [{ k: "img", t: "Übersetze die Beschreibung fürs Bildmodell …" }], streaming: true, model: useGpu ? ((S.cfg.img_model === "flux" && S.fluxReady ? "FLUX.2 klein" : S.cfg.img_model === "zimage" && S.zimgReady ? "Z-Image Turbo" : "SD Turbo") + " · Grafikkarte") : "SD Turbo · Mini-PC" };
   c.messages.push(m); renderRecent(); renderChat(); setBusy(true);
   const t0 = Date.now();
   try {
+    const prompt = await toEn(prompt0);
+    m.steps[0].t = useGpu ? "Deine Grafikkarte malt …" : why ? "Mini-PC malt, weil " + why : "Der Mini-PC malt …"; renderChat(true);
     let url, gpuErr = "";
     if (useGpu) {
       try { const sz = +S.cfg.img_size || 0; await local("/gpu_image", Object.assign({ prompt }, sz ? { width: sz, height: sz } : {})); } catch (e) { gpuErr = e.message; }
@@ -549,12 +556,12 @@ async function makeImage(prompt0) {
     }
     if (!useGpu || gpuErr) {
       await mini("/api/images/generate", { prompt, engine: "local", steps: 2 });
-      for (;;) { await new Promise((r) => setTimeout(r, 2000)); await poll(); const j = (S.st && S.st.job) || {}; m.steps[0].t = "Der Mini-PC malt … " + (j.percent || 0) + " %"; renderChat(true); if (!j.running) { if (j.error) throw new Error(j.error); break; } }
+      for (;;) { await new Promise((r) => setTimeout(r, 2000)); await poll(); const j = (S.st && S.st.job) || {}; m.steps[0].t = "Der Mini-PC malt … " + (j.percent || 0) + " %" + (why ? " · (" + why + ")" : ""); renderChat(true); if (!j.running) { if (j.error) throw new Error(j.error); break; } }
       const list = (await mini("/api/images")).images || []; if (!list.length) throw new Error("Kein Bild erzeugt"); url = "/mini/api/images/file/" + list[0].file + "?t=" + TOKEN;
     }
     m.steps = [{ k: "done", t: m.gpuInfo || "Fertig in " + Math.round((Date.now() - t0) / 1000) + " s auf dem Mini-PC" }];
     m.content = `![${prompt0.replace(/[\[\]]/g, "")}](${url})`;
-  } catch (e) { m.error = e.message.includes("installieren") || e.message.includes("Bildlaufzeit") ? "Bilder erzeugen ist noch nicht eingerichtet: in Einstellungen → Grafikkarte-Helfer „Einrichten“ (dieser PC) oder unter Erweiterungen „Bilder erzeugen“ (Mini-PC)." : e.message; }
+  } catch (e) { if (why && !useGpu) e.message += " – Hinweis: " + why + "."; m.error = e.message.includes("installieren") || e.message.includes("Bildlaufzeit") ? "Bilder erzeugen ist noch nicht eingerichtet: in Einstellungen → Grafikkarte-Helfer „Einrichten“ (dieser PC) oder unter Erweiterungen „Bilder erzeugen“ (Mini-PC)." : e.message; }
   finally { delete m.streaming; setBusy(false); renderChat(true); saveChats(); }
 }
 
