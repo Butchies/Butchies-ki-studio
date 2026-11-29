@@ -64,6 +64,7 @@ h2{font:700 clamp(20px,3vw,32px)/1.2 Outfit,system-ui,sans-serif;text-align:cent
 </div>
 <script>
 const $=s=>document.querySelector(s);
+(function(){try{const q=new URLSearchParams(location.search);if(q.get('a')){const r=document.documentElement;for(const k of ['a','b','bg','bg2','text','muted','glow']){if(q.get(k))r.style.setProperty('--'+k,q.get(k))}}}catch(e){}})();
 (function(){try{const pr=parent.document.body,cs=parent.getComputedStyle(pr),r=document.documentElement;
  for(const k of ['--a','--b','--bg','--bg2','--text','--muted','--glow']){const v=cs.getPropertyValue(k)||parent.getComputedStyle(parent.document.documentElement).getPropertyValue(k);if(v.trim())r.style.setProperty(k,v.trim())}
  const bg=(r.style.getPropertyValue('--bg')||'#000').trim(),m=bg.replace('#','');const L=m.length>=6?(parseInt(m.slice(0,2),16)*.3+parseInt(m.slice(2,4),16)*.59+parseInt(m.slice(4,6),16)*.11):0;if(L>140)r.classList.add('lt');}catch(e){}})();

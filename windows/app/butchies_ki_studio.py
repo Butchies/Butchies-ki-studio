@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.72'
+VERSION = '0.8.73'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1884,6 +1884,13 @@ class Handler(BaseHTTPRequestHandler):
             if IMG_DIR.resolve() not in f.parents or not f.is_file():
                 return self._send(404, b'nicht gefunden', 'text/plain')
             return self._send(200, f.read_bytes(), 'image/png')
+        if path == '/local/video':
+            try:
+                import webbrowser
+                webbrowser.open('http://127.0.0.1:%d/token-video.html?%s' % (self.server.server_port, urllib.parse.urlencode({k: str(v)[:40] for k, v in (data.get('vars') or {}).items()})))
+                return self._send(200, {'ok': True})
+            except Exception as e:  # noqa: BLE001
+                return self._send(200, {'ok': False, 'error': str(e)[:120]})
         if path == '/local/logout':
             update_config(cookie='')
             return self._send(200, {'ok': True})

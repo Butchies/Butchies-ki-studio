@@ -894,7 +894,12 @@ function tokCount() {
   }, 350);
 }
 $("#tokText").oninput = tokCount; $("#perMonth").oninput = renderCmp; $("#ct").oninput = () => { saveCfg({ power_ct: +$("#ct").value || 32 }); renderCmp(); };
-$("#tokVid").onclick = () => { $("#tvDlg").showModal(); setTimeout(() => { $("#tvFrame").src = "token-video.html?" + Date.now(); }, 120); };
+$("#tokVid").onclick = async () => {
+  // Öffnet das Video im normalen Browser (stabil, Sprache funktioniert dort sicher); Notlösung: Fenster im Programm
+  const cs = getComputedStyle(document.body), vars = {}; for (const k of ["a", "b", "bg", "bg2", "text", "muted", "glow"]) vars[k] = cs.getPropertyValue("--" + k).trim();
+  try { const r = await local("/video", { vars }); if (r && r.ok !== false) return; } catch (e) { /* weiter */ }
+  $("#tvDlg").showModal(); setTimeout(() => { $("#tvFrame").src = "token-video.html?" + Date.now(); }, 120);
+};
 $("#tvDlg").addEventListener("close", () => { $("#tvFrame").src = "about:blank"; });
 $("#tokLast").onclick = () => { if (S.lastTokens) { $("#cOut").textContent = S.lastTokens; $("#cOutL").textContent = "Antwort (echt gezählt)"; renderCmp(); } else if (S.lastAnswer) { $("#cOut").textContent = Math.max(1, Math.round(S.lastAnswer.length / 4.2)); renderCmp(); } else toast("Noch keine Antwort in diesem Programmstart."); };
 
