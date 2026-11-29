@@ -580,3 +580,7 @@ body[data-theme=nacht] .wbar{background:linear-gradient(180deg,#1a2233,#141a28)}
 input[type=range]{width:100%}
 #sgDlg{border:1px solid var(--line);border-radius:16px;padding:20px;background:var(--bg2);color:var(--text)}
 #sgDlg::backdrop{background:rgba(20,40,70,.35)}
+
+.splitmenu{position:fixed;top:38px;right:150px;z-index:9999;background:var(--card,#fff);border:1px solid var(--line,#d6e0ee);border-radius:12px;box-shadow:0 10px 30px rgba(20,50,90,.2);padding:6px;display:flex;flex-direction:column;min-width:230px}
+.splitmenu button{text-align:left;background:none;border:0;padding:8px 10px;border-radius:8px;cursor:pointer;font:inherit;color:inherit}
+.splitmenu button:hover{background:rgba(40,120,220,.12)}

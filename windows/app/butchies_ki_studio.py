@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.8'
+VERSION = '0.7.9'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1209,6 +1209,24 @@ def run_native(port, start_hidden=True, open_flyout=False):
                 main.maximize()
             MAXED[0] = not MAXED[0]
             return MAXED[0]
+
+        def open_view(self, view, w=None, h=None):
+            """Weiteres Fenster mit nur einer Ansicht (Cockpit, Musik, …) – frei auf einen anderen Bildschirm ziehbar."""
+            view = re.sub(r'[^a-z]', '', str(view))[:20] or 'cockpit'
+            u = 'http://127.0.0.1:%d/index.html?view=%s#%s' % (port, view, TOKEN)
+            webview.create_window(APP_NAME, u, width=int(w or 1000), height=int(h or 800), min_size=(520, 400), js_api=Api(),
+                                  background_color='#f3f7fc', text_select=True, frameless=True, easy_drag=False)
+            return True
+
+        def win_min(self):
+            webview.active_window().minimize()
+
+        def win_max(self, on):
+            w = webview.active_window()
+            w.maximize() if on else w.restore()
+
+        def win_close(self):
+            webview.active_window().destroy()
 
         def screens(self):
             try:

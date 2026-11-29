@@ -1,6 +1,7 @@
 "use strict";
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const TOKEN = location.hash.slice(1);
+const SUBVIEW = new URLSearchParams(location.search).get("view"); const SUB = !!SUBVIEW;
 const NATIVE = () => !!(window.pywebview && window.pywebview.api);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtGB = (b) => (b / 1e9).toFixed(1).replace(".", ",") + " GB";
@@ -759,31 +760,40 @@ window.playHide = () => {
   setTimeout(hide, 4300);
 };
 // ---- eigene Fensterleiste, automatisches Anpassen, Bildschirm-Wahl
+function openSplit(e) {
+  document.querySelectorAll(".splitmenu").forEach((x) => x.remove());
+  const m = document.createElement("div"); m.className = "splitmenu";
+  m.innerHTML = '<div class="muted" style="padding:6px 10px;font-size:12px">In neuem Fenster öffnen – auf anderen Bildschirm ziehen</div>' + [["cockpit", "Cockpit"], ["chat", "Chat"], ["music", "Musik"], ["models", "Modelle"], ["ext", "Erweiterungen"], ["tokens", "Token-Rechner"]].map((v) => `<button data-v="${v[0]}">${v[1]}</button>`).join("");
+  document.body.appendChild(m);
+  m.onclick = async (ev) => { const b = ev.target.closest("button"); if (!b) return; m.remove(); try { await window.pywebview.api.open_view(b.dataset.v); } catch (x) { toast("Fenster ließ sich nicht öffnen"); } };
+  setTimeout(() => document.addEventListener("click", function h(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("click", h); } }), 0);
+}
 function setupWindowBar() {
   if (!NATIVE()) return;
   document.body.classList.add("native"); $("#wbar").hidden = false;
   const api = window.pywebview.api;
-  $("#wbMin").onclick = () => api.minimize();
-  $("#wbMax").onclick = async () => { await api.maximize(); };
-  $("#wbClose").onclick = () => { S.cfg.close_to_tray !== false ? window.playHide() : playBye(); };
-  api.screens().then((l) => { if (l.length > 1) $("#wbScreen").hidden = false; });
-  $("#wbScreen").onclick = async () => { const n = await api.next_screen(); if (n >= 0) toast("Auf Bildschirm " + (n + 1) + " verschoben"); };
-  document.querySelector(".wdrag").ondblclick = () => api.maximize();
+  let subMax = false;
+  $("#wbMin").onclick = () => (SUB ? api.win_min() : api.minimize());
+  $("#wbMax").onclick = async () => { if (SUB) { subMax = !subMax; await api.win_max(subMax); } else await api.maximize(); };
+  $("#wbClose").onclick = () => { if (SUB) api.win_close(); else if (S.cfg.close_to_tray !== false) window.playHide(); else playBye(); };
+  $("#wbScreen").hidden = SUB; if (!SUB) $("#wbScreen").onclick = (e) => openSplit(e);
+  document.querySelector(".wdrag").ondblclick = () => $("#wbMax").onclick();
 }
 window.addEventListener("pywebviewready", () => { if (!document.body.classList.contains("native")) setupWindowBar(); });
 function fitLayout() { $("#app").classList.toggle("narrow", window.innerWidth < 1000); }
 window.addEventListener("resize", fitLayout); fitLayout();
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.cfg && S.cfg.anim_start !== false && Date.now() - (window._lastReplay || 0) > 2500) { window._lastReplay = Date.now(); replay(); } });
+window.onShown = () => { if (!SUB && S.cfg && S.cfg.anim_start !== false) replay(); };
 (async function init() {
   try { const d = await local("/state"); S.cfg = d.config; S.ver = d.version; } catch (e) { /* */ }
   setupWindowBar();
   applyTheme(S.cfg.theme || "himmel"); document.body.dataset.fontsize = S.cfg.fontsize || "normal";
   $("#ct").value = S.cfg.power_ct || 32;
   if (S.cfg.sidebar === "closed") $("#app").classList.add("collapsed");
-  if (S.cfg.anim_start === false) $("#splash").classList.add("leave"); else { $("#splash").onclick = leave; setTimeout(leave, 3400); }
+  if (SUB || S.cfg.anim_start === false) $("#splash").classList.add("leave"); else { $("#splash").onclick = leave; setTimeout(leave, 3400); }
   try { S.chats = (await local("/chats")).chats || []; } catch (e) { S.chats = []; }
   renderRecent(); renderChat(); tokCount();
-  go(S.cfg.start_page === "cockpit" ? "cockpit" : "chat");
+  if (SUB) { document.body.classList.add("sub"); $("#app").classList.add("collapsed"); }
+  go(SUB ? (TITLES[SUBVIEW] || SUBVIEW === "chat" ? SUBVIEW : "cockpit") : S.cfg.start_page === "cockpit" ? "cockpit" : "chat");
   await poll(); loadModels(true); setInterval(poll, 2500);
   $("#input").focus();
 })();
