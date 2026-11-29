@@ -547,9 +547,42 @@ async function makeImage(prompt) {
 
 // ---------------------------------------------------------------- Musik
 let SONGS = [];
+// ---- Tags, Cover, Prompt-Übersetzung, Einzelwiedergabe
+let SONGS_ALL = [], SONGTAG = "";
+const TAG_EN = { "Deutscher Pop": "German pop", "Schlager": "German schlager", "Pop": "pop", "Synthpop": "synthpop", "Indie Pop": "indie pop", "Rock": "rock", "Hard Rock": "hard rock", "Punk": "punk", "Grunge": "grunge", "Heavy Metal": "heavy metal", "Thrash Metal": "thrash metal", "Death Metal": "death metal", "Black Metal": "black metal", "Power Metal": "power metal", "Metalcore": "metalcore", "Hip-Hop": "hip hop", "Trap": "trap", "Drill": "drill", "Deutschrap": "German rap", "Soul": "soul", "Funk": "funk", "Disco": "disco", "House": "house", "Deep House": "deep house", "Techno": "techno", "Trance": "trance", "Eurodance": "eurodance", "Lo-Fi": "lo-fi", "Chillout": "chillout", "Ambient": "ambient", "Jazz": "jazz", "Swing": "swing", "Blues": "blues", "Country": "country", "Folk": "folk", "Reggae": "reggae", "Reggaeton": "reggaeton", "Klassik": "classical", "Filmmusik": "cinematic", "Orchester": "orchestral", "Volksmusik": "folk music", "Ballade am Klavier": "piano ballad", "Rock mit E-Gitarre": "rock with electric guitar", "Chill Lo-Fi": "chill lo-fi", "E-Gitarre": "electric guitar", "Akustikgitarre": "acoustic guitar", "Klavier": "piano", "Streicher": "strings", "Bass": "bass", "Synthesizer": "synthesizer", "Schlagzeug": "drums", "Orgel": "organ", "Violine": "violin", "Saxofon": "saxophone", "Trompete": "trumpet", "Akkordeon": "accordion", "Flöte": "flute", "Chor": "choir", "Blechbläser": "brass", "808-Bass": "808 bass", "Doublebass-Drums": "double bass drums", "fröhlich": "cheerful", "traurig": "sad", "melancholisch": "melancholic", "energiegeladen": "energetic", "episch": "epic", "düster": "dark", "romantisch": "romantic", "entspannt": "relaxed", "aggressiv": "aggressive", "träumerisch": "dreamy", "hymnisch": "anthemic", "nostalgisch": "nostalgic", "Sommer": "summer", "Party": "party", "Mitsing-Refrain": "singalong chorus", "Frauenstimme": "female vocals", "Männerstimme": "male vocals", "warme Stimme": "warm vocals", "raue Stimme": "raspy vocals", "Falsett": "falsetto", "Duett": "duet", "Sprechgesang": "rap vocals", "Screaming": "screaming vocals", "Growl": "growl vocals", "Kinderchor": "children choir", "langsam": "slow tempo", "mittleres Tempo": "mid tempo", "schnell": "fast tempo", "warme Frauenstimme": "warm female vocals" };
+const TAG_DE = Object.assign(Object.fromEntries(Object.entries(TAG_EN).map(([d, e]) => [e.toLowerCase(), d])), { "female singer": "Sängerin", "male singer": "Sänger" });
+const MALE = /\b(male|man|men|männer\w*|männlich\w*|mann)\b/i, FEMALE = /\b(female|woman|women|frauen\w*|weiblich\w*|frau)\b/i;
+function modelCaption(caption, gender) {
+  let tags = String(caption || "").split(",").map((s) => s.trim()).filter(Boolean).map((s) => TAG_EN[Object.keys(TAG_EN).find((k) => k.toLowerCase() === s.toLowerCase())] || s);
+  if (gender === "f") tags = tags.filter((s) => !(MALE.test(s) && !FEMALE.test(s))).filter((s) => !/\bmale vocals?\b/i.test(s) || /female/i.test(s)).filter((s) => !/\bfemale vocals?\b/i.test(s));
+  if (gender === "m") tags = tags.filter((s) => !FEMALE.test(s)).filter((s) => !/\bmale vocals?\b/i.test(s));
+  if (gender === "f") tags.unshift("female vocals", "female singer");
+  if (gender === "m") tags.unshift("male vocals", "male singer");
+  return tags.join(", ").slice(0, 480);
+}
+function songTags(x) { return clean(x.caption).split(",").map((s) => s.trim()).filter((s) => s && s.length < 28).slice(0, 6).map((s) => TAG_DE[s.toLowerCase()] || s); }
+const COVERS = {};
+function coverUrl(x) {
+  const own = JSON.parse(localStorage.getItem("bks-cover") || "{}")[x.id]; if (own) return own + "?t=" + TOKEN;
+  if (COVERS[x.id]) return COVERS[x.id];
+  let h = 0; for (const c of x.id + (x.caption || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const r = (n) => { h = (h * 1664525 + 1013904223) >>> 0; return (h >>> 8) / 16777216 * n; };
+  const cap = (x.caption || "").toLowerCase(), base = /metal|rock|punk/.test(cap) ? 5 : /hip|rap|trap/.test(cap) ? 280 : /lo-?fi|chill|ambient/.test(cap) ? 200 : /pop|dance|disco|schlager/.test(cap) ? 320 : 30 + r(300);
+  const c = document.createElement("canvas"); c.width = c.height = 160; const g = c.getContext("2d");
+  const gr = g.createLinearGradient(0, 0, 160, 160); gr.addColorStop(0, `hsl(${base},75%,52%)`); gr.addColorStop(1, `hsl(${(base + 60 + r(60)) % 360},70%,30%)`); g.fillStyle = gr; g.fillRect(0, 0, 160, 160);
+  for (let i = 0; i < 6; i++) { g.beginPath(); g.fillStyle = `hsla(${(base + r(120)) % 360},80%,${60 + r(25)}%,${0.12 + r(0.2)})`; g.arc(r(160), r(160), 20 + r(60), 0, 7); g.fill(); }
+  g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 2; for (let k = 0; k < 3; k++) { g.beginPath(); const y0 = 60 + r(70); for (let px = 0; px <= 160; px += 8) g.lineTo(px, y0 + Math.sin(px / (10 + k * 6) + r(6)) * (8 + r(14))); g.stroke(); }
+  g.fillStyle = "rgba(255,255,255,.92)"; g.font = "bold 15px sans-serif"; g.textBaseline = "bottom";
+  const words = (x.title || clean(x.caption).split(",")[0] || "Song").split(/\s+/); let ln = "", y = 150; const lines = []; words.forEach((w) => { if ((ln + " " + w).length > 14) { lines.push(ln); ln = w; } else ln = (ln + " " + w).trim(); }); lines.push(ln);
+  lines.slice(-3).reverse().forEach((l) => { g.fillText(l, 10, y); y -= 18; });
+  return (COVERS[x.id] = c.toDataURL("image/jpeg", 0.85));
+}
+document.addEventListener("play", (e) => { document.querySelectorAll("audio").forEach((a) => { if (a !== e.target && !a.paused) a.pause(); }); }, true);
+
 const clean = (t) => String(t || "").replace(/```\w*/g, "").trim();
 async function loadMusic() {
   let d; try { d = await mini("/api/music"); } catch (e) { $("#muMsg").textContent = e.message; return; }
+  body.caption = modelCaption(body.caption, body.gender);
   const pcMusic = NATIVE() && S.cfg.gpu_music !== false && S.music_ready;
   $("#muGo").disabled = !d.installed && !pcMusic;
   if (!d.installed && !pcMusic) $("#muMsg").innerHTML = 'Erst einmal die Erweiterung installieren (ca. 5,7 GB, baut sich auf dem Mini-PC selbst): <button class="btn sm pri" id="muInst">Musik installieren</button>';
@@ -558,7 +591,16 @@ async function loadMusic() {
   const songs = d.songs || []; $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
   const favs = JSON.parse(localStorage.getItem("bks-fav") || "[]");
   songs.sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || b.created - a.created);
-  $("#muList").innerHTML = songs.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || clean(x.caption).split(/\s+/).slice(0, 4).join(" "))}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sren="${x.id}" hidden>✎</button><button class="btn sm" data-sdel="${x.id}" hidden>✕</button><button class="btn sm" data-smenu="${x.id}" title="Mehr">⋯</button></div><div class="sact" hidden><button class="btn sm" data-sact="cover" data-id="${x.id}">Cover / neuer Stil</button><button class="btn sm" data-sact="extend" data-id="${x.id}">Verlängern</button><button class="btn sm" data-sact="repaint" data-id="${x.id}">Abschnitt neu</button><button class="btn sm" data-sact="reuse" data-id="${x.id}">Stil &amp; Text übernehmen</button></div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
+  SONGS_ALL = songs; const tagCount = {}; songs.forEach((x) => songTags(x).forEach((g) => { tagCount[g] = (tagCount[g] || 0) + 1; }));
+  const topTags = Object.entries(tagCount).sort((p, q) => q[1] - p[1]).slice(0, 14).map((e) => e[0]);
+  if (SONGTAG && !topTags.includes(SONGTAG) && !tagCount[SONGTAG]) SONGTAG = "";
+  const shown = SONGTAG ? songs.filter((x) => songTags(x).includes(SONGTAG)) : songs;
+  $("#muTagBar").innerHTML = songs.length ? `<button class="${SONGTAG ? "" : "on"}" data-ftag="">Alle</button>` + topTags.map((g) => `<button class="${SONGTAG === g ? "on" : ""}" data-ftag="${esc(g)}">${esc(g)} <small>${tagCount[g]}</small></button>`).join("") : "";
+  $$("#muTagBar [data-ftag]").forEach((b) => b.onclick = () => { SONGTAG = b.dataset.ftag; loadMusic(); });
+  $("#muList").innerHTML = shown.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><img class="cover" data-cover="${x.id}" alt=""><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || clean(x.caption).split(/\s+/).slice(0, 4).join(" "))}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sren="${x.id}" hidden>✎</button><button class="btn sm" data-sdel="${x.id}" hidden>✕</button><button class="btn sm" data-smenu="${x.id}" title="Mehr">⋯</button></div><div class="sact" hidden><button class="btn sm" data-sact="cover" data-id="${x.id}">Cover / neuer Stil</button><button class="btn sm" data-sact="extend" data-id="${x.id}">Verlängern</button><button class="btn sm" data-sact="repaint" data-id="${x.id}">Abschnitt neu</button><button class="btn sm" data-sact="reuse" data-id="${x.id}">Stil &amp; Text übernehmen</button></div><div class="stags">${songTags(x).map((g) => `<button data-tag="${esc(g)}">${esc(g)}</button>`).join("")}</div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
+  $$("#muList [data-tag]").forEach((b) => b.onclick = () => { SONGTAG = b.dataset.tag; loadMusic(); });
+  $$("#muList img[data-cover]").forEach((im) => { const x = songs.find((y) => y.id === im.dataset.cover); im.src = coverUrl(x); });
+
   $$("[data-fav]").forEach((b) => b.onclick = () => { const i = favs.indexOf(b.dataset.fav); i < 0 ? favs.push(b.dataset.fav) : favs.splice(i, 1); localStorage.setItem("bks-fav", JSON.stringify(favs)); loadMusic(); });
   SONGS = songs; const rs = $("#muRef"), cur = rs.value; rs.innerHTML = '<option value="">keine</option>' + songs.map((x) => `<option value="${x.id}">${esc(x.title || clean(x.caption).slice(0, 30))}</option>`).join(""); rs.value = cur;
   $$("[data-sren]").forEach((b) => b.onclick = async () => { const x = songs.find((y) => y.id === b.dataset.sren); const t = prompt("Neuer Name für den Song:", x.title || ""); if (t === null) return; await mini("/api/music/rename", { id: x.id, title: t }); loadMusic(); });
@@ -599,7 +641,7 @@ $("#muGo").onclick = async () => {
     $("#muGo").disabled = true;
     try {
       for (let v = 0; v < (body.variants || 1); v++) {
-        try { await local("/music_song", { caption: body.caption + (body.gender === "f" ? ", female vocals" : body.gender === "m" ? ", male vocals" : ""), lyrics: body.lyrics, duration: body.duration, language: body.language, opts: { title: body.title || "", instrumental: body.instrumental, bpm: body.bpm, key: body.key, timesig: body.timesig, seed: body.seed } }); }
+        try { await local("/music_song", { caption: body.caption, lyrics: body.lyrics, duration: body.duration, language: body.language, opts: { title: body.title || "", instrumental: body.instrumental, bpm: body.bpm, key: body.key, timesig: body.timesig, seed: body.seed } }); }
         catch (e) { if (/Spiel/.test(e.message)) { await mini("/api/music/generate", body); $("#muMsg").textContent = "Ein Spiel läuft – der Mini-PC erzeugt den Song (einige Minuten, Fortschritt im Cockpit)."; return; } throw e; }
         for (;;) { await new Promise((r) => setTimeout(r, 1000)); const d = await local("/state"); const g = d.gjob; $("#muMsg").textContent = (body.variants > 1 ? `Variante ${v + 1}: ` : "") + (g.text || "Grafikkarte arbeitet …") + " " + (g.percent || 0) + " %"; if (!g.running) { if (g.error) { if (/Spiel/.test(g.error)) { await mini("/api/music/generate", body); $("#muMsg").textContent = "Ein Spiel läuft – der Mini-PC erzeugt den Song."; return; } throw new Error(g.error); } break; } }
       }
