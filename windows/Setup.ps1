@@ -494,7 +494,16 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
       $dest = Join-Path $sync.Cache $file
       Download "https://huggingface.co/$($m.repo)/resolve/main/$file" $dest "KI-Modell $($m.name)" (62 + 37 * ($i - 1) / $c.Models.Count) (62 + 37 * $i / $c.Models.Count)
       $baseId = if ($m.base) { $m.base } else { $m.id }
-      @{ id = $baseId; name = ($m.name -replace ' · .*$', ''); repo = $m.repo } | ConvertTo-Json | Set-Content "$dest.json" -Encoding UTF8
+      $meta = @{ id = $baseId; name = ($m.name -replace ' · .*$', ''); repo = $m.repo }
+      if ($m.mmproj) {
+        # Bild-Teil (mmproj) gehört dazu – sonst kann die KI auf dem Stick-Mini-PC keine Bilder lesen
+        $pname = if ($m.mmproj -like "mmproj*") { $m.mmproj } else { "mmproj-" + $m.mmproj }
+        $pdest = Join-Path $sync.Cache $pname
+        Download "https://huggingface.co/$($m.repo)/resolve/main/$($m.mmproj)" $pdest "Bild-Teil $($m.name)" (62 + 37 * ($i - 1) / $c.Models.Count) (62 + 37 * $i / $c.Models.Count)
+        $meta.mmproj = $pname
+        $m | Add-Member -Force NoteProperty localproj $pdest
+      }
+      $meta | ConvertTo-Json | Set-Content "$dest.json" -Encoding UTF8
       Row "m$i" ok "KI-Modell $($m.name)" "gespeichert – kommt mit auf den Stick"
       $m | Add-Member -Force NoteProperty localfile $dest
     }
@@ -624,6 +633,10 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
         Row "mc$i" spin "KI-Modell $($m.name) kopieren" ("{0:N1} GB" -f ((Get-Item $m.localfile).Length / 1GB))
         Copy-Item $m.localfile $dst -Force
         Copy-Item "$($m.localfile).json" "$dst.json" -Force
+      }
+      if ($m.localproj) {
+        $pd = Join-Path $md ("models\" + [IO.Path]::GetFileName($m.localproj))
+        if (-not (Test-Path $pd) -or (Get-Item $pd).Length -ne (Get-Item $m.localproj).Length) { Copy-Item $m.localproj $pd -Force }
       }
       Row "mc$i" ok "KI-Modell $($m.name)" "liegt auf dem Stick"
       Pct (78 + 14 * $i / $c.Models.Count) "KI-Modelle kopieren"

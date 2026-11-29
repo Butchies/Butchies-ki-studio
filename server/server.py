@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.7"
+VERSION = "0.6.8"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1509,6 +1509,9 @@ EXTENSIONS = [
     {"id": "rea", "name": "Programme analysieren (REA)",
      "desc": "Zieh eine .exe, .dll, .apk oder App in den Chat und frag, wie etwas funktioniert. Nur für eigene Software.",
      "size_gb": 0.3, "speed": ""},
+    {"id": "ghidra", "name": "Ghidra für REA (Programme genauer zerlegen)",
+     "desc": "Gibt REA den Ghidra-Dekompiler dazu (Java 21 + Ghidra). Erst „Programme analysieren“ installieren.",
+     "size_gb": 0.5, "speed": ""},
     {"id": "video", "name": "Videos erzeugen",
      "desc": "Kommt später. Ohne starke Grafikkarte würde ein kurzer Clip Stunden dauern.",
      "size_gb": 0, "speed": "coming_soon"},
@@ -1764,6 +1767,13 @@ class McpClient:
         self.nid = 0
         self.tools = []
 
+    def stop(self):
+        """REA beenden, damit es beim nächsten Gebrauch mit neuen Einstellungen (z. B. Ghidra) neu startet."""
+        with self.lock:
+            if self.proc and self.proc.poll() is None:
+                self.proc.terminate()
+            self.proc = None
+
     def _send(self, msg):
         self.proc.stdin.write((json.dumps(msg) + "\n").encode("utf-8"))
         self.proc.stdin.flush()
@@ -1791,6 +1801,12 @@ class McpClient:
         if self.proc and self.proc.poll() is None:
             return
         env = dict(os.environ, NO_COLOR="1")
+        if ext_installed("ghidra") and ghidra_dir():
+            env["GHIDRA_INSTALL_DIR"] = ghidra_dir()
+            for jh in ("/usr/lib/jvm/java-21-openjdk-amd64", "/usr/lib/jvm/java-21-openjdk-arm64"):
+                if os.path.isdir(jh):
+                    env["JAVA_HOME"] = jh
+                    env["PATH"] = jh + "/bin:" + env.get("PATH", "")
         os.makedirs(UPLOAD_DIR, exist_ok=True)
         logf = open(os.path.join(DATA_DIR, "rea.log"), "ab")
         self.proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logf,
@@ -1818,6 +1834,43 @@ class McpClient:
         parts = [c.get("text", "") for c in res.get("content", []) if c.get("type") == "text"]
         text = "\n".join(parts) or json.dumps(res.get("structuredContent") or res, ensure_ascii=False)
         return text[:12000] + ("\n… (gekürzt)" if len(text) > 12000 else ""), not res.get("isError")
+
+
+def ghidra_dir():
+    base = ext_path("ghidra")
+    try:
+        for name in sorted(os.listdir(base)):
+            if name.startswith("ghidra_") and os.path.isdir(os.path.join(base, name)):
+                return os.path.join(base, name)
+    except OSError:
+        pass
+    return ""
+
+
+def install_ghidra():
+    if DRYRUN:
+        raise RuntimeError("Die Ghidra-Installation ist im Testmodus deaktiviert.")
+    if not ext_installed("rea"):
+        raise RuntimeError("Bitte zuerst „Programme analysieren (REA)“ installieren.")
+    d = ext_path("ghidra")
+    os.makedirs(d, exist_ok=True)
+    JOB.progress(3, "Installiere Java 21 …")
+    apt_install(["openjdk-21-jdk-headless", "unzip"], 3, 25)
+    JOB.progress(26, "Suche die neueste Ghidra-Version …")
+    rel = http_json("https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/latest")
+    asset = next((a for a in rel.get("assets", []) if re.match(r"ghidra_.*_PUBLIC_.*\.zip$", a["name"])), None)
+    if not asset:
+        raise RuntimeError("Kein Ghidra-Paket im neuesten Release gefunden")
+    zpath = os.path.join(d, asset["name"])
+    download(asset["browser_download_url"], zpath, lambda fraction, received, total: JOB.progress(28 + fraction * 55, "Lade Ghidra …"))
+    JOB.progress(85, "Entpacke Ghidra …")
+    code, out = run(["unzip", "-q", "-o", zpath, "-d", d], timeout=600)
+    os.remove(zpath)
+    if code or not ghidra_dir():
+        raise RuntimeError("Ghidra konnte nicht entpackt werden: " + out[-300:])
+    REA.stop()
+    ext_mark("ghidra", {"version": os.path.basename(ghidra_dir())})
+    JOB.progress(100, "Ghidra ist bereit – REA nutzt es ab jetzt.")
 
 
 REA = McpClient([ext_path("rea", "rea"), "mcp"])
@@ -2017,7 +2070,7 @@ def render_song(sid, caption, lyrics, duration, language, opts=None):
 
 
 INSTALLERS = {"vision": install_vision, "stt": install_stt, "tts": install_tts,
-              "images": install_images, "rea": install_rea, "music": install_music}
+              "images": install_images, "rea": install_rea, "music": install_music, "ghidra": install_ghidra}
 
 
 def uninstall_ext(eid):

@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.4'
+VERSION = '0.7.5'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -373,6 +373,12 @@ def gpu_setup():
         raise RuntimeError('SD-Turbo-Modell nicht gefunden')
     if not (GPU_DIR / pick).exists():
         fetch('https://huggingface.co/stabilityai/sd-turbo/resolve/main/' + pick, GPU_DIR / pick, 14, 99, 'Bildmodell')
+    try:
+        if not (GPU_DIR / 'taesd.safetensors').exists():
+            gjob(97, 'Lade den Schnell-Dekoder (TAESD) …')
+            fetch('https://huggingface.co/madebyollin/taesd/resolve/main/diffusion_pytorch_model.safetensors', GPU_DIR / 'taesd.safetensors', 97, 99, 'TAESD')
+    except Exception:  # noqa: BLE001  – optional, ohne ihn geht es nur etwas langsamer
+        pass
     gjob(100, 'Fertig – Bilder entstehen jetzt auf deiner Grafikkarte')
 
 
@@ -664,16 +670,22 @@ def gpu_image(prompt, width=512, height=512, steps=4):
     if idx is not None:
         env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
     t0 = time.time()
-    p = subprocess.Popen([str(exe), '-m', str(sd_model()), '-p', prompt, '-W', str(width), '-H', str(height),
-                          '--steps', str(steps), '--cfg-scale', '1.0', '--diffusion-fa', '-o', str(out)], cwd=str(exe.parent), env=env,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=0x08000000 if os.name == 'nt' else 0)
+    taesd = GPU_DIR / 'taesd.safetensors'
+    attempts = [['--taesd', str(taesd)] if taesd.exists() else [], []] if taesd.exists() else [[]]
     tail = []
-    for line in p.stdout:
-        tail = (tail + [line])[-20:]
-        m = re.search(r'(\d+)/(\d+)', line)
-        if m and int(m.group(2)):
-            gjob(10 + 85 * int(m.group(1)) / int(m.group(2)), 'Grafikkarte malt …')
-    if p.wait() or not out.exists():
+    for extra in attempts:
+        p = subprocess.Popen([str(exe), '-m', str(sd_model()), '-p', prompt, '-W', str(width), '-H', str(height),
+                              '--steps', str(steps), '--cfg-scale', '1.0', '--diffusion-fa'] + extra + ['-o', str(out)], cwd=str(exe.parent), env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=0x08000000 if os.name == 'nt' else 0)
+        tail = []
+        for line in p.stdout:
+            tail = (tail + [line])[-20:]
+            m = re.search(r'(\d+)/(\d+)', line)
+            if m and int(m.group(2)):
+                gjob(10 + 85 * int(m.group(1)) / int(m.group(2)), 'Grafikkarte malt …')
+        if not p.wait() and out.exists():
+            break
+    if not out.exists():
         raise RuntimeError('Bild fehlgeschlagen: ' + ''.join(tail)[-300:])
     g = [x for x in (GPUS[0] or []) if x.get('index') == idx]
     gjob(100, 'Fertig in %.1f s auf %s' % (time.time() - t0, g[0]['name'] if g else 'der Grafikkarte'))
