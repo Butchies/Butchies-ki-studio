@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.6.2'
+VERSION = '0.6.3'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -802,6 +802,10 @@ def run_native(port, start_hidden=True, open_flyout=False):
         def minimize(self):
             main.minimize()
 
+        def hide(self):
+            VISIBLE[0] = False
+            main.hide()
+
     main = webview.create_window(APP_NAME, url, width=1400, height=900, min_size=(980, 640), js_api=Api(),
                                  hidden=start_hidden, background_color='#f3f7fc', text_select=True)
     fw, fh = 400, 470
@@ -866,8 +870,13 @@ def run_native(port, start_hidden=True, open_flyout=False):
         if quitting[0]:
             return True
         if CFG.get('close_to_tray', True):
-            VISIBLE[0] = False
-            main.hide()
+            def bye_hide():
+                try:
+                    main.evaluate_js('window.playHide ? window.playHide() : window.pywebview.api.hide()')
+                except Exception:  # noqa: BLE001
+                    VISIBLE[0] = False
+                    main.hide()
+            threading.Thread(target=bye_hide, daemon=True).start()   # nicht im Fenster-Thread warten
             return False
         # Abschied-Animation läuft im Fenster, danach ruft es api.quit()
         threading.Thread(target=quit_with_bye, daemon=True).start()

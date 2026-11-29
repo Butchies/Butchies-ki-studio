@@ -620,7 +620,18 @@ $("#pwBtn").onclick = async () => { try { await mini("/api/password", { old: $("
 $("#logoutBtn").onclick = async () => { if (!(await ask("Auf diesem PC abmelden?", "Abmelden"))) return; try { await mini("/api/logout", {}); } catch (e) { /* */ } await local("/logout", {}); $("#setDlg").close(); showGate("login"); };
 
 // ---------------------------------------------------------------- Start
-window.onShown = () => { poll(); };
+window.onShown = () => { poll(); if (S.cfg && S.cfg.anim_start !== false) replay(); };
+// ✕ mit „In die Taskleiste“: Abschied zeigen, dann nur verstecken (Programm läuft unten rechts weiter)
+let hideRunning = false;
+window.playHide = () => {
+  const fin = () => { const g = $("#goodbye"); g.classList.remove("show", "closing"); g.hidden = true; hideRunning = false; };
+  const hide = () => { if (NATIVE()) window.pywebview.api.hide(); setTimeout(fin, 300); };
+  if (hideRunning) return; hideRunning = true;
+  if (S.cfg.anim_end === false) { hide(); return; }
+  const g = $("#goodbye"); g.hidden = false; requestAnimationFrame(() => g.classList.add("show"));
+  setTimeout(() => g.classList.add("closing"), 2600);
+  setTimeout(hide, 4300);
+};
 (async function init() {
   try { const d = await local("/state"); S.cfg = d.config; S.ver = d.version; } catch (e) { /* */ }
   applyTheme(S.cfg.theme || "himmel"); document.body.dataset.fontsize = S.cfg.fontsize || "normal";
