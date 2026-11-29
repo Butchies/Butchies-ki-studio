@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.35'
+VERSION = '0.8.36'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_gb': 6, 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_gb': 6, 'yue_where': 'pc', 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']

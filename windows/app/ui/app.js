@@ -734,7 +734,8 @@ $("#muGo").onclick = async () => {
     body.caption = tags.join(", ").slice(0, 1000);
     if (ex.length) $("#muMsg").textContent = "Ausgeschlossen: " + ex.join(", ");
   }
-  const pcMusic = eng === "yue" || NATIVE() && S.cfg.gpu_music !== false && S.music_ready && !body.ref && !body.exclude && (body.weird === undefined || body.weird === 50) && (body.influence === undefined || body.influence === 50);
+  body.engine = eng;
+  const pcMusic = (eng === "yue" && S.cfg.yue_where !== "mini") || eng !== "yue" && NATIVE() && S.cfg.gpu_music !== false && S.music_ready && !body.ref && !body.exclude && (body.weird === undefined || body.weird === 50) && (body.influence === undefined || body.influence === 50);
   if (pcMusic) {
     $("#muGo").disabled = true;
     try {

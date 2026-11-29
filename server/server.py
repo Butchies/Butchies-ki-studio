@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.15"
+VERSION = "0.7.16"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1556,6 +1556,9 @@ EXTENSIONS = [
     {"id": "music", "name": "Musik (ACE-Step 1.5)",
      "desc": "Fertige Songs mit Gesang aus Liedtext und Stil – auch auf Deutsch. MIT-Lizenz, mit lizenzfreier Musik trainiert. Auf dem Mini-PC einige Minuten pro Song.",
      "size_gb": 5.7, "speed": "mittel"},
+    {"id": "yue", "name": "Musik (YuE2, Gesang mit Songstruktur)",
+     "desc": "Zweite Musik-Engine auf dem Mini-PC: rechnet auf seiner Grafik (Vulkan) mit dem freien Speicher – nutzt keine Grafikkarte deines PCs. Baut yue2.cpp und lädt ca. 5 GB Modelle.",
+     "size_gb": 5.0, "speed": "langsam"},
     {"id": "rea", "name": "Programme analysieren (REA)",
      "desc": "Zieh eine .exe, .dll, .apk oder App in den Chat und frag, wie etwas funktioniert. Nur für eigene Software.",
      "size_gb": 0.3, "speed": ""},
@@ -1995,6 +1998,97 @@ def install_music():
     for i, fn in enumerate(ACE_FILES):
         hf_download(ACE_HF, fn, models, 56 + 43 * i / len(ACE_FILES), 56 + 43 * (i + 1) / len(ACE_FILES), "Musik-Modell " + fn)
     ext_mark("music", {"files": ACE_FILES, "vulkan": use_vk})
+
+YUE_REPO = "https://github.com/ServeurpersoCom/yue2.cpp.git"
+YUE_HF = "Serveurperso/YuE2-GGUF"
+YUE_FILES = ["YuE2-3B-Q8_0.gguf", "YuE2-Vae-F32.gguf"]
+
+
+def yue_bin():
+    return find_file(ext_path("yue", "yue2.cpp", "build"), ["yue-synth"])
+
+
+def install_yue():
+    if DRYRUN:
+        raise RuntimeError("YuE2-Installation ist im Testmodus deaktiviert.")
+    os.makedirs(ext_path("yue"), exist_ok=True)
+    apt_install(["build-essential", "cmake", "git", "pkg-config", "libvulkan-dev", "glslc", "glslang-tools", "spirv-headers"], 1, 10)
+    src = ext_path("yue", "yue2.cpp")
+    if os.path.isdir(src):
+        shutil.rmtree(src)
+    JOB.progress(11, "Lade YuE2-Quelltext …")
+    if run_streaming(["git", "clone", "--depth", "1", "--recurse-submodules", "--shallow-submodules", YUE_REPO, src], lambda l: None) != 0:
+        raise RuntimeError("git clone yue2.cpp fehlgeschlagen")
+    bdir = os.path.join(src, "build")
+    if run_streaming(["cmake", "-S", src, "-B", bdir, "-DCMAKE_BUILD_TYPE=Release", "-DGGML_VULKAN=ON"], lambda l: None) != 0:
+        raise RuntimeError("cmake (yue2.cpp, Vulkan) fehlgeschlagen")
+
+    def on_line(line):
+        m = re.search(r"\[\s*(\d+)%\]", line)
+        if m:
+            JOB.progress(15 + 35 * int(m.group(1)) / 100, "Baue YuE2 … %s %%" % m.group(1))
+
+    if run_streaming(["cmake", "--build", bdir, "-j", str(os.cpu_count() or 4), "--config", "Release"], on_line) != 0:
+        raise RuntimeError("Bauen von yue2.cpp fehlgeschlagen")
+    if not yue_bin():
+        raise RuntimeError("yue-synth wurde nicht gebaut")
+    models = ext_path("yue", "models")
+    os.makedirs(models, exist_ok=True)
+    for i, fn in enumerate(YUE_FILES):
+        hf_download(YUE_HF, fn, models, 51 + 48 * i / len(YUE_FILES), 51 + 48 * (i + 1) / len(YUE_FILES), "YuE2-Modell " + fn)
+    ext_mark("yue", {"files": YUE_FILES})
+
+
+def render_yue(sid, caption, lyrics, duration, opts):
+    """YuE2 auf dem Mini-PC (Vulkan, Grafikspeicher des Mini-PCs). Text/Stil kommen schon YuE-gerecht umgewandelt an."""
+    os.makedirs(SONGS, exist_ok=True)
+    started = time.time()
+    o = opts or {}
+    caption = clean_text(caption).strip(" „“”\"'")[:1000]
+    with tempfile.TemporaryDirectory(prefix=".song-", dir=SONGS) as work:
+        req = {"style": caption, "lyrics": "" if o.get("instrumental") else lyrics, "duration": float(duration),
+               "cot": "full", "output_format": "wav24", "peak_clip": 10}
+        if o.get("seed") not in (None, "", 0):
+            req["seed"] = int(o["seed"])
+        if o.get("weird") not in (None, "") and int(o["weird"]) != 50:
+            w = int(o["weird"]) / 100.0
+            req["abc_sampling"] = {"temperature": round(0.4 + 0.6 * w, 2)}
+            req["semantic_sampling"] = {"temperature": round(0.6 + 0.8 * w, 2)}
+        if o.get("influence") not in (None, "") and int(o["influence"]) != 50:
+            req["cfg_scale"] = round(1.0 + 1.0 * int(o["influence"]) / 100.0, 2)
+        rq = os.path.join(work, "request.json")
+        with open(rq, "w", encoding="utf-8") as f:
+            json.dump(req, f, ensure_ascii=False)
+        out = os.path.join(work, "song.wav")
+        env = dict(os.environ)
+        if CONFIG.get("backend", "vulkan") == "cpu":
+            env["GGML_VK_VISIBLE_DEVICES"] = "-1"
+        logf = os.path.join(DATA_DIR, "musik.log")
+        models = ext_path("yue", "models")
+        base = [yue_bin(), "--model", os.path.join(models, YUE_FILES[0]), "--vae", os.path.join(models, YUE_FILES[1]), "--request", rq, "--out", out]
+        JOB.progress(5, "YuE2 plant und singt den Song (dauert lange) …")
+        t0 = time.time()
+        with open(logf, "ab") as lg:
+            proc = subprocess.Popen(base, cwd=work, stdout=lg, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+            while proc.poll() is None:
+                ACTIVITY.touch()
+                JOB.progress(5 + 90 * (1 - math.exp(-(time.time() - t0) / max(180.0, float(duration) * 5))), "YuE2 plant und singt den Song (dauert lange) …")
+                time.sleep(2)
+        if proc.returncode:
+            raise RuntimeError("YuE2 ist mit Fehler %s beendet – Details in musik.log" % proc.returncode)
+        wav = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.endswith(".wav")), None)
+        if not wav:
+            raise RuntimeError("YuE2 hat keine Audiodatei erzeugt – Details in musik.log")
+        JOB.progress(97, "Mastering: Lautstärke angleichen …")
+        code, outm = master_mp3(wav, os.path.join(SONGS, sid + ".mp3"))
+        if code != 0:
+            raise RuntimeError("Mastering fehlgeschlagen: " + outm[:200])
+        shutil.copy(wav, os.path.join(SONGS, sid + ".wav"))
+    meta = {"id": sid, "caption": caption, "title": o.get("title", ""), "lyrics": lyrics, "duration": duration, "created": time.time(),
+            "seconds": round(time.time() - started), "wav": True, "engine": "yue", "gpu": "Mini-PC (YuE2)"}
+    with open(os.path.join(SONGS, sid + ".json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False)
+    log("YuE2-Song fertig: %s (%d s Rechenzeit)" % (caption[:60], meta["seconds"]))
 
 
 def clean_text(t):
@@ -2551,7 +2645,7 @@ def install_git():
 
 
 INSTALLERS = {"vision": install_vision, "stt": install_stt, "tts": install_tts,
-              "images": install_images, "rea": install_rea, "music": install_music, "ghidra": install_ghidra, "git": install_git}
+              "images": install_images, "rea": install_rea, "music": install_music, "yue": install_yue, "ghidra": install_ghidra, "git": install_git}
 
 
 def uninstall_ext(eid):
@@ -4206,7 +4300,7 @@ class Handler(BaseHTTPRequestHandler):
             eid = str(data.get("id", ""))
             if eid not in INSTALLERS:
                 return self.error("Unbekannte Erweiterung")
-            if eid in ("rea", "music"):
+            if eid in ("rea", "music", "yue"):
                 with JOB.lock:
                     if JOB.running:
                         return self.error("Diese Aufgabe läuft schon oder wartet bereits", 409)
@@ -4234,7 +4328,10 @@ class Handler(BaseHTTPRequestHandler):
             r = music_prepare(data.get("caption", ""), data.get("lyrics", ""), "yue" if data.get("engine") == "yue" else "ace")
             return self.send_json({"ok": True, "ai": bool(r), "fields": r or {}})
         if path == "/api/music/generate":
-            if not ext_installed("music"):
+            use_yue = data.get("engine") == "yue"
+            if use_yue and not ext_installed("yue"):
+                return self.error("Bitte zuerst die Erweiterung „Musik (YuE2)“ installieren", 409)
+            if not use_yue and not ext_installed("music"):
                 return self.error("Bitte zuerst die Erweiterung „Musik (ACE-Step 1.5)“ installieren", 409)
             caption = clean_text(data.get("caption", ""))[:1000]
             if not caption:
@@ -4263,6 +4360,10 @@ class Handler(BaseHTTPRequestHandler):
                     "bpm": data.get("bpm"), "key": str(data.get("key", ""))[:12], "timesig": data.get("timesig"),
                     "seed": data.get("seed")}
             ok = True
+            if use_yue:
+                duration = min(360, duration)
+                ok = JOB.start("Song (YuE2): " + (opts["title"] or caption[:40]), lambda sid=secrets.token_hex(12): render_yue(sid, caption, lyrics, duration, opts))
+                return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
             for vi in range(max(1, min(2, int(data.get("variants", 1) or 1)))):
                 ok = JOB.start("Song: " + (opts["title"] or caption[:40]) + (" (Variante 2)" if vi else ""), render_song, secrets.token_hex(12), caption, lyrics,
                                duration, lang, opts) and ok
