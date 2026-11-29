@@ -2250,7 +2250,7 @@ def music_prepare(caption, lyrics, engine="ace"):
         return None
     out = {}
     cap = re.sub(r"\s+", " ", str(d.get("caption") or "")).strip()
-    if 5 <= len(cap) <= 900:
+    if 5 <= len(cap) <= 1000:
         out["caption"] = cap
     try:
         b = int(d.get("bpm") or 0)
@@ -4234,10 +4234,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/music/generate":
             if not ext_installed("music"):
                 return self.error("Bitte zuerst die Erweiterung „Musik (ACE-Step 1.5)“ installieren", 409)
-            caption = clean_text(data.get("caption", ""))[:900]
+            caption = clean_text(data.get("caption", ""))[:1000]
             if not caption:
                 return self.error("Bitte den Stil beschreiben (z. B. „deutscher Pop, Sommer, weibliche Stimme, 110 BPM“)")
-            lyrics = str(data.get("lyrics", ""))[:4000]
+            lyrics = str(data.get("lyrics", ""))[:5000]
             try:
                 duration = max(10, min(600, int(data.get("duration", 120))))
             except (TypeError, ValueError):
@@ -4245,7 +4245,7 @@ class Handler(BaseHTTPRequestHandler):
             lang = str(data.get("language", "de"))[:5]
             gender = {"f": "female vocals", "m": "male vocals"}.get(str(data.get("gender", "")))
             if gender and gender not in caption:
-                caption = (caption + ", " + gender)[:900]
+                caption = (caption + ", " + gender)[:1000]
             task = str(data.get("task", "text2music"))
             if task not in ("text2music", "cover", "repaint", "extend"):
                 task = "text2music"
@@ -4387,7 +4387,7 @@ class Handler(BaseHTTPRequestHandler):
         if code != 0:
             os.remove(wav)
             return self.error("Mastering fehlgeschlagen: " + out[:200], 500)
-        cap, lyr = clean_text(meta.get("caption", ""))[:900], clean_text(meta.get("lyrics", ""))[:6000]
+        cap, lyr = clean_text(meta.get("caption", ""))[:1000], clean_text(meta.get("lyrics", ""))[:5000]
         rec = {"id": sid, "caption": cap, "title": (str(meta.get("title", "")).strip() or song_title(cap, lyr))[:80],
                "lyrics": lyr, "duration": meta.get("duration", 0), "created": time.time(),
                "seconds": int(meta.get("seconds", 0) or 0), "wav": True, "gpu": str(meta.get("gpu", ""))[:60],

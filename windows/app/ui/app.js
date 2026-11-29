@@ -613,7 +613,7 @@ function sunoPrepare(caption, lyrics) {
   const tags = txt.split(/\s*,\s*/).filter((x) => x.length > 1);
   const seen = new Set(); const out = [];
   [...tags, ...L.extra.flatMap((e) => e.split(/\s*,\s*/))].forEach((s) => { const k = Object.keys(TAG_EN).find((q) => q.toLowerCase() === s.toLowerCase()); const v = k ? TAG_EN[k] : s; if (!seen.has(v.toLowerCase())) { seen.add(v.toLowerCase()); out.push(v); } });
-  r.caption = out.join(", ").slice(0, 900); r.extra = L.extra; r.lyrics = L.lyrics; r.language = sunoLang(L.lyrics, c);
+  r.caption = out.join(", ").slice(0, 1000); r.extra = L.extra; r.lyrics = L.lyrics; r.language = sunoLang(L.lyrics, c);
   return r;
 }
 function modelCaption(caption, gender) {
@@ -622,7 +622,7 @@ function modelCaption(caption, gender) {
   if (gender === "m") tags = tags.filter((s) => !FEMALE.test(s)).filter((s) => !/\bmale vocals?\b/i.test(s));
   if (gender === "f") tags.unshift("female vocals", "female singer");
   if (gender === "m") tags.unshift("male vocals", "male singer");
-  return tags.join(", ").slice(0, 900);
+  return tags.join(", ").slice(0, 1000);
 }
 function songTags(x) { return clean(x.caption).split(",").map((s) => s.trim()).filter((s) => s && s.length < 28).slice(0, 6).map((s) => TAG_DE[s.toLowerCase()] || s); }
 const COVERS = {};
@@ -724,7 +724,7 @@ $("#muGo").onclick = async () => {
   const eng = $("#muEngine") ? $("#muEngine").value : "ace";
   if (eng === "yue") {   // YuE kennt keine eigenen Felder für Tempo/Tonart/Takt: als Stil-Tags mitgeben
     const tg = []; if (body.bpm) tg.push(body.bpm + " BPM"); if (body.key) tg.push(body.key); if (body.timesig) tg.push(body.timesig + "/4 time");
-    if (tg.length) body.caption = (body.caption + ", " + tg.join(", ")).slice(0, 900);
+    if (tg.length) body.caption = (body.caption + ", " + tg.join(", ")).slice(0, 1000);
     // YuE2 kennt keinen Ausschluss-Prompt: ausgeschlossene Stile werden stattdessen aus den Stil-Tags entfernt
     const ex = String(body.exclude || "").toLowerCase().split(/[,;]+/).map((x) => x.trim()).filter((x) => x.length > 1);
     if (ex.length) {
@@ -1272,3 +1272,10 @@ function muRestore(e) {
 }
 { let tm = 0; const sv = () => { clearTimeout(tm); tm = setTimeout(muSave, 400); };
   ["input", "change", "click"].forEach((ev) => $("#muStudio").addEventListener(ev, sv)); $("#muGo").addEventListener("click", muSave, true); }
+
+// Zeichenzähler wie bei Suno: Stil höchstens 1000, Liedtext höchstens 5000 Zeichen
+[["muCaption", 1000], ["muLyrics", 5000]].forEach(([id, max]) => {
+  const el = $("#" + id); if (!el) return; const c = document.createElement("small"); c.className = "muted"; c.style.cssText = "display:block;text-align:right;margin-top:2px";
+  el.insertAdjacentElement("afterend", c); const f = () => { c.textContent = el.value.length + " / " + max; c.style.color = el.value.length >= max ? "var(--bad,#d33)" : ""; };
+  el.addEventListener("input", f); f(); new MutationObserver(f).observe(el, { attributes: true }); setInterval(f, 1500);
+});

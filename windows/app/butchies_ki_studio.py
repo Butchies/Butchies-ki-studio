@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.30'
+VERSION = '0.8.31'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -637,6 +637,35 @@ def yue_setup():
     gjob(100, 'Fertig – YuE2 ist bereit (Songs dauern länger, klingen dafür mehr nach Gesang)')
 
 
+def yue_lyrics(text):
+    """Suno-Abschnitts-Tags ([Chorus - anthemic], [Verse 1] …) in das Format von YuE bringen ([chorus], [verse] …) und für ein sauberes Ende sorgen."""
+    mp = {'intro': 'intro', 'verse': 'verse', 'prechorus': 'verse', 'pre': 'verse', 'chorus': 'chorus', 'hook': 'chorus', 'postchorus': 'chorus',
+          'bridge': 'bridge', 'outro': 'outro', 'end': 'outro', 'ending': 'outro'}
+    out, last_chorus, cur, skip = [], [], None, False
+    for line in str(text or '').replace('\r', '').split('\n'):
+        m = re.match(r'^\s*\[([^\]]*)\]\s*$', line)
+        if m:
+            word = re.sub(r'[^a-z]', '', re.split(r'[\s\-:,(]+', m.group(1).strip().lower() or 'verse')[0])
+            tag = mp.get(word)
+            skip = tag is None and word in ('instrumental', 'interlude', 'break', 'solo', 'drop', 'build', 'breakdown', 'inst')
+            if skip:
+                continue
+            cur = tag or 'verse'
+            if cur == 'chorus':
+                last_chorus = []
+            out.append('[%s]' % cur)
+            continue
+        if skip:
+            continue
+        out.append(line)
+        if cur == 'chorus' and line.strip():
+            last_chorus.append(line.strip())
+    res = '\n'.join(out).strip()
+    if res and not re.search(r'^\[outro\]', res, re.M) and last_chorus:      # ohne Outro findet YuE oft kein Ende
+        res += '\n\n[outro]\n' + '\n'.join(last_chorus[-2:])
+    return res
+
+
 def yue_song(caption, lyrics, duration, language, opts):
     import subprocess
     import tempfile
@@ -647,7 +676,7 @@ def yue_song(caption, lyrics, duration, language, opts):
     t0 = time.time()
     try:
         with tempfile.TemporaryDirectory(prefix='yue-', dir=str(YUE_DIR)) as work:
-            req = {'style': caption, 'lyrics': '[Instrumental]' if opts.get('instrumental') else lyrics, 'duration': float(duration),
+            req = {'style': caption, 'lyrics': '[Instrumental]' if opts.get('instrumental') else yue_lyrics(lyrics), 'duration': float(duration),
                    'cot': 'full', 'output_format': 'wav24', 'peak_clip': 10}
             if opts.get('seed') not in (None, '', 0):
                 req['seed'] = int(opts['seed'])
@@ -1252,13 +1281,13 @@ class Handler(BaseHTTPRequestHandler):
             if not yue_ready():
                 return self._send(400, {'ok': False, 'error': 'YuE2 ist noch nicht eingerichtet (Einstellungen → Grafikkarte-Helfer)'})
             o = data.get('opts') or {}
-            return self._send(200, {'ok': run_gjob('Song (YuE2)', yue_song, str(data.get('caption', ''))[:900], str(data.get('lyrics', ''))[:6000],
+            return self._send(200, {'ok': run_gjob('Song (YuE2)', yue_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:5000],
                                                    max(10, min(600, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
         if path == '/local/music_song':
             if not music_ready():
                 return self._send(400, {'ok': False, 'error': 'Musik auf der Grafikkarte ist nicht eingerichtet'})
             o = data.get('opts') or {}
-            return self._send(200, {'ok': run_gjob('Song', music_song, str(data.get('caption', ''))[:900], str(data.get('lyrics', ''))[:4000],
+            return self._send(200, {'ok': run_gjob('Song', music_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:5000],
                                                    max(10, min(600, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
         if path == '/local/gpu_image':
             prompt = str(data.get('prompt', '')).strip()[:1000]
