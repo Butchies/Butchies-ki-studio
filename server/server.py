@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.5"
+VERSION = "0.6.6"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1877,6 +1877,22 @@ def install_music():
     ext_mark("music", {"files": ACE_FILES})
 
 
+def clean_text(t):
+    return re.sub(r"```\w*", "", str(t or "")).strip()
+
+
+def song_title(caption, lyrics=""):
+    """Automatischer Liedname: erste echte Textzeile, sonst die ersten Wörter der Stilbeschreibung."""
+    for line in clean_text(lyrics).splitlines():
+        line = line.strip()
+        if line and not re.match(r"^\[.*\]$", line):
+            words = re.sub(r"[^\w\säöüÄÖÜß'-]", "", line).split()[:5]
+            if words:
+                return " ".join(words).capitalize()[:50]
+    words = re.sub(r"[^\w\säöüÄÖÜß'-]", " ", clean_text(caption)).split()[:4]
+    return (" ".join(words).capitalize() or "Neuer Song")[:50]
+
+
 def song_list():
     try:
         rows = [json.loads(read_file(os.path.join(SONGS, f), "{}")) for f in os.listdir(SONGS) if f.endswith(".json")]
@@ -3523,7 +3539,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/music/generate":
             if not ext_installed("music"):
                 return self.error("Bitte zuerst die Erweiterung „Musik (ACE-Step 1.5)“ installieren", 409)
-            caption = str(data.get("caption", "")).strip()[:500]
+            caption = clean_text(data.get("caption", ""))[:500]
             if not caption:
                 return self.error("Bitte den Stil beschreiben (z. B. „deutscher Pop, Sommer, weibliche Stimme, 110 BPM“)")
             lyrics = str(data.get("lyrics", ""))[:4000]
@@ -3532,7 +3548,7 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 duration = 120
             lang = str(data.get("language", "de"))[:5]
-            opts = {"title": str(data.get("title", ""))[:80], "instrumental": bool(data.get("instrumental")),
+            opts = {"title": (str(data.get("title", "")).strip() or song_title(caption, lyrics))[:80], "instrumental": bool(data.get("instrumental")),
                     "bpm": data.get("bpm"), "key": str(data.get("key", ""))[:12], "timesig": data.get("timesig"),
                     "seed": data.get("seed")}
             ok = True
@@ -3654,8 +3670,9 @@ class Handler(BaseHTTPRequestHandler):
         if code != 0:
             os.remove(wav)
             return self.error("Mastering fehlgeschlagen: " + out[:200], 500)
-        rec = {"id": sid, "caption": str(meta.get("caption", ""))[:500], "title": str(meta.get("title", ""))[:80],
-               "lyrics": str(meta.get("lyrics", ""))[:4000], "duration": meta.get("duration", 0), "created": time.time(),
+        cap, lyr = clean_text(meta.get("caption", ""))[:500], clean_text(meta.get("lyrics", ""))[:4000]
+        rec = {"id": sid, "caption": cap, "title": (str(meta.get("title", "")).strip() or song_title(cap, lyr))[:80],
+               "lyrics": lyr, "duration": meta.get("duration", 0), "created": time.time(),
                "seconds": int(meta.get("seconds", 0) or 0), "wav": True, "gpu": str(meta.get("gpu", ""))[:60]}
         with open(os.path.join(SONGS, sid + ".json"), "w", encoding="utf-8") as f:
             json.dump(rec, f, ensure_ascii=False)

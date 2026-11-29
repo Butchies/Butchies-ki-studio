@@ -483,16 +483,16 @@ body[data-fontsize=gross] .answer{font-size:16px}
 .card h2{white-space:nowrap}
 
 /* Musik */
-.musicgrid{display:grid;grid-template-columns:minmax(380px,1fr) minmax(380px,1fr);gap:16px;align-items:start}
+.musicgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 .musicgrid .field{display:grid;gap:4px;margin-bottom:10px;font-size:12.5px;color:var(--muted)}
 .musicgrid .inp{width:100%}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:-2px 0 12px}
 .chips button{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:4px 11px;font-size:12.5px;cursor:pointer}
 .chips button:hover{border-color:var(--a);color:var(--a)}
 .songs{display:grid;gap:10px}
-.song{padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--inset)}
+.song{min-width:0;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--inset)}
 .song .st{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-.song .st b{font-size:14px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song .st b{min-width:0;font-size:14px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .song audio{width:100%;height:36px}
 .song details{font-size:12.5px;color:var(--muted);margin-top:6px;white-space:pre-wrap}
 
@@ -572,3 +572,6 @@ body[data-theme=nacht] .wbar{background:linear-gradient(180deg,#1a2233,#141a28)}
 .g3>.cr>.card:last-child{flex:1}
 @media (min-width:1800px){.g3 .tiles5{grid-template-columns:repeat(5,minmax(0,1fr))}.g3 .tiles5 .tile:nth-child(n){grid-column:span 1}}
 @media (max-width:1150px){.g3>.cr{align-self:start}}
+
+.musicgrid>.card{min-width:0}
+@media (max-width:1000px){.musicgrid{grid-template-columns:minmax(0,1fr)}}

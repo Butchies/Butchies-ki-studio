@@ -545,6 +545,7 @@ async function makeImage(prompt) {
 }
 
 // ---------------------------------------------------------------- Musik
+const clean = (t) => String(t || "").replace(/```\w*/g, "").trim();
 async function loadMusic() {
   let d; try { d = await mini("/api/music"); } catch (e) { $("#muMsg").textContent = e.message; return; }
   const pcMusic = NATIVE() && S.cfg.gpu_music !== false && S.music_ready;
@@ -555,7 +556,7 @@ async function loadMusic() {
   const songs = d.songs || []; $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
   const favs = JSON.parse(localStorage.getItem("bks-fav") || "[]");
   songs.sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || b.created - a.created);
-  $("#muList").innerHTML = songs.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || x.caption)}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sdel="${x.id}" title="Löschen">✕</button></div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
+  $("#muList").innerHTML = songs.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || clean(x.caption).split(/\s+/).slice(0, 4).join(" "))}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sdel="${x.id}" title="Löschen">✕</button></div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
   $$("[data-fav]").forEach((b) => b.onclick = () => { const i = favs.indexOf(b.dataset.fav); i < 0 ? favs.push(b.dataset.fav) : favs.splice(i, 1); localStorage.setItem("bks-fav", JSON.stringify(favs)); loadMusic(); });
   $$("[data-sdel]").forEach((b) => b.onclick = async () => { if (!(await ask("Song löschen?", "Löschen", true))) return; await mini("/api/music/delete", { id: b.dataset.sdel }); loadMusic(); });
 }
