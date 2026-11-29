@@ -250,8 +250,14 @@ function md(src, live) {
   return out.replace(/\u0000(\d+)\u0000/g, (m, n) => {
     const b = blocksOut[+n]; const isPage = /^(html|svg)$/i.test(b.lang) || /^\s*<!doctype html|^\s*<html|^\s*<svg/i.test(b.code);
     const card = isPage && !b.open && !live ? `<div class="artifact" data-art="${n}"><div class="ic"><svg class="ico" style="width:20px;height:20px;color:var(--a)"><use href="#i-file"/></svg></div><div><b>${/svg/i.test(b.lang) ? "Grafik" : "Webseite"}</b><small>In der Vorschau öffnen</small></div></div>` : "";
-    return card + `<div class="code"><div class="ch"><span>${esc(b.lang || "code")}</span><button class="btn sm cbtn" style="height:24px;color:#ddd;background:none" data-copy="${n}"><svg class="ico" style="width:13px"><use href="#i-copy"/></svg>Kopieren</button></div><pre><code>${esc(b.code)}</code></pre></div>`;
+    if (!isPage && isProse(b)) return `<div class="plain"><button class="btn sm pcopy" data-copy="${n}" title="Kopieren"><svg class="ico" style="width:13px"><use href="#i-copy"/></svg>Kopieren</button>${esc(b.code.trim())}</div>`;
+    return card + `<div class="code"><div class="ch"><span>${esc(b.lang || "Code")}</span><button class="btn sm cbtn" style="height:24px;color:#ddd;background:none" data-copy="${n}"><svg class="ico" style="width:13px"><use href="#i-copy"/></svg>Kopieren</button></div><pre><code>${esc(b.code)}</code></pre></div>`;
   }) + (live ? "" : "");
+}
+// Text ohne Programmcode (z. B. ein Suno-Stil-Prompt) als umbrechender Kasten statt Code-Box mit „text“
+function isProse(b) {
+  if (/^(text|txt|plain|plaintext|prompt|markdown|md)?$/i.test(b.lang || "")) { const c = b.code; return !/[{};=<>]|^\s{2,}\S/m.test(c) || !b.lang; }
+  return false;
 }
 function codeBlocks(src) { const r = []; String(src || "").replace(/```([\w+#.-]*)[^\n]*\n([\s\S]*?)```/g, (m, lang, code) => { r.push({ lang, code }); }); return r; }
 
@@ -260,7 +266,9 @@ const STEP = { prepare: ["i-brain", "Auftrag verstanden – plane die Schritte"]
 function msgHTML(m, idx) {
   if (m.role === "user") return `<div class="m-user">${(m.images || []).map((i) => `<img src="${i}">`).join("")}${(m.files || []).map((f) => `<div class="att"><svg class="ico"><use href="#i-file"/></svg>${esc(f)}</div>`).join("")}${esc(m.display ?? m.content)}</div>`;
   const live = m.streaming;
-  const think = (m.think && S.cfg.show_think !== false) ? `<details class="think" ${live && !m.content ? "open" : ""}><summary><svg class="spark"><use href="#i-spark"/></svg>${live && !m.content ? "Denkt nach …" : (Math.round(m.thinkSecs || 1) <= 1 ? "Hat 1 Sekunde nachgedacht" : "Hat " + Math.round(m.thinkSecs) + " Sekunden nachgedacht")}${m.effort ? " · Denken: " + LEVEL_DE[m.effort] : ""}<svg class="ico chev"><use href="#i-chev"/></svg></summary><div class="body">${esc(m.think)}</div></details>` : "";
+  // Denken nur bei komplexen Antworten zeigen – zugeklappt, zum Nachschauen
+  const simple = !live && (m.thinkSecs || 0) < 4 && (m.think || "").length < 600;
+  const think = (m.think && S.cfg.show_think !== false && !(simple && S.cfg.think_simple_hide !== false)) ? `<details class="think"><summary><svg class="spark"><use href="#i-spark"/></svg>${live && !m.content ? "Denkt nach …" : (Math.round(m.thinkSecs || 1) <= 1 ? "Hat 1 Sekunde nachgedacht" : "Hat " + Math.round(m.thinkSecs) + " Sekunden nachgedacht")}${m.effort ? " · Denken: " + LEVEL_DE[m.effort] : ""}<svg class="ico chev"><use href="#i-chev"/></svg></summary><div class="body">${esc(m.think)}</div></details>` : "";
   const steps = (m.steps || []).length ? `<div class="steps">${m.steps.map((s, i) => { const [ic, tx] = STEP[s.k] || ["i-spark", s.t || s.k]; const run = s.k === "tool" ? (live && s.run) : (live && i === m.steps.length - 1 && s.k !== "done"); return `<div class="step ${run ? "run" : ""}"><svg class="ico"${s.k === "done" ? ' style="color:var(--ok)"' : s.err ? ' style="color:var(--bad)"' : ""}><use href="#${run ? "i-loader" : s.k === "tool" ? "i-bug" : ic}"/></svg>${esc(s.t || tx)}${s.em ? `<em>${esc(s.em)}</em>` : ""}</div>`; }).join("")}</div>` : "";
   const err = m.error ? `<div class="err-msg">${esc(m.error)}${m.offline ? "" : ""}<div><button class="btn sm" data-retry="${idx}">Nochmal versuchen</button></div></div>` : "";
   const sources = (m.sources || []).length ? `<div class="muted" style="font-size:12.5px;margin:-4px 0 10px">Quellen: ${m.sources.map((s, i) => `<a href="${esc(s.url)}" target="_blank" rel="noopener" style="color:var(--a)">[${i + 1}] ${esc(s.title || s.url)}</a>`).join(" · ")}</div>` : "";
@@ -304,11 +312,18 @@ $("#pvCopy").onclick = () => { const p = S.pv[S.pvIdx]; if (p) { navigator.clipb
 $("#pvSave").onclick = () => { const p = S.pv[S.pvIdx]; if (!p) return; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([p.code], { type: "text/html" })); a.download = /svg/i.test(p.lang) ? "grafik.svg" : "seite.html"; a.click(); };
 
 // ---------------------------------------------------------------- KI-Auswahl + Denken
-const LEVEL_DE = { low: "Niedrig", medium: "Mittel", high: "Hoch" };
-const HINT = { low: "Schnell – antwortet fast sofort, denkt kaum nach.", medium: "Ausgewogen – denkt kurz nach, antwortet zügig.", high: "Gründlich – denkt länger, für schwierige Aufgaben." };
+const LEVEL_DE = { auto: "Auto", low: "Niedrig", medium: "Mittel", high: "Hoch" };
+const HINT = { auto: "Automatisch – kurze Fragen schnell, schwierige gründlich.", low: "Schnell – antwortet fast sofort, denkt kaum nach.", medium: "Ausgewogen – denkt kurz nach, antwortet zügig.", high: "Gründlich – denkt länger, für schwierige Aufgaben." };
 const MODEL_INFO = [[/inkling/i, "Allrounder · liest Bilder · ⭐ Empfehlung", "medium"], [/coder/i, "Programmieren · am schnellsten", "low"], [/gpt-oss/i, "Denkt gründlich · gut für Recherche", "high"], [/qwen3.?8b/i, "klein und schnell", "low"]];
 const info = (name) => MODEL_INFO.find((x) => x[0].test(name || "")) || [null, "", "medium"];
-const levelOf = (file, name) => (S.cfg.levels || {})[file] || info(name)[2];
+const levelOf = (file, name) => (S.cfg.levels || {})[file] || "auto";
+// „Auto“: Denk-Stufe passend zur Frage
+function autoLevel(text, hasFiles) {
+  const t = String(text || "");
+  if (hasFiles || /```|\b(warum|erkl[aä]r|analys|vergleich|plan|beweis|berechne|debug|fehler|optimier|architektur|strategie)/i.test(t) || t.length > 600) return "high";
+  if (t.length > 160 || /\b(code|programm|skript|funktion|schreib|übersetz|zusammenfass)/i.test(t)) return "medium";
+  return "low";
+}
 function activeModel() { const ins = (S.models && S.models.installed) || []; return ins.find((m) => m.active) || ins[0] || { file: (S.st && S.st.llama && S.st.llama.model) || "", name: ((S.st && S.st.llama && S.st.llama.model) || "–").replace(/\.gguf$/, "") }; }
 let popFile = null;
 function renderPicker(full) {
@@ -382,7 +397,9 @@ async function send(text, again) {
     S.chats = [c, ...S.chats.filter((x) => x !== c)]; renderRecent();
   }
   if (!S.online) { await local("/wake", {}); }
-  const am = activeModel(); const effort = levelOf(am.file, am.name);
+  const am = activeModel(); const lvl = levelOf(am.file, am.name);
+  const lastU = [...c.messages].reverse().find((x) => x.role === "user") || {};
+  const effort = lvl === "auto" ? autoLevel(lastU.content, (lastU.images || []).length || (lastU.files || []).length) : lvl;
   const m = { role: "assistant", content: "", think: "", steps: [], streaming: true, model: (am.name || "").replace(/-Instruct.*|\.gguf$/i, ""), effort, t0: Date.now() };
   c.messages.push(m); renderChat(); setBusy(true);
   const lastUser = [...c.messages].reverse().find((x) => x.role === "user");
@@ -627,7 +644,7 @@ function renderThemes() {
 }
 function renderKiLevels() {
   const ins = (S.models && S.models.installed) || [];
-  $("#kiLevels").innerHTML = ins.map((m) => `<div class="row2"><div><b>${esc(m.name.replace(/-Instruct.*/i, ""))}</b><small>${esc(info(m.name)[1] || "")}</small></div><div class="seg r" data-f="${esc(m.file)}">${["low", "medium", "high"].map((l) => `<button data-l="${l}" class="${levelOf(m.file, m.name) === l ? "on" : ""}">${LEVEL_DE[l]}</button>`).join("")}</div></div>`).join("") || '<p class="muted">Noch keine KI installiert.</p>';
+  $("#kiLevels").innerHTML = ins.map((m) => `<div class="row2"><div><b>${esc(m.name.replace(/-Instruct.*/i, ""))}</b><small>${esc(info(m.name)[1] || "")}</small></div><div class="seg r" data-f="${esc(m.file)}">${["auto", "low", "medium", "high"].map((l) => `<button data-l="${l}" class="${levelOf(m.file, m.name) === l ? "on" : ""}">${LEVEL_DE[l]}</button>`).join("")}</div></div>`).join("") || '<p class="muted">Noch keine KI installiert.</p>';
   $$("#kiLevels .seg button").forEach((b) => b.onclick = () => { const f = b.parentElement.dataset.f; saveCfg({ levels: { ...(S.cfg.levels || {}), [f]: b.dataset.l } }); renderKiLevels(); renderPicker(false); });
 }
 async function loadDevices() {

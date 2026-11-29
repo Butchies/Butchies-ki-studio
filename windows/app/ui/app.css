@@ -540,3 +540,8 @@ dialog.con{width:min(900px,95vw)}
 
 .tiles5 .tile b{font-size:22px;white-space:nowrap}.tiles5 .tile small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 @media (max-width:1700px){.g3 .tiles5{grid-template-columns:repeat(3,1fr)}}
+
+/* saubere Antworten */
+.code pre{white-space:pre-wrap;word-break:break-word;overflow-x:hidden}
+.plain{position:relative;background:var(--inset,rgba(0,103,192,.05));border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0;white-space:pre-wrap;word-break:break-word;line-height:1.55}
+.plain .pcopy{float:right;margin:-4px -6px 4px 8px;height:26px}
