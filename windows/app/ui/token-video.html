@@ -2,53 +2,55 @@
 <html lang="de"><head><meta charset="utf-8"><title>Wie funktionieren Tokens?</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
+:root{--a:#a46bff;--b:#ff6fc4;--bg:#0b0614;--bg2:#160c26;--text:#f6f1ff;--muted:#b3a6c9;--glow:rgba(164,107,255,.45);--p1:rgba(255,255,255,.07);--p2:rgba(255,255,255,.1);--ln:rgba(255,255,255,.14);--sh:rgba(0,0,0,.4)}
+:root.lt{--p1:rgba(30,10,60,.06);--p2:rgba(30,10,60,.1);--ln:rgba(30,10,60,.16);--sh:rgba(255,255,255,.5)}
 *{box-sizing:border-box;margin:0}
-html,body{height:100%;background:#0b0614;color:#f6f1ff;font:500 16px/1.4 'DM Sans',system-ui,Segoe UI,sans-serif;overflow:hidden;user-select:none}
-#app{position:relative;height:100%;display:flex;flex-direction:column;background:radial-gradient(60% 50% at 15% 10%,#2a1456 0%,transparent 70%),radial-gradient(50% 45% at 90% 95%,#4a1740 0%,transparent 70%),#0b0614}
+html,body{height:100%;background:var(--bg);color:var(--text);font:500 16px/1.4 'DM Sans',system-ui,Segoe UI,sans-serif;overflow:hidden;user-select:none}
+#app{position:relative;height:100%;display:flex;flex-direction:column;background:radial-gradient(60% 50% at 15% 10%,color-mix(in srgb,var(--a) 24%,transparent),transparent 70%),radial-gradient(50% 45% at 90% 95%,color-mix(in srgb,var(--b) 16%,transparent),transparent 70%),var(--bg)}
 #stage{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 34px 8px;gap:18px;min-height:0}
-h1{font:800 clamp(38px,7vw,78px)/1 Outfit,system-ui,sans-serif;letter-spacing:.02em;background:linear-gradient(90deg,#a46bff,#ff6fc4);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 24px #a46bff88)}
+h1{font:800 clamp(38px,7vw,78px)/1 Outfit,system-ui,sans-serif;letter-spacing:.02em;background:linear-gradient(90deg,var(--a),var(--b));-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 24px color-mix(in srgb,var(--a) 53%,transparent))}
 h2{font:700 clamp(20px,3vw,32px)/1.2 Outfit,system-ui,sans-serif;text-align:center}
-.sub{color:#b3a6c9;font-size:clamp(14px,2vw,20px);text-align:center}
+.sub{color:var(--muted);font-size:clamp(14px,2vw,20px);text-align:center}
 .pop{opacity:0;transform:translateY(16px) scale(.92);transition:opacity .6s,transform .6s cubic-bezier(.2,1.4,.4,1)}
 .pop.on{opacity:1;transform:none}
 .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
 .chip{position:relative;padding:8px 14px;border-radius:12px;font:600 clamp(16px,2.4vw,26px) 'JetBrains Mono',Consolas,monospace;background:hsl(var(--h) 70% 30% / .75);border:2px solid hsl(var(--h) 85% 62%);box-shadow:0 0 18px hsl(var(--h) 85% 55% / .35);white-space:pre}
-.chip .id{display:none;color:#fff}
+.chip .id{display:none}
 .chip.flip .tx{display:none}.chip.flip .id{display:inline}
 .cnt{font:800 clamp(26px,4vw,46px) Outfit,sans-serif;color:#ffcf5a}
-.lbl{font-size:clamp(13px,1.8vw,18px);color:#b3a6c9}
+.lbl{font-size:clamp(13px,1.8vw,18px);color:var(--muted)}
 .bars{width:min(720px,92%);display:grid;gap:12px}
 .bar{display:grid;grid-template-columns:150px 1fr 70px;gap:12px;align-items:center;font-size:clamp(13px,1.8vw,18px)}
-.bar .tr{height:24px;border-radius:12px;background:#ffffff14;overflow:hidden}
-.bar .fi{height:100%;width:0;border-radius:12px;background:linear-gradient(90deg,#a46bff,#ff6fc4);transition:width 1.6s cubic-bezier(.2,.8,.2,1)}
+.bar .tr{height:24px;border-radius:12px;background:var(--p1);overflow:hidden}
+.bar .fi{height:100%;width:0;border-radius:12px;background:linear-gradient(90deg,var(--a),var(--b));transition:width 1.6s cubic-bezier(.2,.8,.2,1)}
 .sent{font:700 clamp(24px,4vw,46px) Outfit,sans-serif;transition:opacity .8s,transform .8s}
 .sent.off{opacity:0;transform:translateY(-10px)}
 .grid{display:grid;grid-template-columns:repeat(30,1fr);gap:5px;width:min(700px,90%)}
 .grid i{aspect-ratio:1;border-radius:50%;background:hsl(var(--h) 80% 60%);opacity:0;animation:fi .5s forwards}
 @keyframes fi{to{opacity:.9}}
-.ctx{width:min(760px,94%);height:54px;border-radius:14px;background:#ffffff12;display:flex;overflow:hidden;border:1px solid #ffffff22}
-.ctx div{height:100%;width:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#0b0614;transition:width 1.4s cubic-bezier(.2,.8,.2,1);white-space:nowrap;overflow:hidden}
+.ctx{width:min(760px,94%);height:54px;border-radius:14px;background:var(--p1);display:flex;overflow:hidden;border:1px solid var(--ln)}
+.ctx div{height:100%;width:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--bg);transition:width 1.4s cubic-bezier(.2,.8,.2,1);white-space:nowrap;overflow:hidden}
 .lane{display:flex;gap:6px;align-items:center}
 .lane b{width:90px;font-size:15px}
-.blk{width:26px;height:26px;border-radius:7px;background:#ffffff18;transition:background .25s,box-shadow .25s}
-.blk.lit{background:#a46bff;box-shadow:0 0 14px #a46bff}
-.blk.lit2{background:#ff6fc4;box-shadow:0 0 14px #ff6fc4}
+.blk{width:26px;height:26px;border-radius:7px;background:var(--p2);transition:background .25s,box-shadow .25s}
+.blk.lit{background:var(--a);box-shadow:0 0 14px var(--a)}
+.blk.lit2{background:var(--b);box-shadow:0 0 14px var(--b)}
 .tips{display:grid;gap:14px;width:min(700px,92%)}
-.tip{display:flex;gap:14px;align-items:center;padding:14px 18px;border-radius:16px;background:#ffffff10;border:1px solid #ffffff22;font-size:clamp(15px,2.1vw,22px)}
+.tip{display:flex;gap:14px;align-items:center;padding:14px 18px;border-radius:16px;background:var(--p1);border:1px solid var(--ln);font-size:clamp(15px,2.1vw,22px)}
 .tip em{font-style:normal;font-size:30px}
 .out{font:600 clamp(20px,3vw,34px) 'JetBrains Mono',Consolas,monospace;min-height:2.6em;max-width:900px;text-align:center}
-.out span{padding:2px 4px;border-radius:6px;background:#a46bff33;margin:0 1px}
-.out span:last-child{background:#ff6fc466}
-#sub{min-height:86px;padding:10px 40px 14px;text-align:center;font:600 clamp(16px,2.3vw,24px)/1.4 'DM Sans',system-ui,sans-serif;color:#cfc4e4;background:linear-gradient(transparent,#00000066)}
-#sub span{transition:color .15s}#sub span.n{color:#fff;text-shadow:0 0 14px #a46bff}
-#ctl{display:flex;gap:8px;align-items:center;padding:8px 16px 12px;background:#00000055;flex-wrap:wrap}
-#ctl button{height:36px;min-width:42px;padding:0 12px;border-radius:10px;border:1px solid #ffffff2a;background:#ffffff12;color:#fff;font:600 14px 'DM Sans',system-ui,sans-serif;cursor:pointer}
-#ctl button:hover{background:#ffffff24}#ctl button.off{opacity:.45;text-decoration:line-through}
+.out span{padding:2px 4px;border-radius:6px;background:color-mix(in srgb,var(--a) 20%,transparent);margin:0 1px}
+.out span:last-child{background:color-mix(in srgb,var(--b) 40%,transparent)}
+#sub{min-height:86px;padding:10px 40px 14px;text-align:center;font:600 clamp(16px,2.3vw,24px)/1.4 'DM Sans',system-ui,sans-serif;color:var(--muted);background:linear-gradient(transparent,var(--sh))}
+#sub span{transition:color .15s}#sub span.n{color:var(--text);font-weight:800;text-shadow:0 0 14px var(--a)}
+#ctl{display:flex;gap:8px;align-items:center;padding:8px 16px 12px;background:var(--sh);flex-wrap:wrap}
+#ctl button{height:36px;min-width:42px;padding:0 12px;border-radius:10px;border:1px solid var(--ln);background:var(--p1);color:var(--text);font:600 14px 'DM Sans',system-ui,sans-serif;cursor:pointer}
+#ctl button:hover{background:var(--p2)}#ctl button.off{opacity:.45;text-decoration:line-through}
 #dots{flex:1;display:flex;gap:6px;align-items:center;min-width:140px}
-#dots i{flex:1;height:8px;border-radius:5px;background:#ffffff22;cursor:pointer;overflow:hidden;position:relative}
-#dots i b{position:absolute;inset:0;width:0;background:linear-gradient(90deg,#a46bff,#ff6fc4)}
-#start{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0b0614ee;cursor:pointer}
-#start .play{width:110px;height:110px;border-radius:50%;background:linear-gradient(135deg,#a46bff,#ff6fc4);display:flex;align-items:center;justify-content:center;font-size:48px;box-shadow:0 0 50px #a46bff99}
+#dots i{flex:1;height:8px;border-radius:5px;background:var(--ln);cursor:pointer;overflow:hidden;position:relative}
+#dots i b{position:absolute;inset:0;width:0;background:linear-gradient(90deg,var(--a),var(--b))}
+#start{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:color-mix(in srgb,var(--bg) 93%,transparent);cursor:pointer}
+#start .play{width:110px;height:110px;border-radius:50%;background:linear-gradient(135deg,var(--a),var(--b));display:flex;align-items:center;justify-content:center;font-size:48px;box-shadow:0 0 50px color-mix(in srgb,var(--a) 60%,transparent)}
 </style></head><body>
 <div id="app">
  <div id="start"><div class="play">▶</div><h2>Wie funktionieren Tokens?</h2><div class="sub">Erklärvideo · ca. 3 Minuten · mit Sprache, Musik und Untertiteln</div><div class="lbl" id="vinfo"></div></div>
@@ -62,6 +64,9 @@ h2{font:700 clamp(20px,3vw,32px)/1.2 Outfit,system-ui,sans-serif;text-align:cent
 </div>
 <script>
 const $=s=>document.querySelector(s);
+(function(){try{const pr=parent.document.body,cs=parent.getComputedStyle(pr),r=document.documentElement;
+ for(const k of ['--a','--b','--bg','--bg2','--text','--muted','--glow']){const v=cs.getPropertyValue(k)||parent.getComputedStyle(parent.document.documentElement).getPropertyValue(k);if(v.trim())r.style.setProperty(k,v.trim())}
+ const th=parent.document.documentElement.dataset.theme||pr.dataset.theme||"";if(/light/.test(th))r.classList.add('lt')}catch(e){}})();
 const HUES=[265,320,160,40,200,350,100];
 const chip=(t,i,d,extra)=>`<span class="chip pop" style="--h:${HUES[i%HUES.length]}" data-d="${d}" ${extra||""}><span class="tx">${t}</span><span class="id"></span></span>`;
 const chipId=(t,id,i,d,f)=>`<span class="chip pop" style="--h:${HUES[i%HUES.length]}" data-d="${d}" data-flip="${f}"><span class="tx">${t}</span><span class="id">${id}</span></span>`;
@@ -76,7 +81,7 @@ const SC=[
 {t:"Kurze, häufige Wörter sind meist ein einziges Token. Lange oder seltene Wörter werden in mehrere Stücke zerlegt. Je ungewöhnlicher ein Wort, desto mehr Tokens braucht es.",
  html:`<h2 class="pop" data-d="200">Wie viele Tokens ist ein Wort?</h2>`+[["Haus",["Haus"]],["Unglaublich",["Un","glaub","lich"]],["Donaudampfschifffahrt",["Don","au","dampf","schiff","fahrt"]]].map((r,k)=>`<div class="row pop" data-d="${1500+k*3500}"><b style="width:210px;text-align:right;font-size:20px">${r[0]}</b><span style="margin:0 8px">→</span>${r[1].map((x,i)=>chip(x,i+k,2300+k*3500+i*350)).join("")}<span class="cnt" style="margin-left:14px">${r[1].length}</span></div>`).join("")},
 {t:"Als Faustregel ist ein Token im Durchschnitt etwa vier Zeichen lang. Im Englischen sind hundert Wörter rund hundertdreißig Tokens. Deutsch braucht meist mehr, weil unsere Wörter länger sind, und Programmcode oder Zahlen brauchen noch mehr.",
- html:`<h2 class="pop" data-d="200">Tokens für 100 Wörter <small style="font-size:.55em;color:#b3a6c9">(grobe Faustregel)</small></h2><div class="bars">${bar("Englisch",52,"≈ 130",2500)}${bar("Deutsch",72,"≈ 180",6500)}${bar("Programmcode",100,"≈ 250+",10500)}</div><div class="lbl pop" data-d="12500">1 Token ≈ 4 Zeichen</div>`},
+ html:`<h2 class="pop" data-d="200">Tokens für 100 Wörter <small style="font-size:.55em;color:var(--muted)">(grobe Faustregel)</small></h2><div class="bars">${bar("Englisch",52,"≈ 130",2500)}${bar("Deutsch",72,"≈ 180",6500)}${bar("Programmcode",100,"≈ 250+",10500)}</div><div class="lbl pop" data-d="12500">1 Token ≈ 4 Zeichen</div>`},
 {t:"Für den Computer sind Tokens nur Zahlen. Jedes Stück hat eine feste Nummer in einem riesigen Wörterbuch. Das Modell sieht niemals Text, sondern nur diese Zahlenreihe.",
  html:`<div class="row">${[["Die",1734],[" KI",52091],[" liest",8812],[" keine",2290],[" Buch",14630],["staben",9051]].map((x,i)=>chipId(x[0],x[1],i,500+i*350,5200+i*500)).join("")}</div><div class="lbl pop" data-d="9500">Beispiel-Nummern · bei jedem Modell anders</div>`},
 {t:"Dieses Wörterbuch heißt Vokabular und hat bei modernen Modellen oft hunderttausend oder mehr Einträge. Es wurde beim Training festgelegt und ist bei jedem Modell etwas anders. Darum zählt auch jedes Modell ein bisschen anders.",
@@ -88,7 +93,7 @@ const SC=[
  html:`<div class="sub pop" data-d="200">Frage: „Wie ist das Wetter?“</div><div class="out" id="o8"></div><div class="cnt" id="c8">0 Tokens</div><div class="lbl" id="l8">0 Tokens pro Sekunde</div>`,
  tick:(t)=>{const W=["Heute"," ist"," es"," sonnig"," und"," warm",","," bei"," etwa"," 22"," Grad","."];const n=Math.max(0,Math.min(W.length,Math.floor((t-1500)/650)));$("#o8").innerHTML=W.slice(0,n).map(x=>`<span>${x}</span>`).join("");$("#c8").textContent=n+" Tokens";$("#l8").textContent=n?"≈ 1,5 Tokens pro Sekunde (hier absichtlich langsam gezeigt)":""}},
 {t:"Jede KI hat ein Gedächtnis mit fester Größe, den Kontext. Alles zusammen muss hineinpassen: deine Frage, der bisherige Chat und die Antwort. Ist der Platz voll, vergisst die KI das Älteste oder bricht ab.",
- html:`<h2 class="pop" data-d="200">Das Gedächtnis (Kontext)</h2><div class="ctx" id="x9"><div style="background:#6fb3ff" data-s="6" data-d="1200">System</div><div style="background:#a46bff" data-s="40" data-d="3200">Bisheriger Chat</div><div style="background:#ffcf5a" data-s="10" data-d="5200">Frage</div><div style="background:#ff6fc4" id="a9" data-s="0">Antwort</div></div><div class="lbl" id="l9">Beispiel: 16.384 Tokens Gedächtnis</div>`,
+ html:`<h2 class="pop" data-d="200">Das Gedächtnis (Kontext)</h2><div class="ctx" id="x9"><div style="background:#6fb3ff" data-s="6" data-d="1200">System</div><div style="background:var(--a)" data-s="40" data-d="3200">Bisheriger Chat</div><div style="background:#ffcf5a" data-s="10" data-d="5200">Frage</div><div style="background:var(--b)" id="a9" data-s="0">Antwort</div></div><div class="lbl" id="l9">Beispiel: 16.384 Tokens Gedächtnis</div>`,
  tick:(t)=>{const w=Math.max(0,Math.min(34,(t-7000)/6000*34));$("#a9").style.width=w+"%";if(t>13500)$("#l9").innerHTML="Fast voll – <b style='color:#ff6b7a'>ältester Text fällt raus</b>"}},
 {t:"Beim Lesen der Eingabe arbeitet die Grafikkarte alles parallel und ist sehr schnell. Beim Schreiben der Antwort geht es nur Token für Token, das ist der langsame Teil. Online-Dienste rechnen pro Token ab, bei dir lokal kostet es nur Strom.",
  html:`<div class="lane"><b>Lesen</b>${Array.from({length:12},()=>`<i class="blk l1"></i>`).join("")}<span class="lbl">alles gleichzeitig ⚡</span></div><div class="lane"><b>Schreiben</b>${Array.from({length:12},()=>`<i class="blk l2"></i>`).join("")}<span class="lbl">eins nach dem anderen 🐢</span></div><div class="row pop" data-d="10500"><div class="tip"><em>☁️</em>Online: Preis pro Token 🪙</div><div class="tip"><em>🖥️</em>Lokal: nur Strom ⚡</div></div>`,
