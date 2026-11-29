@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.34'
+VERSION = '0.8.35'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_gb': 6, 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
@@ -752,13 +752,24 @@ def yue_song(caption, lyrics, duration, language, opts):
             gjob(5, 'YuE2 plant und singt den Song (dauert einige Minuten) …')
             lg = open(str(HOME / 'musik.log'), 'ab')
             lg.write(('\n== yue-synth  Grafikkarte Vulkan-Nr. %s ==\n' % idx).encode())
-            p = subprocess.Popen([str(yue_exe()), '--model', str(YUE_DIR / 'models' / YUE_FILES[0]), '--vae', str(YUE_DIR / 'models' / YUE_FILES[1]),
-                                  '--request', rq, '--out', out], cwd=work, env=env, stdout=lg, stderr=subprocess.STDOUT,
-                                 creationflags=0x08000000 if os.name == 'nt' else 0)
+            try: gb = float(CFG.get('yue_gb') or 6)
+            except Exception: gb = 6.0
+            need = int(float(duration) * 100 + 4096)                       # grob: Tokens, die der Song braucht
+            budget = int(8192 + max(0.0, gb - 3.8) * 8192)                # ca. 8192 Token je GB über 3,8 GB
+            seq = max(4096, min(24576, need, budget)) // 1024 * 1024
+            lg.write(('YuE2 Speichergrenze %.1f GB -> --max-seq %d\n' % (gb, seq)).encode())
+            base = [str(yue_exe()), '--model', str(YUE_DIR / 'models' / YUE_FILES[0]), '--vae', str(YUE_DIR / 'models' / YUE_FILES[1]),
+                    '--request', rq, '--out', out]
             ts = time.time()
-            while p.poll() is None:
-                gjob(5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 plant und singt den Song (dauert einige Minuten) …')
-                time.sleep(1)
+            for extra in (['--max-seq', str(seq)], []):
+                p = subprocess.Popen(base + extra, cwd=work, env=env, stdout=lg, stderr=subprocess.STDOUT,
+                                     creationflags=0x08000000 if os.name == 'nt' else 0)
+                while p.poll() is None:
+                    gjob(5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 plant und singt den Song (dauert einige Minuten) …')
+                    time.sleep(1)
+                if not p.returncode or os.path.exists(out):
+                    break
+                lg.write(b'\n== Wiederholung ohne --max-seq ==\n')
             lg.close()
             if p.returncode:
                 raise RuntimeError('YuE2 ist mit Fehler %s beendet (Protokoll: %s)' % (p.returncode, HOME / 'musik.log'))
