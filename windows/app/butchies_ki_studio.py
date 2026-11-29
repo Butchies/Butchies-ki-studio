@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.23'
+VERSION = '0.8.24'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1562,6 +1562,8 @@ def app_update_loop():
 NATIVE = [False]
 EXTRA = []        # zusätzliche Fenster (Ansicht auf Bildschirm 2) – schließen mit dem Hauptfenster
 MAXED = [False]
+FULL = [False]
+SAVE_T = [None]
 
 
 def autostart(on=None):
@@ -1624,6 +1626,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
             else:
                 main.maximize()
             MAXED[0] = not MAXED[0]
+            save_win()
             return MAXED[0]
 
         def open_view(self, view, w=None, h=None):
@@ -1663,6 +1666,18 @@ def run_native(port, start_hidden=True, open_flyout=False):
         def win_min(self):
             webview.active_window().minimize()
 
+        def fullscreen(self, sub=False):
+            """Vollbild ohne Fensterrahmen – getrennt von „Maximieren“."""
+            try:
+                w = webview.active_window() if sub else main
+                w.toggle_fullscreen()
+                if not sub:
+                    FULL[0] = not FULL[0]
+                    save_win()
+                return FULL[0]
+            except Exception:  # noqa: BLE001
+                return False
+
         def win_max(self, on):
             w = webview.active_window()
             w.maximize() if on else w.restore()
@@ -1696,9 +1711,53 @@ def run_native(port, start_hidden=True, open_flyout=False):
         mw, mh = max(760, min(1400, int(sc0.width * 0.8))), max(520, min(900, int(sc0.height * 0.78)))
     except Exception:  # noqa: BLE001
         pass
+    wkw = {}
+    sv = CFG.get('win') or {}
+    try:
+        scs = list(webview.screens)
+        w0, h0, x0, y0 = int(sv.get('w', 0)), int(sv.get('h', 0)), int(sv.get('x', 0)), int(sv.get('y', 0))
+        # nur übernehmen, wenn das Fenster noch sichtbar auf einem vorhandenen Bildschirm liegt
+        if w0 >= 760 and h0 >= 520 and any(sc.x - 50 <= x0 + 80 < sc.x + sc.width and sc.y - 10 <= y0 + 20 < sc.y + sc.height for sc in scs):
+            mw, mh, wkw = w0, h0, {'x': x0, 'y': y0}
+    except Exception:  # noqa: BLE001
+        wkw = {}
     main = webview.create_window(APP_NAME, url, width=mw, height=mh, min_size=(760, 520), js_api=Api(),
                                  hidden=start_hidden, background_color='#f3f7fc', text_select=True,
-                                 frameless=True, easy_drag=False)
+                                 frameless=True, easy_drag=False, **wkw)
+
+    def save_win(*_):
+        """Fensterposition, -größe, Maximiert und Vollbild merken (kurz verzögert, damit beim Ziehen nicht ständig geschrieben wird)."""
+        def work():
+            try:
+                cur = dict(CFG.get('win') or {})
+                if not (MAXED[0] or FULL[0]) and main.width >= 760 and main.height >= 520:
+                    cur.update(x=int(main.x), y=int(main.y), w=int(main.width), h=int(main.height))
+                cur.update(max=bool(MAXED[0]), full=bool(FULL[0]))
+                update_config(win=cur)
+            except Exception:  # noqa: BLE001
+                pass
+        old_t = SAVE_T[0]
+        if old_t:
+            old_t.cancel()
+        SAVE_T[0] = threading.Timer(0.8, work)
+        SAVE_T[0].daemon = True
+        SAVE_T[0].start()
+
+    def on_max(*_):
+        MAXED[0] = True
+        save_win()
+
+    def on_restored(*_):
+        MAXED[0] = False
+        FULL[0] = False
+        save_win()
+    try:
+        main.events.moved += save_win
+        main.events.resized += save_win
+        main.events.maximized += on_max
+        main.events.restored += on_restored
+    except Exception:  # noqa: BLE001
+        pass
 
     def move_to_screen(i):
         scs = list(webview.screens)
@@ -1762,6 +1821,14 @@ def run_native(port, start_hidden=True, open_flyout=False):
 
     def do_quit(*_):
         quitting[0] = True
+        try:
+            cur = dict(CFG.get('win') or {})
+            if not (MAXED[0] or FULL[0]) and main.width >= 760 and main.height >= 520:
+                cur.update(x=int(main.x), y=int(main.y), w=int(main.width), h=int(main.height))
+            cur.update(max=bool(MAXED[0]), full=bool(FULL[0]))
+            update_config(win=cur)
+        except Exception:  # noqa: BLE001
+            pass
         close_extras()
         try:
             icon.stop()
@@ -1862,6 +1929,18 @@ def run_native(port, start_hidden=True, open_flyout=False):
     icon.run_detached()
 
     def first_show():
+        sv2 = CFG.get('win') or {}
+        try:
+            if sv2.get('full') and not start_hidden:
+                time.sleep(0.6)
+                main.toggle_fullscreen()
+                FULL[0] = True
+            elif sv2.get('max') and not start_hidden:
+                time.sleep(0.6)
+                main.maximize()
+                MAXED[0] = True
+        except Exception:  # noqa: BLE001
+            pass
         if open_flyout:
             time.sleep(1.5)
             toggle_flyout()

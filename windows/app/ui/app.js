@@ -929,6 +929,8 @@ function setupWindowBar() {
   let subMax = false;
   $("#wbMin").onclick = () => (SUB ? api.win_min() : api.minimize());
   $("#wbMax").onclick = async () => { if (SUB) { subMax = !subMax; await api.win_max(subMax); } else await api.maximize(); };
+  $("#wbFull").onclick = () => api.fullscreen(!!SUB);
+  document.addEventListener("keydown", (e) => { if (e.key === "F11") { e.preventDefault(); api.fullscreen(!!SUB); } });
   $("#wbClose").onclick = () => { if (SUB) api.win_close(); else if (S.cfg.close_to_tray !== false) window.playHide(); else playBye(); };
   $("#wbScreen").hidden = SUB; if (!SUB) $("#wbScreen").onclick = (e) => openSplit(e);
   document.querySelector(".wdrag").ondblclick = () => $("#wbMax").onclick();
