@@ -1,7 +1,7 @@
 # Butchies KI Studio – Fortschritt
 
 Diese Datei führt Claude selbst weiter: offene Aufgaben, gelöste Fehler, Dauerbrenner. Bei jeder Änderung hier nachtragen.
-Stand: 29.11.2026 · Windows-App 0.8.6 · Mini-PC-Server 0.7.3 (Datei `VERSION` muss immer gleich `server/server.py` sein)
+Stand: 29.11.2026 · Windows-App 0.8.47 · Mini-PC-Server 0.7.3 (Datei `VERSION` muss immer gleich `server/server.py` sein)
 
 ## Offen (noch zu tun)
 - [ ] Echt-Test auf der Hardware: 2. Fenster auf Bildschirm 2 (groß, schließt/minimiert mit Hauptfenster)
@@ -29,7 +29,12 @@ Stand: 29.11.2026 · Windows-App 0.8.6 · Mini-PC-Server 0.7.3 (Datei `VERSION` 
 - Internet-Recherche verlangte Brave-Schlüssel → jetzt standardmäßig an, ohne Schlüssel über DuckDuckGo (Server 0.7.3)
 - GPU-Helfer "HTTP 403 rate limit exceeded" → GitHub-API (Limit) umgangen (0.8.6)
 
+- Leistungstest: alle PC-Geräte »Fehler 200« → die Grafikkarte war noch mit einem anderen Auftrag belegt, die Antwort sagte nur ok=false. Jetzt klare Meldung, der Test wartet, bis PC/Mini-PC frei sind; Wartezeit zählt nicht mit; Mini-PC-Test ohne Start = Fehler statt Fantasiezeit (App 0.8.47)
+- PC-Speicher blieb belegt: Bildmodell (sd-server) blieb dauerhaft geladen, Schnell-KI lief immer, abgebrochene Musik-/Bild-Programme konnten hängen bleiben. Jetzt: Bildmodell nach 60 s ohne Bild entladen, Schnell-KI nach 10 min ohne Anfrage entladen (lädt beim nächsten Chat neu), Hilfsprogramme jedes Auftrags werden am Ende immer beendet (App 0.8.47)
+
 ## Wiederkehrende Probleme (hier aufpassen)
+9. **»Fehler 200«** – heißt immer: Server antwortete ok=false ohne Text. Jede ok=false-Antwort braucht ein `error`.
+10. **Speicher auf dem PC** – alles, was Modelle lädt, muss nach getaner Arbeit wieder raus (RUNP/free_runp, SD_IDLE, FAST_IDLE).
 1. **Änderungen nicht sichtbar** – meist nicht installiert/aktualisiert. Immer Versionsnummer + genauen Update-Weg nennen.
 2. **Version-Dateien nicht gleich** – `VERSION` und `server.py` zusammen erhöhen, sonst sieht der Mini-PC kein Update.
 3. **Auto-Updater** – schloss das Programm, installierte aber nicht (still installiert, `skipifsilent` startete nichts). Seit 0.8.6: Update-Fenster per PowerShell, wartet aufs Beenden, installiert, startet neu. Log: `%LOCALAPPDATA%…\update\install.log`.

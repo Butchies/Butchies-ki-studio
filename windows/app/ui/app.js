@@ -1390,20 +1390,28 @@ $("#perfGo").onclick = async () => {
     const show = (t) => (out.innerHTML = `<b>Test ${k + 1} von ${items.length}: ${esc(it.label)}</b> – ${t}<br>` + res.map((x) => `${esc(x.label)}: ${x.err ? "Fehler" : Math.round(x.t) + " s"}`).join("<br>"));
     try {
       if (it.run === "pc") {
+        for (let w = 0; w < 3600; w++) {                     // erst warten, bis die Grafikkarte frei ist (sonst »beschäftigt«)
+          const g = (await local("/state")).gjob || {}; if (!g.running) break;
+          if (w === 3599) throw new Error("Grafikkarte blieb belegt mit »" + (g.name || "?") + "«");
+          show("wartet, bis »" + esc(g.name || "anderer Auftrag") + "« fertig ist (" + Math.round(g.percent || 0) + " %)"); await sleep(1000);
+        }
+        r.t0 = Date.now();
         await local("/music_song", Object.assign({}, body, { opts: { instrumental: true, title: "__Speedtest", device: it.device } }));
-        for (let i = 0; i < 1500; i++) { await sleep(1000); const g = (await local("/state")).gjob; show(Math.round((Date.now() - t0) / 1000) + " s · " + (g.percent || 0) + " %"); if (!g.running) { if (g.error) throw new Error(g.error); break; } }
+        for (let i = 0; i < 1500; i++) { await sleep(1000); const g = (await local("/state")).gjob; show(Math.round((Date.now() - r.t0) / 1000) + " s · " + Math.round(g.percent || 0) + " %"); if (!g.running) { if (g.error) throw new Error(g.error); break; } }
       } else {
+        for (let w = 0; w < 1800; w++) { await poll(); const j = (S.st && S.st.job) || {}; if (!j.running) break; show("wartet, bis der Mini-PC frei ist (" + (j.percent || 0) + " %)"); await sleep(2000); }
+        r.t0 = Date.now();
         await mini("/api/music/generate", Object.assign({}, body, { instrumental: true, title: "__Speedtest", cpu: it.cpu }));
         let seen = false;
-        for (let i = 0; i < 1500; i++) { await sleep(2000); await poll(); const j = (S.st && S.st.job) || {}; if (j.running) seen = true; show(Math.round((Date.now() - t0) / 1000) + " s · " + (j.running ? j.percent + " %" : "…")); if ((seen && !j.running) || (!seen && i > 20)) break; }
+        for (let i = 0; i < 1500; i++) { await sleep(2000); await poll(); const j = (S.st && S.st.job) || {}; if (j.running) seen = true; show(Math.round((Date.now() - r.t0) / 1000) + " s · " + (j.running ? j.percent + " %" : "…")); if (seen && !j.running) { if (j.error) throw new Error(j.error); break; } if (!seen && i > 20) throw new Error("Mini-PC hat den Test nicht gestartet"); }
       }
-      r.t = (Date.now() - t0) / 1000;
+      r.t = (Date.now() - (r.t0 || t0)) / 1000;              // Wartezeit zählt nicht mit
     } catch (e) { r.err = e.message; r.t = 1e9; }
     res.push(r);
   }
   try { const d = await mini("/api/music"); for (const x of (d.songs || [])) if (x.title === "__Speedtest") await mini("/api/music/delete", { id: x.id }); loadMusic(); } catch (e) { /* */ }
   const ok = res.filter((r) => !r.err).sort((a, b) => a.t - b.t); const f = (v) => (v >= 90 ? Math.floor(v / 60) + " min " + Math.round(v % 60) + " s" : Math.round(v) + " s");
-  out.innerHTML = "<b>Ergebnis (15 Sekunden Musik, kürzer = besser):</b><br>" + ok.map((r, i) => `${i === 0 ? "🏆 " : ""}${esc(r.label)}: <b>${f(r.t)}</b>${i ? " (" + (r.t / ok[0].t).toFixed(1).replace(".", ",") + "× langsamer)" : ""}`).join("<br>") + res.filter((r) => r.err).map((r) => `<br>${esc(r.label)}: Fehler – ${esc(String(r.err).slice(0, 120))}`).join("") +
+  out.innerHTML = "<b>Ergebnis (15 Sekunden Musik, kürzer = besser):</b><br>" + ok.map((r, i) => `${i === 0 ? "🏆 " : ""}${esc(r.label)}: <b>${f(r.t)}</b>${i ? " (" + (r.t / ok[0].t < 1.95 ? Math.round((r.t / ok[0].t - 1) * 100) + " % langsamer" : (r.t / ok[0].t).toFixed(1).replace(".", ",") + "× so lange") + ")" : ""}`).join("<br>") + res.filter((r) => r.err).map((r) => `<br>${esc(r.label)}: Fehler – ${esc(String(r.err).slice(0, 120))}`).join("") +
     (ok[0] ? `<br><br>Am schnellsten ist: <b>${esc(ok[0].label)}</b>.` : "") + '<br><span style="font-size:12px">Die erste Messung jedes Geräts enthält das Laden der Modelle; für den Normalwert den Test nochmal laufen lassen.</span>';
   btn.disabled = false;
 };

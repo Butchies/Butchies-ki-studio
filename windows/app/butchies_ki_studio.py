@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.46'
+VERSION = '0.8.47'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -510,7 +510,8 @@ def zimage_setup():
 # ---------------------------------------------------------------- Schnell-KI (gpt-oss-20b auf dieser Grafikkarte, für den ganzen Haushalt)
 FAST_DIR = HOME / 'schnell'
 FAST_PORT = 8082
-FAST = {'proc': None, 'registered': False, 'paused': False, 'hold': False}
+FAST = {'proc': None, 'registered': False, 'paused': False, 'hold': False, 'idle': False, 'last': 0.0}
+FAST_IDLE = 600       # Sekunden ohne Anfrage, dann gibt die Schnell-KI Grafik- und Arbeitsspeicher frei
 
 
 def fast_exe():
@@ -528,7 +529,28 @@ def fast_running():
 
 
 def fast_state():
-    return {'ready': bool(fast_exe() and fast_model()), 'running': fast_running(), 'paused': FAST['paused'], 'registered': FAST['registered']}
+    return {'ready': bool(fast_exe() and fast_model()), 'running': fast_running(), 'paused': FAST['paused'], 'registered': FAST['registered'],
+            'idle': FAST['idle']}
+
+
+def fast_busy():
+    """True, solange die Schnell-KI gerade rechnet (llama-server /slots)."""
+    c = http.client.HTTPConnection('127.0.0.1', FAST_PORT, timeout=2)
+    try:
+        c.request('GET', '/slots', headers={'Authorization': 'Bearer ' + str(CFG.get('fast_key', ''))})
+        r = c.getresponse()
+        d = json.loads(r.read() or b'[]') if r.status == 200 else []
+        return any(x.get('is_processing') for x in d if isinstance(x, dict))
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        c.close()
+
+
+def fast_wake():
+    """Chat aus dem Windows-Programm: entladene Schnell-KI wieder laden (der Mini-PC rechnet, bis sie bereit ist)."""
+    FAST['last'] = time.time()
+    FAST['idle'] = False
 
 
 def lan_ip():
@@ -589,6 +611,7 @@ def fast_start():
     FAST['proc'] = subprocess.Popen(cmd, cwd=str(exe.parent), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                     creationflags=0x08000000 if os.name == 'nt' else 0)
     FAST['registered'] = False
+    FAST['last'] = time.time()
     event('Schnell-KI gestartet', 'ok')
 
 
@@ -616,9 +639,18 @@ def fast_loop():
         try:
             want = bool(CFG.get('fast_on')) and bool(fast_exe() and fast_model())
             gaming = game_running()
-            if fast_running() and (not want or gaming):
+            if SDSRV.get('proc') and not GJOB['running'] and time.time() - SDSRV.get('last', 0) > SD_IDLE:
+                sd_server_stop()                      # Bildmodell aus dem Grafikspeicher nehmen
+                event('Bildmodell entladen – Grafikspeicher frei', 'ok')
+            if fast_running() and fast_busy():
+                FAST['last'] = time.time()
+            if fast_running() and want and not gaming and time.time() - FAST['last'] > FAST_IDLE:
+                fast_stop(paused=False)               # nichts zu tun -> Speicher freigeben
+                FAST['idle'] = True
+                event('Schnell-KI entladen (10 min nichts zu tun) – Speicher frei', 'ok')
+            elif fast_running() and (not want or gaming):
                 fast_stop(paused=gaming)
-            elif want and not gaming and not FAST['hold'] and not fast_running():
+            elif want and not gaming and not FAST['hold'] and not FAST['idle'] and not fast_running():
                 FAST['paused'] = False
                 fast_start()
             elif not want:
@@ -905,8 +937,8 @@ def yue_song(caption, lyrics, duration, language, opts):
                     '--request', rq, '--out', out]
             ts = time.time()
             for extra in (['--max-seq', str(seq)], []):
-                p = subprocess.Popen(base + extra, cwd=work, env=env, stdout=lg, stderr=subprocess.STDOUT,
-                                     creationflags=0x08000000 if os.name == 'nt' else 0)
+                p = track(subprocess.Popen(base + extra, cwd=work, env=env, stdout=lg, stderr=subprocess.STDOUT,
+                                           creationflags=0x08000000 if os.name == 'nt' else 0))
                 while p.poll() is None:
                     gjob(5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 plant und singt den Song (dauert einige Minuten) …')
                     time.sleep(1)
@@ -970,8 +1002,8 @@ def music_song(caption, lyrics, duration, language, opts):
                 gjob(a, label)
                 lg = open(str(HOME / 'musik.log'), 'ab')
                 lg.write(('\n== %s  Grafikkarte Vulkan-Nr. %s ==\n' % (exe, idx)).encode())
-                p = subprocess.Popen([str(ace_exe(exe)), '--models', str(MUSIC_DIR / 'models'), '--request', rq], cwd=work, env=env,
-                                     stdout=lg, stderr=subprocess.STDOUT, creationflags=0x08000000 if os.name == 'nt' else 0)
+                p = track(subprocess.Popen([str(ace_exe(exe)), '--models', str(MUSIC_DIR / 'models'), '--request', rq], cwd=work, env=env,
+                                           stdout=lg, stderr=subprocess.STDOUT, creationflags=0x08000000 if os.name == 'nt' else 0))
                 ts = time.time()
                 while p.poll() is None:
                     gjob(a + (b - a) * (1 - 2.718 ** (-(time.time() - ts) / max(20.0, float(duration) / 3))), label)
@@ -1067,7 +1099,8 @@ def game_running():
         return False
 
 
-SDSRV = {'proc': None, 'port': 8790, 'dev': None}
+SDSRV = {'proc': None, 'port': 8790, 'dev': None, 'last': 0.0}
+SD_IDLE = 60          # Sekunden ohne neues Bild, dann wird das Bildmodell aus dem Grafikspeicher entladen
 
 
 def sd_server_stop():
@@ -1075,8 +1108,12 @@ def sd_server_stop():
     if p and p.poll() is None:
         try:
             p.terminate()
+            p.wait(10)
         except Exception:  # noqa: BLE001
-            pass
+            try:
+                p.kill()
+            except Exception:  # noqa: BLE001
+                pass
     SDSRV['proc'] = None
 
 
@@ -1093,6 +1130,7 @@ def sd_server_image(prompt, width, height, steps, out, idx):
     try:
         p = SDSRV.get('proc')
         key = (idx, bool(CFG.get('gpu_q8')), cur_model())
+        SDSRV['last'] = time.time()
         if not p or p.poll() is not None or SDSRV['dev'] != key:
             sd_server_stop()
             env = dict(os.environ)
@@ -1118,6 +1156,7 @@ def sd_server_image(prompt, width, height, steps, out, idx):
         req = urllib.request.Request('http://127.0.0.1:%d/v1/images/generations' % SDSRV['port'], body, {'Content-Type': 'application/json'})
         r = json.load(urllib.request.urlopen(req, timeout=600))
         out.write_bytes(base64.b64decode(r['data'][0]['b64_json']))
+        SDSRV['last'] = time.time()
         return out.exists()
     except Exception:  # noqa: BLE001
         sd_server_stop()
@@ -1225,9 +1264,9 @@ def gpu_image(prompt, width=512, height=512, steps=4, ref=''):
         done = True
     if not done:
         extra = ['-r', str(refp)] if refp else []
-        p = subprocess.Popen([str(exe)] + img_model_args() + ['-p', prompt, '-W', str(width), '-H', str(height),
-                             '--steps', str(steps), '--cfg-scale', '1.0'] + extra + ['-o', str(out)], cwd=str(exe.parent), env=env,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=0x08000000 if os.name == 'nt' else 0)
+        p = track(subprocess.Popen([str(exe)] + img_model_args() + ['-p', prompt, '-W', str(width), '-H', str(height),
+                                   '--steps', str(steps), '--cfg-scale', '1.0'] + extra + ['-o', str(out)], cwd=str(exe.parent), env=env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=0x08000000 if os.name == 'nt' else 0))
         tail = []
         for line in p.stdout:
             tail = (tail + [line])[-20:]
@@ -1400,6 +1439,28 @@ def opt_backups():
     return rows
 
 
+RUNP = []          # Hilfsprogramme des laufenden Grafikkarten-Auftrags (werden am Ende immer beendet)
+
+
+def track(p):
+    RUNP.append(p)
+    return p
+
+
+def free_runp():
+    """Beendet übrig gebliebene Hilfsprogramme des Auftrags, damit Grafik- und Arbeitsspeicher wieder frei sind."""
+    while RUNP:
+        p = RUNP.pop()
+        try:
+            if p.poll() is None:
+                p.kill()
+                p.wait(10)
+        except Exception:  # noqa: BLE001
+            pass
+    import gc
+    gc.collect()
+
+
 def run_gjob(name, fn, *args):
     if GJOB['running']:
         return False
@@ -1411,9 +1472,18 @@ def run_gjob(name, fn, *args):
         except Exception as e:  # noqa: BLE001
             GJOB['error'] = str(e)[:400]
         finally:
+            free_runp()
             GJOB['running'] = False
     threading.Thread(target=go, daemon=True).start()
     return True
+
+
+def job_reply(name, fn, *args):
+    """Startet einen Grafikkarten-Auftrag. Ist schon einer aktiv, sagt die Antwort klar, welcher (statt nur ok=False -> »Fehler 200«)."""
+    if run_gjob(name, fn, *args):
+        return {'ok': True}
+    return {'ok': False, 'busy': True, 'job': GJOB.get('name', ''), 'percent': round(GJOB.get('percent') or 0),
+            'error': 'Die Grafikkarte ist gerade beschäftigt mit »%s« (%d %%). Bitte warten, bis das fertig ist.' % (GJOB.get('name') or 'einem Auftrag', round(GJOB.get('percent') or 0))}
 
 
 # ---------------------------------------------------------------- Chats (lokal gespeichert)
@@ -1589,7 +1659,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {'ok': True})
             return self._send(200, {'ok': True, 'chats': load_chats()})
         if path == '/local/zimage_setup':
-            return self._send(200, {'ok': run_gjob('Z-Image einrichten', zimage_setup)})
+            return self._send(200, job_reply('Z-Image einrichten', zimage_setup))
         if path == '/local/img_list':
             return self._send(200, dict(img_list(), ok=True))
         if path == '/local/img_meta':
@@ -1630,13 +1700,13 @@ class Handler(BaseHTTPRequestHandler):
             img_trim(keep=new)
             return self._send(200, {'ok': True, 'name': new})
         if path == '/local/gpu_upscale':
-            return self._send(200, {'ok': run_gjob('Bild hochskalieren', gpu_upscale, str(data.get('name', '')))})
+            return self._send(200, job_reply('Bild hochskalieren', gpu_upscale, str(data.get('name', ''))))
         if path == '/local/flux_setup':
-            return self._send(200, {'ok': run_gjob('FLUX.2 klein einrichten', flux_setup)})
+            return self._send(200, job_reply('FLUX.2 klein einrichten', flux_setup))
         if path == '/local/gpu_setup':
-            return self._send(200, {'ok': run_gjob('Grafikkarte einrichten', gpu_setup)})
+            return self._send(200, job_reply('Grafikkarte einrichten', gpu_setup))
         if path == '/local/fast_setup':
-            return self._send(200, {'ok': run_gjob('Schnell-KI einrichten', fast_setup)})
+            return self._send(200, job_reply('Schnell-KI einrichten', fast_setup))
         if path == '/local/vk_list':
             exe = ace_exe('ace-lm') or fast_exe()
             devs = vk_devices(exe) if exe else []
@@ -1646,27 +1716,27 @@ class Handler(BaseHTTPRequestHandler):
                 src = 'windows'
             return self._send(200, {'ok': True, 'devs': devs, 'quelle': src})
         if path == '/local/music_setup':
-            return self._send(200, {'ok': run_gjob('Musik einrichten', music_setup)})
+            return self._send(200, job_reply('Musik einrichten', music_setup))
         if path == '/local/yue_setup':
-            return self._send(200, {'ok': run_gjob('YuE2 einrichten', yue_setup)})
+            return self._send(200, job_reply('YuE2 einrichten', yue_setup))
         if path == '/local/music_song' and (data.get('opts') or {}).get('engine') == 'yue':
             if not yue_ready():
                 return self._send(400, {'ok': False, 'error': 'YuE2 ist noch nicht eingerichtet (Einstellungen → Grafikkarte-Helfer)'})
             o = data.get('opts') or {}
-            return self._send(200, {'ok': run_gjob('Song (YuE2)', yue_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:6000],
-                                                   max(10, min(360, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
+            return self._send(200, job_reply('Song (YuE2)', yue_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:6000],
+                                                   max(10, min(360, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o))
         if path == '/local/music_song':
             if not music_ready():
                 return self._send(400, {'ok': False, 'error': 'Musik auf der Grafikkarte ist nicht eingerichtet'})
             o = data.get('opts') or {}
-            return self._send(200, {'ok': run_gjob('Song', music_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:6000],
-                                                   max(10, min(600, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
+            return self._send(200, job_reply('Song', music_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:6000],
+                                                   max(10, min(600, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o))
         if path == '/local/gpu_image':
             prompt = str(data.get('prompt', '')).strip()[:1000]
             if not prompt or not gpu_ready():
                 return self._send(400, {'ok': False, 'error': 'Die Grafikkarte ist noch nicht für Bilder eingerichtet: Einstellungen → Grafikkarte-Helfer → „Einrichten“ (oder „FLUX.2 einrichten“).' if prompt else 'Bitte beschreiben, was auf dem Bild sein soll'})
             w, h = int(data.get('width') or 512), int(data.get('height') or 512)
-            return self._send(200, {'ok': run_gjob('Bild', gpu_image, prompt, w, h, int(data.get('steps') or 4), str(data.get('ref', '')))})
+            return self._send(200, job_reply('Bild', gpu_image, prompt, w, h, int(data.get('steps') or 4), str(data.get('ref', ''))))
         if path.startswith('/local/bild/'):
             f = (IMG_DIR / path.rsplit('/', 1)[1]).resolve()
             if IMG_DIR.resolve() not in f.parents or not f.is_file():
@@ -1685,6 +1755,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body() if method == 'POST' else None
         hdr = {'Content-Type': self.headers.get('Content-Type') or 'application/json'} if body is not None else {}
         stream = target.startswith('/api/chat') or target.startswith('/api/stt') or target.startswith('/api/music/')
+        if target.startswith('/api/chat') and method == 'POST':
+            fast_wake()
         try:
             conn, resp = mini_request(method, target, body, hdr, timeout=900 if stream else 30)
         except ConnectionError:
