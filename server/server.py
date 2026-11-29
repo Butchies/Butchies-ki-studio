@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.11"
+VERSION = "0.7.12"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2205,7 +2205,30 @@ MUSIC_RULES = ("Du bereitest Prompts für das Musikmodell ACE-Step 1.5 vor. Eing
               "Erfinde nichts, was nicht im Prompt steht; BPM muss zum Stil passen.")
 
 
-def music_prepare(caption, lyrics):
+def master_mp3(wav, out_mp3):
+    """Zweistufige Lautheits-Anpassung auf −14 LUFS (genau, ohne Übersteuern): erst messen, dann mit den Messwerten linear anwenden."""
+    target = "I=-14:TP=-1.5:LRA=11"
+    code, out = run(["ffmpeg", "-hide_banner", "-nostats", "-i", wav, "-af", "loudnorm=%s:print_format=json" % target, "-f", "null", "-"], timeout=600)
+    af = "loudnorm=" + target
+    try:
+        m = json.loads(re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", out, re.S).group(0))
+        vals = {k: float(m[k]) for k in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")}
+        if all(abs(v) < 200 for v in vals.values()):
+            af = ("loudnorm=%s:measured_I=%s:measured_TP=%s:measured_LRA=%s:measured_thresh=%s:offset=%s:linear=true"
+                  % (target, vals["input_i"], vals["input_tp"], vals["input_lra"], vals["input_thresh"], vals["target_offset"]))
+    except (AttributeError, ValueError, KeyError, TypeError):
+        pass                                  # Messung nicht lesbar: einstufig wie bisher
+    return run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", af, "-ar", "44100", "-codec:a", "libmp3lame", "-b:a", "320k", out_mp3], timeout=600)
+
+
+YUE_RULES = ("Du bereitest Prompts für das Musikmodell YuE2 vor. Eingabe ist ein Prompt im Suno-Stil (Stilbeschreibung, oft mit BPM, Tonart, Länge). "
+             "YuE erwartet kommagetrennte englische Stil-Tags in dieser Reihenfolge: Genre, Stimmung, Instrumente, Geschlecht der Stimme (female vocal oder male vocal), Klangfarbe der Stimme (z. B. airy vocal, bright vocal, powerful vocal). "
+             "Höchstens 12 Tags, jeder Tag 1 bis 3 Wörter, keine ganzen Sätze, keine Widersprüche, keine Anweisungen. BPM, Tonart, Taktart und Länge gehören NICHT in die Tags, sondern in eigene Felder. "
+             "Antworte ausschließlich mit JSON: {\"caption\": \"tag1, tag2, ...\", \"bpm\": Zahl oder null, \"key\": \"z. B. D Minor\" oder \"\", \"timesig\": 2|3|4|6 oder null, \"duration\": Sekunden oder null, "
+             "\"language\": \"de|en|…\" oder null, \"instrumental\": true|false}. Erfinde nichts, was nicht im Prompt steht.")
+
+
+def music_prepare(caption, lyrics, engine="ace"):
     """Die lokale KI formt einen Suno-Prompt in saubere ACE-Step-Felder um. Nur Felder, kein Liedtext (der bleibt unangetastet)."""
     if DRYRUN or not LLAMA.healthy():
         return None
@@ -2214,7 +2237,7 @@ def music_prepare(caption, lyrics):
         with ACTIVITY:
             conn = http.client.HTTPConnection("127.0.0.1", LLAMA.port, timeout=120)
             try:
-                conn.request("POST", "/v1/chat/completions", body=json.dumps({"messages": [{"role": "system", "content": MUSIC_RULES}, {"role": "user", "content": user}],
+                conn.request("POST", "/v1/chat/completions", body=json.dumps({"messages": [{"role": "system", "content": YUE_RULES if engine == "yue" else MUSIC_RULES}, {"role": "user", "content": user}],
                                                                               "temperature": 0.2, "max_tokens": 700, "stream": False}), headers={"Content-Type": "application/json"})
                 raw = conn.getresponse().read()
             finally:
@@ -2384,9 +2407,7 @@ def render_song(sid, caption, lyrics, duration, language, opts=None):
         out_mp3 = os.path.join(SONGS, sid + ".mp3")
         if wav:
             # −14 LUFS (wie Streaming-Dienste), True Peak −1 dB → kein Übersteuern; MP3 mit 320 kbit/s
-            code, out = run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af",
-                             "loudnorm=I=-14:TP=-1.0:LRA=11", "-ar", "44100", "-codec:a", "libmp3lame", "-b:a", "320k", out_mp3],
-                            timeout=300)
+            code, out = master_mp3(wav, out_mp3)
             if code != 0:
                 raise RuntimeError("Mastering fehlgeschlagen: " + out[:200])
             shutil.copy(wav, os.path.join(SONGS, sid + ".wav"))
@@ -4204,7 +4225,7 @@ class Handler(BaseHTTPRequestHandler):
                     res.append({"repo": r, "ok": False, "error": str(e)[:120]})
             return self.send_json({"ok": True, "results": res})
         if path == "/api/music/prepare":
-            r = music_prepare(data.get("caption", ""), data.get("lyrics", ""))
+            r = music_prepare(data.get("caption", ""), data.get("lyrics", ""), "yue" if data.get("engine") == "yue" else "ace")
             return self.send_json({"ok": True, "ai": bool(r), "fields": r or {}})
         if path == "/api/music/generate":
             if not ext_installed("music"):
@@ -4358,8 +4379,7 @@ class Handler(BaseHTTPRequestHandler):
         wav = os.path.join(SONGS, sid + ".wav")
         with open(wav, "wb") as f:
             f.write(raw)
-        code, out = run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", "loudnorm=I=-14:TP=-1.0:LRA=11", "-ar", "44100",
-                         "-codec:a", "libmp3lame", "-b:a", "320k", os.path.join(SONGS, sid + ".mp3")], timeout=300)
+        code, out = master_mp3(wav, os.path.join(SONGS, sid + ".mp3"))
         if code != 0:
             os.remove(wav)
             return self.error("Mastering fehlgeschlagen: " + out[:200], 500)

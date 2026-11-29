@@ -707,9 +707,9 @@ $("#muGo").onclick = async () => {
     $("#muMsg").textContent = "Übergeben: " + [sp.bpm && sp.bpm + " BPM", sp.key, Math.floor(body.duration / 60) + ":" + String(body.duration % 60).padStart(2, "0") + " Länge", "Sprache " + (body.language || "de")].filter(Boolean).join(" · "); }
   // KI-Aufbereitung (lokales Sprachmodell auf dem Mini-PC): formt lange Suno-Prompts in saubere ACE-Step-Felder um; Liedtext bleibt unberührt
   if (rawCap.length > 100 && !body.task) {
-    $("#muMsg").textContent = "Die KI bereitet deinen Prompt für ACE-Step vor …";
+    $("#muMsg").textContent = "Die KI bereitet deinen Prompt für " + ($("#muEngine").value === "yue" ? "YuE2" : "ACE-Step") + " vor …";
     try {
-      const r = await mini("/api/music/prepare", { caption: rawCap, lyrics: body.lyrics }); const f = r.fields || {};
+      const r = await mini("/api/music/prepare", { caption: rawCap, lyrics: body.lyrics, engine: $("#muEngine").value }); const f = r.fields || {};
       if (r.ai && f.caption) {
         const ex = (spExtra || []).filter((e) => !f.caption.toLowerCase().includes(e.toLowerCase()));
         body.caption = f.caption + (ex.length ? ", " + ex.join(", ") : "");
@@ -722,6 +722,10 @@ $("#muGo").onclick = async () => {
   }
   body.caption = modelCaption(body.caption, body.gender);
   const eng = $("#muEngine") ? $("#muEngine").value : "ace";
+  if (eng === "yue") {   // YuE kennt keine eigenen Felder für Tempo/Tonart/Takt: als Stil-Tags mitgeben
+    const tg = []; if (body.bpm) tg.push(body.bpm + " BPM"); if (body.key) tg.push(body.key); if (body.timesig) tg.push(body.timesig + "/4 time");
+    if (tg.length) body.caption = (body.caption + ", " + tg.join(", ")).slice(0, 900);
+  }
   if (eng === "yue" && !(NATIVE() && S.yue_ready)) { $("#muMsg").textContent = "YuE2 ist noch nicht eingerichtet: Einstellungen → Grafikkarte-Helfer → „Musik mit Gesang (YuE2)“ → Einrichten."; return; }
   const pcMusic = eng === "yue" || NATIVE() && S.cfg.gpu_music !== false && S.music_ready && !body.ref && !body.exclude && (body.weird === undefined || body.weird === 50) && (body.influence === undefined || body.influence === 50);
   if (pcMusic) {
