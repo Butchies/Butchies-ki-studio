@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.50'
+VERSION = '0.8.51'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_gb': 6, 'yue_where': 'pc', 'img_model': 'sd', 'img_where': 'auto', 'img_size': 'auto', 'img_max_gb': 50, 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_gb': 6, 'yue_quant': 'Q8_0', 'yue_where': 'pc', 'img_model': 'sd', 'img_where': 'auto', 'img_size': 'auto', 'img_max_gb': 50, 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
@@ -775,6 +775,14 @@ def music_setup():
 # ---------------------------------------------------------------- YuE2 (Gesangs-Songs, langsamer, dafür näher an Suno)
 YUE_DIR = HOME / 'yue'
 YUE_HF = 'Serveurperso/YuE2-GGUF'
+YUE_QUANTS = {'Q8_0': 3.81, 'Q6_K': 2.94, 'Q5_K_M': 2.62}
+
+
+def yue_files():
+    q = CFG.get('yue_quant') if CFG.get('yue_quant') in YUE_QUANTS else 'Q8_0'
+    return ['YuE2-3B-%s.gguf' % q, 'YuE2-Vae-F32.gguf']
+
+
 YUE_FILES = ['YuE2-3B-Q8_0.gguf', 'YuE2-Vae-F32.gguf']
 YUE_ZIP = 'https://github.com/Butchies/Butchies-ki-studio/releases/download/yue2-win/yue2-win-vulkan-x64.zip'
 
@@ -785,7 +793,7 @@ def yue_exe(name='yue-synth'):
 
 
 def yue_ready():
-    return bool(yue_exe() and all((YUE_DIR / 'models' / f).exists() for f in YUE_FILES))
+    return bool(yue_exe() and all((YUE_DIR / 'models' / f).exists() for f in YUE_FILES))  # Grundausstattung; gewählte Größe wird beim Song bei Bedarf geladen
 
 
 def yue_setup():
@@ -802,10 +810,11 @@ def yue_setup():
     if not yue_exe():
         raise RuntimeError('yue-synth nicht im Paket gefunden')
     (YUE_DIR / 'models').mkdir(exist_ok=True)
-    for i, fn in enumerate(YUE_FILES):
+    yf = yue_files()
+    for i, fn in enumerate(yf):
         dest = YUE_DIR / 'models' / fn
         if not dest.exists():
-            fetch('https://huggingface.co/%s/resolve/main/%s' % (YUE_HF, fn), dest, 7 + 92 * i / len(YUE_FILES), 7 + 92 * (i + 1) / len(YUE_FILES), 'YuE2-Modell')
+            fetch('https://huggingface.co/%s/resolve/main/%s' % (YUE_HF, fn), dest, 7 + 92 * i / len(yf), 7 + 92 * (i + 1) / len(yf), 'YuE2-Modell')
     gjob(100, 'Fertig – YuE2 ist bereit (Songs dauern länger, klingen dafür mehr nach Gesang)')
 
 
@@ -929,10 +938,15 @@ def yue_song(caption, lyrics, duration, language, opts):
             except Exception: gb = 6.0
             need = int(float(dur) * 100 + 4096)                            # Tokens, die der Song wirklich braucht – nie mehr, nie weniger
             seq = max(4096, min(24576, (need + 1023) // 1024 * 1024))
-            kv_gb = max(0.3, gb - 4.4 - 0.8)                               # Grenze minus Modell (ca. 4,4 GB) und Rechenpuffer (ca. 0,8 GB)
+            kv_gb = max(0.3, gb - YUE_QUANTS.get(CFG.get('yue_quant'), 3.81) - 0.6 - 0.8)                               # Grenze minus Modell (ca. 4,4 GB) und Rechenpuffer (ca. 0,8 GB)
             env['YUE_KV_GB'] = '%.2f' % kv_gb                               # darüber legt YuE2 den Zwischenspeicher in den Arbeitsspeicher
             lg.write(('YuE2 Grafikspeicher-Grenze %.1f GB -> Zwischenspeicher bis %.1f GB auf der Grafikkarte, Rest im RAM; --max-seq %d\n' % (gb, kv_gb, seq)).encode())
-            base = [str(yue_exe()), '--model', str(YUE_DIR / 'models' / YUE_FILES[0]), '--vae', str(YUE_DIR / 'models' / YUE_FILES[1]),
+            yf = yue_files()
+            mp = YUE_DIR / 'models' / yf[0]
+            if not mp.exists():                                              # gewählte Modellgröße noch nicht geladen
+                gjob(3, 'Lade YuE2-Modell %s …' % yf[0])
+                fetch('https://huggingface.co/%s/resolve/main/%s' % (YUE_HF, yf[0]), mp, 3, 5, 'YuE2-Modell')
+            base = [str(yue_exe()), '--model', str(mp), '--vae', str(YUE_DIR / 'models' / yf[1]),
                     '--request', rq, '--out', out]
             ts = time.time()
             for extra in (['--max-seq', str(seq)], []):
