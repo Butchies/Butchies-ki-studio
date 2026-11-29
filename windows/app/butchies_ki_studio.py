@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.11'
+VERSION = '0.8.12'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -259,7 +259,7 @@ def local_state():
             'needs_password': STATE.get('needs_password', False), 'error': STATE['error'],
             'waking': time.time() - STATE['waking'] < 120, 'status': st,
             'config': {k: CFG.get(k) for k in PUBLIC_KEYS}, 'events': list(EVENTS)[:20],
-            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'fast': fast_state(), 'music_ready': music_ready(), 'gjob': dict(GJOB),
+            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'fast': fast_state(), 'music_ready': music_ready(), 'yue_ready': yue_ready(), 'gjob': dict(GJOB),
         }
 
 
@@ -598,6 +598,101 @@ def music_setup():
         if not dest.exists():
             fetch('https://huggingface.co/%s/resolve/main/%s' % (ACE_HF, fn), dest, 9 + 90 * i / len(ACE_FILES), 9 + 90 * (i + 1) / len(ACE_FILES), 'Musik-Modell')
     gjob(100, 'Fertig – Songs entstehen jetzt auf deiner Grafikkarte')
+
+
+# ---------------------------------------------------------------- YuE2 (Gesangs-Songs, langsamer, dafür näher an Suno)
+YUE_DIR = HOME / 'yue'
+YUE_HF = 'Serveurperso/YuE2-GGUF'
+YUE_FILES = ['YuE2-3B-Q8_0.gguf', 'YuE2-Vae-F32.gguf']
+YUE_ZIP = 'https://github.com/Butchies/Butchies-ki-studio/releases/download/yue2-win/yue2-win-vulkan-x64.zip'
+
+
+def yue_exe(name='yue-synth'):
+    hits = list((YUE_DIR / 'bin').rglob(name + '.exe')) if (YUE_DIR / 'bin').exists() else []
+    return hits[0] if hits else None
+
+
+def yue_ready():
+    return bool(yue_exe() and all((YUE_DIR / 'models' / f).exists() for f in YUE_FILES))
+
+
+def yue_setup():
+    import zipfile
+    import shutil
+    YUE_DIR.mkdir(parents=True, exist_ok=True)
+    gjob(2, 'Lade YuE2 für Windows …')
+    z = YUE_DIR / 'yue.zip'
+    fetch(YUE_ZIP, z, 3, 6, 'YuE2')
+    shutil.rmtree(YUE_DIR / 'bin', ignore_errors=True)
+    with zipfile.ZipFile(z) as zf:
+        zf.extractall(YUE_DIR / 'bin')
+    z.unlink()
+    if not yue_exe():
+        raise RuntimeError('yue-synth nicht im Paket gefunden')
+    (YUE_DIR / 'models').mkdir(exist_ok=True)
+    for i, fn in enumerate(YUE_FILES):
+        dest = YUE_DIR / 'models' / fn
+        if not dest.exists():
+            fetch('https://huggingface.co/%s/resolve/main/%s' % (YUE_HF, fn), dest, 7 + 92 * i / len(YUE_FILES), 7 + 92 * (i + 1) / len(YUE_FILES), 'YuE2-Modell')
+    gjob(100, 'Fertig – YuE2 ist bereit (Songs dauern länger, klingen dafür mehr nach Gesang)')
+
+
+def yue_song(caption, lyrics, duration, language, opts):
+    import subprocess
+    import tempfile
+    if game_running():
+        raise RuntimeError('Ein Spiel läuft im Vollbild – die Grafikkarte pausiert.')
+    FAST['hold'] = True
+    fast_stop(paused=False)
+    t0 = time.time()
+    try:
+        with tempfile.TemporaryDirectory(prefix='yue-', dir=str(YUE_DIR)) as work:
+            req = {'style': caption, 'lyrics': '[Instrumental]' if opts.get('instrumental') else lyrics, 'duration': float(duration),
+                   'cot': 'full', 'output_format': 'wav24', 'peak_clip': 10}
+            if opts.get('seed') not in (None, '', 0):
+                req['seed'] = int(opts['seed'])
+            rq = os.path.join(work, 'request.json')
+            with open(rq, 'w', encoding='utf-8') as f:
+                json.dump(req, f, ensure_ascii=False)
+            env = dict(os.environ)
+            idx = gpu_device_index()
+            if idx is not None:
+                env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
+            out = os.path.join(work, 'song.wav')
+            gjob(5, 'YuE2 plant und singt den Song (dauert einige Minuten) …')
+            lg = open(str(HOME / 'musik.log'), 'ab')
+            lg.write(('\n== yue-synth  Grafikkarte Vulkan-Nr. %s ==\n' % idx).encode())
+            p = subprocess.Popen([str(yue_exe()), '--model', str(YUE_DIR / 'models' / YUE_FILES[0]), '--vae', str(YUE_DIR / 'models' / YUE_FILES[1]),
+                                  '--request', rq, '--out', out], cwd=work, env=env, stdout=lg, stderr=subprocess.STDOUT,
+                                 creationflags=0x08000000 if os.name == 'nt' else 0)
+            ts = time.time()
+            while p.poll() is None:
+                gjob(5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 plant und singt den Song (dauert einige Minuten) …')
+                time.sleep(1)
+            lg.close()
+            if p.returncode:
+                raise RuntimeError('YuE2 ist mit Fehler %s beendet (Protokoll: %s)' % (p.returncode, HOME / 'musik.log'))
+            wav = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.lower().endswith('.wav')), None)
+            if not wav:
+                raise RuntimeError('YuE2 hat keine Audiodatei erzeugt')
+            gjob(92, 'Schicke den Song zum Mini-PC (Mastering) …')
+            gname = next((g['name'] for g in (GPUS[0] or []) if g.get('index') == gpu_device_index()), 'Grafikkarte') + ' (YuE2)'
+            meta = {'caption': caption, 'lyrics': lyrics, 'title': opts.get('title', ''), 'duration': duration, 'seconds': round(time.time() - t0), 'gpu': gname}
+            with open(wav, 'rb') as f:
+                body = f.read()
+            conn, resp = mini_request('POST', '/api/music/import', body, {
+                'Content-Type': 'application/octet-stream', 'X-Song': base64.b64encode(json.dumps(meta).encode()).decode()}, 600)
+            try:
+                raw = resp.read()
+                if resp.status != 200:
+                    raise RuntimeError('Mini-PC hat den Song nicht angenommen: ' + raw[:200].decode('utf-8', 'replace'))
+            finally:
+                conn.close()
+        gjob(100, 'Fertig in %d s auf %s' % (time.time() - t0, gname))
+        return 'ok'
+    finally:
+        FAST['hold'] = False
+
 
 
 def music_song(caption, lyrics, duration, language, opts):
@@ -1145,11 +1240,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {'ok': run_gjob('Schnell-KI einrichten', fast_setup)})
         if path == '/local/music_setup':
             return self._send(200, {'ok': run_gjob('Musik einrichten', music_setup)})
+        if path == '/local/yue_setup':
+            return self._send(200, {'ok': run_gjob('YuE2 einrichten', yue_setup)})
+        if path == '/local/music_song' and (data.get('opts') or {}).get('engine') == 'yue':
+            if not yue_ready():
+                return self._send(400, {'ok': False, 'error': 'YuE2 ist noch nicht eingerichtet (Einstellungen → Grafikkarte-Helfer)'})
+            o = data.get('opts') or {}
+            return self._send(200, {'ok': run_gjob('Song (YuE2)', yue_song, str(data.get('caption', ''))[:900], str(data.get('lyrics', ''))[:6000],
+                                                   max(10, min(600, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
         if path == '/local/music_song':
             if not music_ready():
                 return self._send(400, {'ok': False, 'error': 'Musik auf der Grafikkarte ist nicht eingerichtet'})
             o = data.get('opts') or {}
-            return self._send(200, {'ok': run_gjob('Song', music_song, str(data.get('caption', ''))[:500], str(data.get('lyrics', ''))[:4000],
+            return self._send(200, {'ok': run_gjob('Song', music_song, str(data.get('caption', ''))[:900], str(data.get('lyrics', ''))[:4000],
                                                    max(10, min(600, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
         if path == '/local/gpu_image':
             prompt = str(data.get('prompt', '')).strip()[:1000]

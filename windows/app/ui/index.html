@@ -287,6 +287,7 @@
     <button class="btn sm" id="muWrite"><svg class="ico"><use href="#i-spark"/></svg>Text von der KI schreiben lassen</button>
     <span style="flex:1"></span>
     <label class="muted" style="font-size:13px;display:flex;align-items:center;gap:8px">Länge <input type="range" id="muLen" min="10" max="600" step="5" value="120" style="width:150px"><b id="muLenV" style="min-width:42px;color:var(--a)">2:00</b></label>
+    <label class="muted" style="font-size:13px;display:flex;align-items:center;gap:8px">Engine <select id="muEngine" class="inp" style="width:auto"><option value="ace">ACE-Step (schnell)</option><option value="yue">YuE2 (Gesang, langsam)</option></select></label>
     <button class="btn pri" id="muGo"><svg class="ico"><use href="#i-music"/></svg>Song erzeugen</button>
    </div>
    <p class="muted" id="muMsg" style="font-size:12.5px;margin:10px 0 0"></p>
@@ -380,6 +381,7 @@
    <div class="row2"><div>Diese Grafikkarte rechnet<small>„Automatisch“ nimmt die stärkste echte Karte (RX 7000), nicht die Prozessor-Grafik</small></div><select class="r" id="gpuDev" data-cfg="gpu_device"></select></div>
    <div class="row2"><div>Bilder erzeugen<small>SD Turbo auf deiner Grafikkarte (ca. 1–2 s pro Bild) – sonst auf dem Mini-PC</small></div><span class="sw r" data-cfgsw="gpu_images"></span></div>
    <div class="row2"><div>Musik (ACE-Step 1.5)<small id="musSub">Songs auf deiner Grafikkarte statt auf dem Mini-PC (ca. 6 GB)</small></div><span class="r" style="display:flex;gap:8px;align-items:center"><button class="btn sm pri" id="musSetup">Einrichten</button><span class="sw" data-cfgsw="gpu_music"></span></span></div>
+   <div class="row2"><div>Musik mit Gesang (YuE2)<small id="yueSub">Zweite Musik-Engine, näher an Suno – Songs dauern deutlich länger (ca. 4,5 GB)</small></div><span class="r" style="display:flex;gap:8px;align-items:center"><button class="btn sm pri" id="yueSetup">Einrichten</button></span></div>
    <div class="row2"><div>Bildmodell sparsam (Q8)<small>Halbiert den Speicher des Bildmodells – gut bei knappen 8 GB, Bilder minimal weicher</small></div><span class="r"><span class="sw" data-cfgsw="gpu_q8"></span></span></div>
    <div class="row2"><div>Schnell-KI (gpt-oss-20b)<small id="fastSub">Läuft auf deiner Grafikkarte und ist für Mini-PC, Handy und Werkzeuge im Heimnetz abrufbar (ca. 12 GB)</small></div><span class="r" style="display:flex;gap:8px;align-items:center"><button class="btn sm pri" id="fastSetup">Einrichten</button><span class="sw" data-cfgsw="fast_on"></span></span></div>
    <div class="row2"><div>Nur wenn ich nicht spiele<small>Pausiert, sobald ein Spiel im Vollbild läuft</small></div><span class="sw r" data-cfgsw="gpu_pause_games"></span></div>
