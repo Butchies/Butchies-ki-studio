@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.75'
+VERSION = '0.8.76'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1992,6 +1992,22 @@ def kill_hung_instance():
         pass
 
 
+MUTEX = [None]
+
+
+def single_mutex():
+    """Windows-Mutex: schon eine Kopie gestartet (auch wenn ihr Server noch hochfährt)? -> (Handle, existiert)."""
+    if os.name != 'nt':
+        return None, False
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.CreateMutexW(None, False, 'Local\\ButchiesKIStudioSingle')
+        return h, k.GetLastError() == 183
+    except Exception:  # noqa: BLE001
+        return None, False
+
+
 def quit_running():
     """Für Installer/Updates: laufendes Programm sauber beenden. 0 = beendet oder lief nicht."""
     port, key = running_port()
@@ -2727,9 +2743,15 @@ def main():
         sys.exit(quit_running())
     show = '--show' in args
     kill_children_with_me()
-    if '--no-window' not in args and other_instance('show' if show else 'flyout'):
-        return
     if '--no-window' not in args:
+        MUTEX[0], existed = single_mutex()
+        if existed:                              # es läuft schon eine Kopie: bis zu 12 s auf sie warten, dort Fenster zeigen
+            for _ in range(12):
+                if other_instance('show' if show else 'flyout'):
+                    return
+                time.sleep(1)
+        elif other_instance('show' if show else 'flyout'):
+            return
         kill_hung_instance()
     port = start_server(port)
     threading.Thread(target=lambda: poll_loop(lambda k, i: POLL_HOOK[0] and POLL_HOOK[0](k, i)), daemon=True).start()
