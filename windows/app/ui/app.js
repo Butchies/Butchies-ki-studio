@@ -46,7 +46,7 @@ function go(v) {
   $$(".side .snav[data-go]").forEach((x) => x.classList.toggle("on", x.dataset.go === v));
   $$(".view").forEach((e) => e.classList.toggle("on", e.id === "v-" + v));
   $("#barTitle").textContent = v === "chat" ? (curChat()?.title || "Neuer Chat") : TITLES[v];
-  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(true); } if (v === "tokens") renderCmp(); if (v === "music") { try { if (!localStorage.getItem("bks-mu-guide")) setTimeout(() => { if (!$("#muGuide").open) $("#muGuide").showModal(); }, 300); } catch (e) { /* */ } } if (v === "music") { $("#muStudio").hidden = true; $("#muLanding").hidden = false; } if (v === "music") loadMusic();
+  if (v === "models") loadModels(); if (v === "ext") loadExt(); if (v === "cockpit") { loadHistory(); loadUpdates(true); } if (v === "tokens") renderCmp(); if (v === "music") { try { if (!localStorage.getItem("bks-mu-guide")) setTimeout(() => { if (!$("#muGuide").open) $("#muGuide").showModal(); }, 300); } catch (e) { /* */ } } if (v === "music") { let le = ""; try { le = localStorage.getItem("bks-mu-eng") || ""; } catch (e) { /* */ } if (le === "ace" || le === "yue") muOpen(le); else { $("#muStudio").hidden = true; $("#muLanding").hidden = false; loadMusic(); } }
   requestAnimationFrame(drawAll);
 }
 $$("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
@@ -1153,6 +1153,7 @@ $("#logReload").onclick = loadLogs;
 $$("[data-lc]").forEach((b) => b.onclick = async () => { try { await navigator.clipboard.writeText($("#" + b.dataset.lc).textContent); toast("Kopiert."); } catch (e) { toast("Kopieren nicht möglich – Text markieren und Strg+C."); } });
 
 function muOpen(e) {
+  try { localStorage.setItem("bks-mu-eng", e); } catch (er) { /* */ }
   $("#muEngine").value = e; $("#muLanding").hidden = true; $("#muStudio").hidden = false;
   $("#engName").textContent = e === "yue" ? "YuE2 – Studio" : "ACE-Step 1.5 – Studio";
   document.body.dataset.mu = e;
