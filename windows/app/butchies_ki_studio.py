@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.56'
+VERSION = '0.8.57'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -792,7 +792,15 @@ def yue_exe(name='yue-synth'):
     return hits[0] if hits else None
 
 
+YUE_BUILD = 'kv1'           # Stand des gebauten YuE2 (kv1 = mit Speichergrenze YUE_KV_GB); bei neuerem Stand erscheint „Einrichten“ wieder
+
+
 def yue_ready():
+    try:
+        if (YUE_DIR / 'bin' / 'build.txt').read_text().strip() != YUE_BUILD:
+            return False
+    except OSError:
+        return False
     return bool(yue_exe() and all((YUE_DIR / 'models' / f).exists() for f in YUE_FILES))  # Grundausstattung; gewählte Größe wird beim Song bei Bedarf geladen
 
 
@@ -809,6 +817,7 @@ def yue_setup():
     z.unlink()
     if not yue_exe():
         raise RuntimeError('yue-synth nicht im Paket gefunden')
+    (YUE_DIR / 'bin' / 'build.txt').write_text(YUE_BUILD)
     (YUE_DIR / 'models').mkdir(exist_ok=True)
     yf = yue_files()
     for i, fn in enumerate(yf):
