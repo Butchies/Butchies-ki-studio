@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.10"
+VERSION = "0.7.11"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2505,10 +2505,16 @@ def install_git():
     with open(P["ini"], "w", encoding="utf-8") as f:
         f.write(ini)
     subprocess.run(["chown", "-R", GIT_USER + ":" + GIT_USER, P["dir"]], check=True)
+    JOB.progress(76, "Lege die Datenbank an …")
+    rc, out = git_run(["migrate"], timeout=300)       # ohne diesen Schritt gibt es noch keine Tabellen („no such table: user“)
+    if rc != 0:
+        raise RuntimeError("Gitea-Datenbank konnte nicht angelegt werden: " + out[-300:])
     JOB.progress(80, "Lege Administrator an …")
     pw = secrets.token_urlsafe(12)
     rc, out = git_run(["admin", "user", "create", "--admin", "--username", "butchies", "--password", pw, "--email", "butchies@local", "--must-change-password=false"])
-    if rc != 0 and "already exists" not in out:
+    if rc != 0 and "already exists" in out:           # Neuinstallation: Passwort neu setzen, damit es zur gespeicherten Datei passt
+        rc, out = git_run(["admin", "user", "change-password", "--username", "butchies", "--password", pw, "--must-change-password=false"])
+    if rc != 0:
         raise RuntimeError("Gitea-Administrator konnte nicht angelegt werden: " + out[-300:])
     rc, token = git_run(["admin", "user", "generate-access-token", "--username", "butchies", "--token-name", "api-" + str(int(time.time())), "--scopes", "all", "--raw"])
     token = token.strip().splitlines()[-1] if token.strip() else ""
