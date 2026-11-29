@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1885,7 +1885,7 @@ def song_list():
     return sorted([r for r in rows if r.get("id")], key=lambda r: -r.get("created", 0))
 
 
-def render_song(sid, caption, lyrics, duration, language):
+def render_song(sid, caption, lyrics, duration, language, opts=None):
     """ACE-Step: 1) Sprachmodell plant Text + Musik-Codes, 2) Synthese macht daraus eine MP3."""
     if DRYRUN or not ext_installed("music"):
         raise RuntimeError("Die Musik-Erweiterung ist nicht eingerichtet.")
@@ -1894,8 +1894,16 @@ def render_song(sid, caption, lyrics, duration, language):
     with tempfile.TemporaryDirectory(prefix=".song-", dir=SONGS) as work:
         req = os.path.join(work, "request.json")
         with open(req, "w", encoding="utf-8") as f:
-            json.dump({"caption": caption, "lyrics": lyrics, "duration": float(duration),
-                       "vocal_language": language, "output_format": "mp3", "mp3_bitrate": 192}, f, ensure_ascii=False)
+            o = opts or {}
+            request = {"caption": caption, "lyrics": "[Instrumental]" if o.get("instrumental") else lyrics,
+                       "duration": float(duration), "vocal_language": language,
+                       # erst als WAV (verlustfrei) – die MP3 entsteht danach mit Lautheits-Normalisierung,
+                       # sonst klingt es übersteuert
+                       "output_format": "wav", "peak_clip": 10}
+            for k_in, k_out in (("bpm", "bpm"), ("key", "keyscale"), ("timesig", "timesignature"), ("seed", "seed")):
+                if o.get(k_in) not in (None, "", 0):
+                    request[k_out] = o[k_in]
+            json.dump(request, f, ensure_ascii=False)
         env = dict(os.environ, OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))
         logf = os.path.join(DATA_DIR, "musik.log")
         steps = [(5, 45, "Plane Melodie und Text …", ace_bin("ace-lm"), req),
@@ -1914,12 +1922,24 @@ def render_song(sid, caption, lyrics, duration, language):
                     time.sleep(2)
                 if proc.returncode:
                     raise RuntimeError("ACE-Step ist mit Fehler %s beendet – Details in musik.log" % proc.returncode)
+        wav = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.endswith(".wav")), None)
         mp3 = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.endswith(".mp3")), None)
-        if not mp3:
-            raise RuntimeError("ACE-Step hat keine MP3 erzeugt – Details in musik.log")
-        os.replace(mp3, os.path.join(SONGS, sid + ".mp3"))
-    meta = {"id": sid, "caption": caption, "lyrics": lyrics, "duration": duration, "created": time.time(),
-            "seconds": round(time.time() - started)}
+        if not wav and not mp3:
+            raise RuntimeError("ACE-Step hat keine Audiodatei erzeugt – Details in musik.log")
+        JOB.progress(98, "Mastering: Lautstärke angleichen …")
+        out_mp3 = os.path.join(SONGS, sid + ".mp3")
+        if wav:
+            # −14 LUFS (wie Streaming-Dienste), True Peak −1 dB → kein Übersteuern; MP3 mit 320 kbit/s
+            code, out = run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af",
+                             "loudnorm=I=-14:TP=-1.0:LRA=11", "-ar", "44100", "-codec:a", "libmp3lame", "-b:a", "320k", out_mp3],
+                            timeout=300)
+            if code != 0:
+                raise RuntimeError("Mastering fehlgeschlagen: " + out[:200])
+            shutil.copy(wav, os.path.join(SONGS, sid + ".wav"))
+        else:
+            os.replace(mp3, out_mp3)
+    meta = {"id": sid, "caption": caption, "title": (opts or {}).get("title", ""), "lyrics": lyrics, "duration": duration,
+            "created": time.time(), "seconds": round(time.time() - started), "wav": os.path.exists(os.path.join(SONGS, sid + ".wav"))}
     with open(os.path.join(SONGS, sid + ".json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False)
     log("Song fertig: %s (%d s Rechenzeit)" % (caption[:60], meta["seconds"]))
@@ -2814,14 +2834,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "ext": ext_list()})
         if path == "/api/music":
             return self.send_json({"ok": True, "installed": ext_installed("music"), "songs": song_list()})
-        if re.fullmatch(r"/api/music/[a-f0-9]{24}\.mp3", path):
+        if re.fullmatch(r"/api/music/[a-f0-9]{24}\.(mp3|wav)", path):
+            is_wav = path.endswith(".wav")
             try:
                 handle = open(os.path.join(SONGS, path.rsplit("/", 1)[1]), "rb")
             except FileNotFoundError:
                 return self.error("Song nicht gefunden", 404)
             with handle:
                 self.send_response(200)
-                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Type", "audio/wav" if is_wav else "audio/mpeg")
                 self.send_header("Content-Length", str(os.fstat(handle.fileno()).st_size))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -3167,13 +3188,19 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 duration = 120
             lang = str(data.get("language", "de"))[:5]
-            ok = JOB.start("Song: " + caption[:40], render_song, secrets.token_hex(12), caption, lyrics, duration, lang)
+            opts = {"title": str(data.get("title", ""))[:80], "instrumental": bool(data.get("instrumental")),
+                    "bpm": data.get("bpm"), "key": str(data.get("key", ""))[:12], "timesig": data.get("timesig"),
+                    "seed": data.get("seed")}
+            ok = True
+            for vi in range(max(1, min(2, int(data.get("variants", 1) or 1)))):
+                ok = JOB.start("Song: " + (opts["title"] or caption[:40]) + (" (Variante 2)" if vi else ""), render_song, secrets.token_hex(12), caption, lyrics,
+                               duration, lang, opts) and ok
             return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
         if path == "/api/music/delete":
             sid = str(data.get("id", ""))
             if not re.fullmatch(r"[a-f0-9]{24}", sid):
                 return self.error("Ungültiger Song")
-            for ext in (".mp3", ".json"):
+            for ext in (".mp3", ".wav", ".json"):
                 try:
                     os.unlink(os.path.join(SONGS, sid + ext))
                 except FileNotFoundError:

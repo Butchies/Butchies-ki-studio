@@ -543,14 +543,24 @@ async function loadMusic() {
   if (!d.installed) $("#muMsg").innerHTML = 'Erst einmal die Erweiterung installieren (ca. 5,7 GB, baut sich auf dem Mini-PC selbst): <button class="btn sm pri" id="muInst">Musik installieren</button>';
   if (!d.installed) $("#muInst").onclick = async () => { try { await mini("/api/ext/install", { id: "music" }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } };
   const songs = d.songs || []; $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
-  $("#muList").innerHTML = songs.map((x) => `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.caption)}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-sdel="${x.id}" title="Löschen">✕</button></div><audio controls preload="none" src="/mini/api/music/${x.id}.mp3?t=${TOKEN}"></audio>${x.lyrics ? `<details><summary>Liedtext</summary>${esc(x.lyrics)}</details>` : ""}<div style="margin-top:6px"><a class="btn sm" download="${esc(x.caption.slice(0, 40))}.mp3" href="/mini/api/music/${x.id}.mp3?t=${TOKEN}"><svg class="ico"><use href="#i-dl"/></svg>MP3 speichern</a></div></div>`).join("") || '<p class="muted">Noch keine Songs.</p>';
+  const favs = JSON.parse(localStorage.getItem("bks-fav") || "[]");
+  songs.sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || b.created - a.created);
+  $("#muList").innerHTML = songs.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || x.caption)}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sdel="${x.id}" title="Löschen">✕</button></div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
+  $$("[data-fav]").forEach((b) => b.onclick = () => { const i = favs.indexOf(b.dataset.fav); i < 0 ? favs.push(b.dataset.fav) : favs.splice(i, 1); localStorage.setItem("bks-fav", JSON.stringify(favs)); loadMusic(); });
   $$("[data-sdel]").forEach((b) => b.onclick = async () => { if (!(await ask("Song löschen?", "Löschen", true))) return; await mini("/api/music/delete", { id: b.dataset.sdel }); loadMusic(); });
 }
 $$("#muChips button").forEach((b) => b.onclick = () => { const c = $("#muCaption"); c.value = (c.value ? c.value + ", " : "") + b.textContent; });
 $("#muGo").onclick = async () => {
-  try { await mini("/api/music/generate", { caption: $("#muCaption").value, lyrics: $("#muLyrics").value, duration: +$("#muLen").value, language: "de" }); $("#muMsg").textContent = "Song wird erzeugt – das dauert auf dem Mini-PC einige Minuten. Fortschritt unten links und im Cockpit."; }
+  const custom = $("#muMode .on").dataset.m === "custom";
+  const body = { caption: $("#muCaption").value, lyrics: $("#muLyrics").value, duration: +$("#muLen").value, language: "de", instrumental: $("#muInstr").classList.contains("on") };
+  if (custom) Object.assign(body, { title: $("#muTitle").value, bpm: +$("#muBpm").value || null, key: $("#muKey").value, timesig: +$("#muSig").value || null, seed: $("#muSeed").value === "" ? null : +$("#muSeed").value, variants: $("#muVar").classList.contains("on") ? 2 : 1 });
+  try { await mini("/api/music/generate", body); $("#muMsg").textContent = "Song wird erzeugt – das dauert auf dem Mini-PC einige Minuten. Fortschritt im Cockpit unter „Aufgaben“."; }
   catch (e) { $("#muMsg").textContent = e.message; }
 };
+$$("#muMode button").forEach((b) => b.onclick = () => { $$("#muMode button").forEach((x) => x.classList.toggle("on", x === b)); const c = b.dataset.m === "custom"; $("#muAdv").hidden = !c; $("#muTitleF").hidden = !c; });
+$("#muInstr").onclick = () => { $("#muInstr").classList.toggle("on"); $("#muLyrF").hidden = $("#muInstr").classList.contains("on"); };
+$("#muVar").onclick = () => $("#muVar").classList.toggle("on");
+
 $("#muWrite").onclick = () => { const st = $("#muCaption").value || "fröhlicher deutscher Pop"; go("chat"); newChat(); $("#input").value = `Schreib mir einen deutschen Liedtext (Stil: ${st}) mit [Strophe], [Refrain] und [Bridge]. Nur den Text, ohne Erklärung.`; $("#input").focus(); };
 let lastJobName = "";
 setInterval(() => { const j = (S.st && S.st.job) || {}; if (lastJobName && !j.running && /^Song/.test(lastJobName)) { toast("Song fertig! 🎵"); if ($("#v-music").classList.contains("on")) loadMusic(); } lastJobName = j.running ? j.name : ""; }, 3000);

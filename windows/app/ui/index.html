@@ -243,13 +243,25 @@
  <div class="musicgrid">
   <div class="card">
    <h2>Neuer Song<span class="sub">ACE-Step 1.5 · auf dem Mini-PC</span></h2>
-   <label class="field">Stil &amp; Stimmung<input id="muCaption" class="inp" placeholder="z. B. deutscher Pop, Sommer, warme Frauenstimme, Gitarre, 110 BPM"></label>
+   <div class="seg" id="muMode" style="width:230px;margin-bottom:10px"><button class="on" data-m="simple">Einfach</button><button data-m="custom">Erweitert</button></div>
+   <label class="field" id="muTitleF" hidden>Titel (optional)<input id="muTitle" class="inp" placeholder="z. B. Sommerregen"></label>
+   <label class="field">Stil &amp; Stimmung<input id="muCaption" class="inp" placeholder="z. B. deutscher Pop, Sommer, warme Frauenstimme, Gitarre"></label>
    <div class="chips" id="muChips"><button>Deutscher Pop</button><button>Rock mit E-Gitarre</button><button>Chill Lo-Fi</button><button>Schlager</button><button>Hip-Hop</button><button>Ballade am Klavier</button></div>
-   <label class="field">Liedtext (leer lassen = KI schreibt selbst)<textarea id="muLyrics" class="inp" style="height:200px;padding:10px 12px;font-family:var(--fb)" placeholder="[Strophe]&#10;…&#10;&#10;[Refrain]&#10;…"></textarea></label>
-   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+   <label class="field" id="muLyrF">Liedtext (leer lassen = KI schreibt selbst)<textarea id="muLyrics" class="inp" style="height:170px;padding:10px 12px;font-family:var(--fb)" placeholder="[Strophe]&#10;…&#10;&#10;[Refrain]&#10;…"></textarea></label>
+   <label class="row2" style="padding:6px 0"><div>Nur Instrumental<small>ohne Gesang</small></div><span class="sw" id="muInstr"></span></label>
+   <div id="muAdv" hidden>
+    <div class="muadv">
+     <label class="field">Tempo (BPM)<input id="muBpm" class="inp" type="number" min="40" max="220" placeholder="Auto"></label>
+     <label class="field">Tonart<select id="muKey" class="inp"><option value="">Auto</option><option>C major</option><option>C# major</option><option>D major</option><option>D# major</option><option>E major</option><option>F major</option><option>F# major</option><option>G major</option><option>G# major</option><option>A major</option><option>A# major</option><option>B major</option><option>A minor</option><option>C minor</option><option>D minor</option><option>E minor</option><option>G minor</option></select></label>
+     <label class="field">Takt<select id="muSig" class="inp"><option value="">Auto</option><option>4</option><option>3</option><option>6</option><option>2</option></select></label>
+     <label class="field">Seed (gleich = reproduzierbar)<input id="muSeed" class="inp" type="number" placeholder="Zufall"></label>
+    </div>
+    <label class="row2" style="padding:6px 0"><div>2 Varianten erzeugen<small>doppelte Rechenzeit, du suchst dir die bessere aus</small></div><span class="sw" id="muVar"></span></label>
+   </div>
+   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
     <button class="btn sm" id="muWrite"><svg class="ico"><use href="#i-spark"/></svg>Text von der KI schreiben lassen</button>
     <span style="flex:1"></span>
-    <label class="muted" style="font-size:13px">Länge <select id="muLen" class="inp" style="height:32px"><option value="60">1 Min.</option><option value="120" selected>2 Min.</option><option value="180">3 Min.</option><option value="240">4 Min.</option></select></label>
+    <label class="muted" style="font-size:13px">Länge <select id="muLen" class="inp" style="height:32px"><option value="30">30 Sek.</option><option value="60">1 Min.</option><option value="120" selected>2 Min.</option><option value="180">3 Min.</option><option value="240">4 Min.</option></select></label>
     <button class="btn pri" id="muGo"><svg class="ico"><use href="#i-music"/></svg>Song erzeugen</button>
    </div>
    <p class="muted" id="muMsg" style="font-size:12.5px;margin:10px 0 0"></p>

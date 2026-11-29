@@ -545,3 +545,5 @@ dialog.con{width:min(900px,95vw)}
 .code pre{white-space:pre-wrap;word-break:break-word;overflow-x:hidden}
 .plain{position:relative;background:var(--inset,rgba(0,103,192,.05));border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0;white-space:pre-wrap;word-break:break-word;line-height:1.55}
 .plain .pcopy{float:right;margin:-4px -6px 4px 8px;height:26px}
+
+.muadv{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.muadv .field select{height:36px}
