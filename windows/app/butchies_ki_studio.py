@@ -366,10 +366,13 @@ def find_asset(repo, ok):
                     return {'name': name, 'browser_download_url': 'https://github.com' + href if href.startswith('/') else href}
     except (OSError, ValueError):
         pass
-    for rel in http_get_json('https://api.github.com/repos/%s/releases?per_page=15' % repo):
-        a = next((x for x in rel.get('assets', []) if ok(x['name'])), None)
-        if a:
-            return a
+    try:
+        for rel in http_get_json('https://api.github.com/repos/%s/releases?per_page=15' % repo):
+            a = next((x for x in rel.get('assets', []) if ok(x['name'])), None)
+            if a:
+                return a
+    except OSError as e:
+        raise RuntimeError('GitHub ist gerade nicht erreichbar oder sperrt kurz (%s). Bitte in ein paar Minuten nochmal versuchen.' % e)
     return None
 
 

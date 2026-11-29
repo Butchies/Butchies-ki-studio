@@ -1426,8 +1426,8 @@ $("img-form").addEventListener("submit", async (e) => {
     let image;
     if (["edit", "upscale"].includes(engine)) {
       const file = $("img-original").files[0];
-      if (!file || file.size > 8 * 1024 * 1024 || !["image/png", "image/jpeg"].includes(file.type)) {
-        throw new Error("Bitte ein PNG oder JPEG bis 8 MB auswählen.");
+      if (!file || !["image/png", "image/jpeg"].includes(file.type)) {
+        throw new Error("Bitte ein PNG oder JPEG auswählen.");
       }
       image = await new Promise((resolve, reject) => {
         const reader = new FileReader();

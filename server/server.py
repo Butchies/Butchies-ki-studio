@@ -311,8 +311,6 @@ def ddg_search(query):
 
 def web_search(query):
     key = CONFIG.get("brave_search_key")
-    if CONFIG.get("web_search_enabled") is False:
-        raise ValueError("Internet-Recherche ist in den Einstellungen ausgeschaltet.")
     if not isinstance(query, str) or not query.strip() or len(query) > 600 or len(query.split()) > 75:
         raise ValueError("Suchtext mit maximal 600 Zeichen und 75 Wörtern eingeben.")
     if not key:
@@ -381,7 +379,7 @@ def route_chat(data, messages):
         else:
             effort = "medium"
     query = data.get("web_query")
-    if (not query and data.get("bot") == "auto" and CONFIG.get("web_search_enabled") is not False
+    if (not query and data.get("bot") == "auto" and True
             and re.match(r"^(?:bitte\s+)?(?:recherchiere|suche|such|schau)\s+(?:im (?:internet|web)|online)\b", task, re.IGNORECASE)):
         query = " ".join(task.split()[:75])[:600]
     return bot, effort, query
@@ -3364,7 +3362,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if n <= 0 or n > 600_000_000:
+        if n <= 0:
             return {}
         try:
             return json.loads(self.rfile.read(n).decode("utf-8"))
@@ -3495,7 +3493,7 @@ class Handler(BaseHTTPRequestHandler):
                 "version": VERSION,
                 "updates_available": updates_available(),
                 "ext": {e["id"]: ext_installed(e["id"]) for e in EXTENSIONS},
-                "web_search_available": CONFIG.get("web_search_enabled") is not False,
+                "web_search_available": True,
                 "image_engines": (["local"] if ext_installed("images") else []) + list(CONFIG.get("comfy_profiles", {})),
                 "reasoning_levels": list(REASONING_LEVELS) if active_reasoning_method() else [],
                 "vision": VISION.state,
@@ -3705,8 +3703,8 @@ class Handler(BaseHTTPRequestHandler):
                 raw = base64.b64decode(str(data.get("data", "")), validate=True)
             except ValueError:
                 return self.error("Datei unlesbar")
-            if not raw or len(raw) > 20_000_000:
-                return self.error("Datei leer oder größer als 20 MB")
+            if not raw:
+                return self.error("Datei ist leer")
             folder = os.path.join(UPLOAD_DIR, secrets.token_hex(6))
             os.makedirs(folder, exist_ok=True)
             dest = os.path.join(folder, name)

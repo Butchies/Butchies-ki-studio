@@ -364,7 +364,7 @@ async function addFiles(files) {
       ATT.push({ name: f.name, bin: b64 });
       if (!(S.cfg.tools || {}).rea) { saveCfg({ tools: { ...(S.cfg.tools || {}), rea: true } }); toast("Programm erkannt – „Programme analysieren (REA)“ ist eingeschaltet."); }
     }
-    else ATT.push({ name: f.name, text: (await f.text()).slice(0, 400000) });
+    else ATT.push({ name: f.name, text: await f.text() });
   }
   renderAtt();
 }
