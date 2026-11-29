@@ -1,0 +1,55 @@
+name: ACE-Step für Windows (Vulkan)
+
+# Baut acestep.cpp (ace-lm, ace-synth) mit Vulkan für den Windows-PC und veröffentlicht es als Release "acestep-win".
+# Das Windows-Programm lädt es von dort, wenn man „Musik auf der Grafikkarte“ einrichtet.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/acestep-windows.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Vulkan-SDK installieren
+        run: |
+          choco install vulkan-sdk -y --no-progress
+          $sdk = (Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName
+          "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Quelltext holen
+        run: git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/ServeurpersoCom/acestep.cpp.git src
+
+      - name: Bauen
+        run: |
+          cmake -S src -B src/build -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON
+          cmake --build src/build --config Release -j 4
+
+      - name: Paket schnüren und prüfen
+        run: |
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          $bins = Get-ChildItem src/build -Recurse -Include ace-lm.exe,ace-synth.exe
+          if ($bins.Count -lt 2) { throw 'ace-lm.exe / ace-synth.exe fehlen' }
+          foreach ($b in $bins) { Copy-Item $b.FullName pkg }
+          Get-ChildItem src/build -Recurse -Filter *.dll | ForEach-Object { Copy-Item $_.FullName pkg -Force }
+          Get-ChildItem pkg | Format-Table Name, Length
+          & pkg/ace-lm.exe --help 2>&1 | Select-Object -First 5
+          Compress-Archive -Path pkg/* -DestinationPath acestep-win-vulkan-x64.zip -Force
+
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete acestep-win --yes --cleanup-tag 2>$null
+          gh release create acestep-win acestep-win-vulkan-x64.zip --title "ACE-Step für Windows (Vulkan)" --notes "Automatisch gebaut aus ServeurpersoCom/acestep.cpp" --latest=false
