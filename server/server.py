@@ -2349,6 +2349,8 @@ def render_song(sid, caption, lyrics, duration, language, opts=None):
         if ref:
             extra_args += ["--ref-audio", ref]
         env = dict(os.environ, OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))
+        if CONFIG.get("backend", "vulkan") == "cpu":      # Einstellung "Prozessor" gilt auch für die Musik
+            env["GGML_VK_VISIBLE_DEVICES"] = "-1"
         logf = os.path.join(DATA_DIR, "musik.log")
         steps = [(5, 45, "Plane Melodie und Text …", ace_bin("ace-lm"), req),
                  (45, 98, "Singe und spiele den Song ein …", ace_bin("ace-synth"), os.path.join(work, "request0.json"))]
