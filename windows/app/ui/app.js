@@ -841,7 +841,7 @@ $("#tokLast").onclick = () => { if (S.lastAnswer) { $("#cOut").textContent = Mat
 
 // ---------------------------------------------------------------- Einstellungen
 function openSet(sec) { $("#setDlg").showModal(); showSec(sec || "allg"); fillSettings(); }
-function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(true); if (sec === "tools") loadTools(); if (sec === "opt") { optScan("mini"); optScan("pc"); } }
+function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(true); if (sec === "tools") loadTools(); if (sec === "opt") { optScan("mini"); optScan("pc"); } if (sec === "log") loadLogs(); }
 $$(".set nav .snav").forEach((b) => b.onclick = () => showSec(b.dataset.s));
 $("#openSettings").onclick = () => openSet("allg"); $("#designBtn").onclick = () => openSet("design"); $("#setDone").onclick = () => $("#setDlg").close();
 $("#quitBtn").onclick = () => playBye();
@@ -1126,3 +1126,11 @@ function optOverview() {
   if (p) { const g = p.gpus && p.gpus.length ? p.gpus.join(", ") : "keine Grafikkarte erkannt"; const tk = p.gpu_tasks || {}; const f = (v) => (v ? "an ✓" : "aus"); rows.push(`<div><b>Externe Grafikkarte (dieser PC)</b> · ${esc(g)} · ${p.ram_gb} GB RAM<br><span class="muted">Bilder: ${f(tk.bilder)} · Musik: ${f(tk.musik)} · Schnell-KI: ${tk.schnell_ki_laeuft ? "läuft ✓" : f(tk.schnell_ki)}</span></div>`); }
   el.innerHTML = rows.join("");
 }
+
+async function loadLogs() {
+  const put = (id, t) => { const e = $("#" + id); e.textContent = t || "(noch nichts protokolliert)"; e.scrollTop = e.scrollHeight; };
+  try { const d = await local("/logs", {}); put("logPcInfo", d.info); put("logPcMusik", d.musik); } catch (e) { put("logPcInfo", "Nicht lesbar: " + e.message); put("logPcMusik", ""); }
+  try { const d = await mini("/api/logs"); put("logMiniMusik", d.musik); put("logMiniKi", d.ki); } catch (e) { put("logMiniMusik", "Mini-PC nicht erreichbar oder noch nicht aktualisiert: " + e.message); put("logMiniKi", ""); }
+}
+$("#logReload").onclick = loadLogs;
+$$("[data-lc]").forEach((b) => b.onclick = async () => { try { await navigator.clipboard.writeText($("#" + b.dataset.lc).textContent); toast("Kopiert."); } catch (e) { toast("Kopieren nicht möglich – Text markieren und Strg+C."); } });

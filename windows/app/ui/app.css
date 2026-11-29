@@ -629,3 +629,5 @@ input[type=range]{width:100%}
 
 #updBanner{position:fixed;right:18px;bottom:18px;z-index:9000;display:flex;gap:12px;align-items:center;background:var(--card,#fff);border:1px solid var(--line,#d6e0ee);border-radius:14px;padding:10px 14px;box-shadow:0 12px 34px rgba(20,50,90,.25);font-size:13px}
 #updBanner[hidden]{display:none}
+
+.logbox{margin:8px 0 0;max-height:220px;overflow:auto;background:#f3f7fc;border-radius:10px;padding:10px;font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;user-select:text}

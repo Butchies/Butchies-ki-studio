@@ -350,6 +350,7 @@
    <button class="snav" data-s="pc"><svg class="ico"><use href="#i-moon"/></svg>Mini-PC &amp; Strom</button>
    <button class="snav" data-s="konto"><svg class="ico"><use href="#i-user"/></svg>Konto &amp; Geräte</button>
    <button class="snav" data-s="tools"><svg class="ico"><use href="#i-gear"/></svg>Werkzeuge verbinden</button>
+   <button class="snav" data-s="log"><svg class="ico"><use href="#i-file"/></svg>Protokolle</button>
    <button class="snav" data-s="opt"><svg class="ico"><use href="#i-gear"/></svg>Optimierung</button>
    <button class="snav" data-s="upd"><svg class="ico"><use href="#i-dl"/></svg>Updates</button>
    <span style="flex:1"></span>
@@ -400,6 +401,13 @@
    <div id="tkNewBox" hidden class="upd" style="margin:8px 0"></div>
    <div id="tkList"><span class="muted">lade …</span></div>
    <div id="tkCfg"></div>
+  </section>
+  <section id="s-log"><h3>Protokolle</h3><p class="muted">Hier steht, was die Programme gerade getan haben – z. B. auf welcher Grafikkarte ein Song lief. Bei Problemen einfach „Kopieren“ und mir schicken.</p>
+   <div class="optcard"><div class="oh"><b>Dieser PC – Grafikkarte &amp; Auswahl</b><button class="btn sm" data-lc="logPcInfo">Kopieren</button></div><pre id="logPcInfo" class="logbox"></pre></div>
+   <div class="optcard"><div class="oh"><b>Dieser PC – Musik</b><button class="btn sm" data-lc="logPcMusik">Kopieren</button></div><pre id="logPcMusik" class="logbox"></pre></div>
+   <div class="optcard"><div class="oh"><b>Mini-PC – Musik</b><button class="btn sm" data-lc="logMiniMusik">Kopieren</button></div><pre id="logMiniMusik" class="logbox"></pre></div>
+   <div class="optcard"><div class="oh"><b>Mini-PC – KI-Laufzeit</b><button class="btn sm" data-lc="logMiniKi">Kopieren</button></div><pre id="logMiniKi" class="logbox"></pre></div>
+   <button class="btn sm pri" id="logReload">Neu laden</button>
   </section>
   <section id="s-opt"><h3>Optimierung</h3><p class="muted">Prüft die Hardware und stellt nur Dinge aus einer festen, sicheren Liste ein. <b>Vor jeder Änderung wird automatisch ein Backup angelegt.</b> Zurück geht es nur über „Zurückspielen“.</p>
    <div class="optcard" id="optOverview" style="display:grid;gap:8px;font-size:13px"></div>

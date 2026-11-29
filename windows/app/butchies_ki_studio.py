@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.9'
+VERSION = '0.8.10'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1070,6 +1070,19 @@ class Handler(BaseHTTPRequestHandler):
             if 'autostart' in data and ACTIONS.get('autostart'):
                 ACTIONS['autostart'](bool(data['autostart']))
             return self._send(200, {'ok': True, 'config': {k: CFG.get(k) for k in PUBLIC_KEYS}})
+        if path == '/local/logs':
+            def tail(f, n=60000):
+                try:
+                    with open(f, 'rb') as fh:
+                        fh.seek(0, 2)
+                        fh.seek(max(0, fh.tell() - n))
+                        return fh.read().decode('utf-8', 'replace')
+                except OSError:
+                    return ''
+            exe = ace_exe('ace-lm') or fast_exe()
+            info = {'version': VERSION, 'ordner': str(HOME), 'windows_grafikkarten': GPUS[0], 'einstellung': CFG.get('gpu_device', 'auto'),
+                    'gewaehlte_vulkan_nummer': gpu_device_index(), 'vulkan_sicht_der_ki': vk_devices(exe) if exe else 'noch kein KI-Programm installiert'}
+            return self._send(200, {'ok': True, 'info': json.dumps(info, ensure_ascii=False, indent=1), 'musik': tail(HOME / 'musik.log')})
         if path == '/local/opt/scan':
             hw, fl = opt_scan()
             return self._send(200, {'ok': True, 'hw': hw, 'findings': fl, 'backups': opt_backups()})

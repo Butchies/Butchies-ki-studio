@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.4"
+VERSION = "0.7.5"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -3574,6 +3574,19 @@ class Handler(BaseHTTPRequestHandler):
             repo, ref = studio_update_source()
             return self.send_json({"ok": True, "git": local_git_info(), "host": socket.gethostname(),
                                    "user": CONFIG.get("username") or "butchies", "repo": repo, "ref": ref})
+        if path == "/api/logs":
+            if not self.session():
+                return self.error("Bitte anmelden", 401)
+
+            def tail(f, n=60000):
+                try:
+                    with open(f, "rb") as fh:
+                        fh.seek(0, 2)
+                        fh.seek(max(0, fh.tell() - n))
+                        return fh.read().decode("utf-8", "replace")
+                except OSError:
+                    return ""
+            return self.send_json({"ok": True, "musik": tail(os.path.join(DATA_DIR, "musik.log")), "ki": tail(os.path.join(DATA_DIR, "llama-server.log"), 30000)})
         if path == "/api/settings":
             cfg = {k: v for k, v in CONFIG.items() if k not in ("ui_password", "github_token", "brave_search_key")}
             cfg["brave_search_key_set"] = bool(CONFIG.get("brave_search_key"))
