@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.31'
+VERSION = '0.8.32'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -638,32 +638,39 @@ def yue_setup():
 
 
 def yue_lyrics(text):
-    """Suno-Abschnitts-Tags ([Chorus - anthemic], [Verse 1] …) in das Format von YuE bringen ([chorus], [verse] …) und für ein sauberes Ende sorgen."""
+    """Suno-Abschnitts-Tags in das Format von YuE2 bringen. YuE2 kennt [intro] [verse] [chorus] [bridge] [outro]; ein rein instrumentaler Teil
+    (Break, Solo, Drop, Interlude …) wird dort als Abschnitt ohne Textzeilen geschrieben. Ohne Outro findet YuE2 oft kein Ende, deshalb wird eines ergänzt."""
     mp = {'intro': 'intro', 'verse': 'verse', 'prechorus': 'verse', 'pre': 'verse', 'chorus': 'chorus', 'hook': 'chorus', 'postchorus': 'chorus',
           'bridge': 'bridge', 'outro': 'outro', 'end': 'outro', 'ending': 'outro'}
-    out, last_chorus, cur, skip = [], [], None, False
+    inst = ('instrumental', 'interlude', 'break', 'solo', 'drop', 'build', 'buildup', 'breakdown', 'inst', 'instrument', 'guitar', 'piano', 'synth', 'theme')
+    secs = []                       # [Tag, Zeilen, instrumental?]
     for line in str(text or '').replace('\r', '').split('\n'):
         m = re.match(r'^\s*\[([^\]]*)\]\s*$', line)
         if m:
             word = re.sub(r'[^a-z]', '', re.split(r'[\s\-:,(]+', m.group(1).strip().lower() or 'verse')[0])
-            tag = mp.get(word)
-            skip = tag is None and word in ('instrumental', 'interlude', 'break', 'solo', 'drop', 'build', 'breakdown', 'inst')
-            if skip:
+            if word in mp:
+                secs.append([mp[word], [], False])
+            elif word in inst:
+                secs.append(['bridge', [], True])
+            else:
+                secs.append(['verse', [], False])
+            continue
+        if not secs:
+            if not line.strip():
                 continue
-            cur = tag or 'verse'
-            if cur == 'chorus':
-                last_chorus = []
-            out.append('[%s]' % cur)
-            continue
-        if skip:
-            continue
-        out.append(line)
-        if cur == 'chorus' and line.strip():
-            last_chorus.append(line.strip())
-    res = '\n'.join(out).strip()
-    if res and not re.search(r'^\[outro\]', res, re.M) and last_chorus:      # ohne Outro findet YuE oft kein Ende
-        res += '\n\n[outro]\n' + '\n'.join(last_chorus[-2:])
-    return res
+            secs.append(['verse', [], False])
+        if not secs[-1][2] and line.strip():
+            secs[-1][1].append(line.strip())
+    if not secs:
+        return ''
+    for i, sec in enumerate(secs):
+        if sec[2]:                  # wortloser Teil: am Anfang als intro, am Ende als outro, sonst als leere bridge
+            sec[0] = 'intro' if i == 0 else 'outro' if i == len(secs) - 1 else 'bridge'
+    if not any(x[0] == 'outro' for x in secs):
+        chorus = next((x[1] for x in reversed(secs) if x[0] == 'chorus' and x[1]), None)
+        if chorus:
+            secs.append(['outro', chorus[-2:], False])
+    return '\n\n'.join('[%s]\n%s' % (t, '\n'.join(l)) if l else '[%s]' % t for t, l, _ in secs)
 
 
 def yue_song(caption, lyrics, duration, language, opts):
