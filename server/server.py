@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.10"
+VERSION = "0.6.11"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1561,13 +1561,16 @@ def hf_download(repo, fname, dest_dir, p_from, p_to, label):
 
 def github_asset(repo, want):
     """Neuestes Release-Asset, dessen Name alle Teile aus want enthält (want: Liste von Listen = Alternativen)."""
-    rel = http_json("https://api.github.com/repos/%s/releases/latest" % repo)
-    names = [(a.get("name", ""), a.get("browser_download_url")) for a in rel.get("assets", [])]
-    for parts in want:
-        for n, u in names:
-            if all(p(n) if callable(p) else p in n for p in parts):
-                return rel.get("tag_name", ""), n, u
-    return rel.get("tag_name", ""), None, None
+    # nicht nur "latest": manche Repos haben Releases ohne Dateien (z. B. Nightly-Tags) – dann das nächstältere nehmen
+    rels = http_json("https://api.github.com/repos/%s/releases?per_page=15" % repo)
+    first = rels[0].get("tag_name", "") if rels else ""
+    for rel in rels:
+        names = [(a.get("name", ""), a.get("browser_download_url")) for a in rel.get("assets", [])]
+        for parts in want:
+            for n, u in names:
+                if all(p(n) if callable(p) else p in n for p in parts):
+                    return rel.get("tag_name", ""), n, u
+    return first, None, None
 
 
 def extract(archive, target):

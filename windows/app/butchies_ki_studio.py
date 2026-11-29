@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.9'
+VERSION = '0.7.10'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -343,14 +343,22 @@ def gpu_ready():
     return bool(sd_exe() and sd_model())
 
 
+def find_asset(repo, ok):
+    """Erstes passendes Release-Paket aus den letzten Releases (das neueste hat manchmal keine Dateien)."""
+    for rel in http_get_json('https://api.github.com/repos/%s/releases?per_page=15' % repo):
+        a = next((x for x in rel.get('assets', []) if ok(x['name'])), None)
+        if a:
+            return a
+    return None
+
+
 def gpu_setup():
     """stable-diffusion.cpp (Vulkan, läuft auf AMD/NVIDIA/Intel) + SD-Turbo-Modell auf diesen PC holen."""
     import zipfile
     GPU_DIR.mkdir(parents=True, exist_ok=True)
     gjob(2, 'Suche stable-diffusion.cpp für Windows (Vulkan) …')
-    rel = http_get_json('https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest')
-    asset = next((a for a in rel.get('assets', []) if re.search(r'win', a['name'], re.I) and re.search(r'vulkan', a['name'], re.I)
-                  and re.search(r'x64', a['name'], re.I) and a['name'].endswith('.zip')), None)
+    asset = find_asset('leejet/stable-diffusion.cpp', lambda n: re.search(r'win', n, re.I) and re.search(r'vulkan', n, re.I)
+                       and re.search(r'x64', n, re.I) and n.endswith('.zip'))
     if not asset:
         raise RuntimeError('Kein Windows-Vulkan-Paket im neuesten stable-diffusion.cpp-Release gefunden')
     z = GPU_DIR / asset['name']
@@ -423,8 +431,7 @@ def fast_setup():
     import shutil
     FAST_DIR.mkdir(parents=True, exist_ok=True)
     gjob(2, 'Suche llama.cpp für Windows (Vulkan) …')
-    rel = http_get_json('https://api.github.com/repos/ggml-org/llama.cpp/releases/latest')
-    asset = next((a for a in rel.get('assets', []) if re.search(r'bin-win-vulkan-x64\.zip$', a['name'])), None)
+    asset = find_asset('ggml-org/llama.cpp', lambda n: re.search(r'bin-win-vulkan-x64\.zip$', n))
     if not asset:
         raise RuntimeError('Kein Windows-Vulkan-Paket im neuesten llama.cpp-Release gefunden')
     z = FAST_DIR / asset['name']
