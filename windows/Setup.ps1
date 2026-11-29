@@ -63,7 +63,7 @@ $sync = [hashtable]::Synchronized(@{
   Ver = 0; Rows = (New-Object Collections.ArrayList); Percent = -1; PercentText = ""; Busy = $false; Done = ""; Error = ""
   Autopilot = $true; Log = (New-Object Collections.ArrayList)
   Repo = $Repo; ReleaseRef = $ReleaseRef; Cache = $Cache; Home = $Home2; ScriptDir = $ScriptDir; SetupVersion = $SetupVersion
-  Latest = ""; Catalog = $null; Embedded = $EmbeddedPayload; Disks = @(); Choice = @{}; Follow = $null; ExtractDir = ""
+  Latest = ""; LatestApp = ""; Catalog = $null; Embedded = $EmbeddedPayload; Disks = @(); Choice = @{}; Follow = $null; ExtractDir = ""
 })
 
 # =====================================================================================
@@ -188,6 +188,8 @@ switch ($task) {
 
 "start" {
   try { $sync.Latest = (GetText "https://raw.githubusercontent.com/$($sync.Repo)/refs/heads/$($sync.ReleaseRef)/VERSION").Trim() } catch { $sync.Latest = "" }
+  $sync.LatestApp = ""
+  try { $sync.LatestApp = ((GetText "https://api.github.com/repos/$($sync.Repo)/releases/latest") | ConvertFrom-Json).tag_name -replace '^app-v','' } catch {}
   try {
     $cat = GetText "https://raw.githubusercontent.com/$($sync.Repo)/refs/heads/$($sync.ReleaseRef)/modelle.json"
     Set-Content -Path (Join-Path $sync.Cache "modelle.json") -Value $cat -Encoding UTF8
@@ -1318,7 +1320,11 @@ $timer.Add_Tick({
     "start" {
       $sync.Done = ""
       $ui.VerText.Text = "Setup $SetupVersion"
-      if ($sync.Latest) { $ui.WelcomeInfo.Text = "Neueste Butchies-Version auf GitHub: $($sync.Latest) – wird automatisch verwendet" }
+      if ($sync.Latest) {
+        $app = if ($sync.LatestApp) { " · Windows-Programm $($sync.LatestApp)" } else { "" }
+        $old = if ($SetupVersion -ne $sync.Latest) { " (dieses Setup ist $SetupVersion – es holt trotzdem alles in der neuesten Version)" } else { "" }
+        $ui.WelcomeInfo.Text = "Neueste Versionen auf GitHub: Mini-PC $($sync.Latest)$app$old – werden automatisch verwendet"
+      }
       else { $ui.WelcomeInfo.Text = "GitHub gerade nicht erreichbar – Offline-Modus mit gespeicherten Dateien" }
     }
     "system-ok" { $sync.Done = ""; $ui.BtnNext.IsEnabled = $true; if (AutoWeiter) { GeheZu 2 } }

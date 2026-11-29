@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.14'
+VERSION = '0.7.15'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -888,7 +888,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 best = app_update_check()
                 APP_UPDATE['error'] = ''
-                return self._send(200, {'ok': True, 'latest': best[0] if best else '', 'state': APP_UPDATE.get('state', ''), 'error': ''})
+                return self._send(200, {'ok': True, 'latest': best[0] if best else '', 'remote': APP_UPDATE.get('remote', ''), 'state': APP_UPDATE.get('state', ''), 'error': ''})
             except Exception as e:  # noqa: BLE001
                 return self._send(200, {'ok': False, 'latest': '', 'error': str(e)[:200]})
         if path == '/local/app_update' and method == 'POST':
@@ -1089,6 +1089,7 @@ def app_update_check():
     with urllib.request.urlopen(req, timeout=20) as r:
         rels = json.loads(r.read())
     best = None
+    newest = ''
     for rel in rels:
         tag = rel.get('tag_name') or ''
         if not tag.startswith('app-v') or rel.get('draft') or rel.get('prerelease'):
@@ -1097,6 +1098,7 @@ def app_update_check():
         if asset and (best is None or vtuple(tag[5:]) > vtuple(best[0])):
             best = (tag[5:], asset)
     APP_UPDATE['checked'] = time.time()
+    APP_UPDATE['remote'] = best[0] if best else ''
     if best and vtuple(best[0]) > vtuple(VERSION):
         APP_UPDATE['latest'] = best[0]
         return best

@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.15"
+VERSION = "0.6.16"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2434,6 +2434,7 @@ def check_updates():
             if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", latest):
                 raise ValueError("GitHub hat keine gültige VERSION geliefert")
             # Sperre: ältere oder gleiche Versionen werden nie als Update angeboten
+            UPDATE_INFO["app_remote"] = latest
             UPDATE_INFO["app_latest"] = latest if is_newer(latest) else ""
     except Exception as e:  # noqa: BLE001
         err.append("Butchies KI Studio (%s): %s" % (repo, e))
@@ -3296,7 +3297,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/updates":
             return self.send_json({"ok": True, "apt": apt_upgradable(), "llama": llama_version(),
                                    "llama_latest": UPDATE_INFO["llama_latest"], "app": VERSION,
-                                   "app_latest": UPDATE_INFO["app_latest"], "checked": UPDATE_INFO["checked"],
+                                   "app_latest": UPDATE_INFO["app_latest"], "app_remote": UPDATE_INFO.get("app_remote", ""), "checked": UPDATE_INFO["checked"],
                                    "check_error": UPDATE_INFO["error"], "auto_update": CONFIG.get("auto_update", True),
                                    "rollback": os.path.isdir(APP_DIR.rstrip("/") + ".bak"),
                                    "repo": CONFIG.get("update_repo") or "Butchies/Butchies-ki-studio",
