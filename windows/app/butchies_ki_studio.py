@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.21'
+VERSION = '0.8.22'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1865,6 +1865,10 @@ def run_native(port, start_hidden=True, open_flyout=False):
         if open_flyout:
             time.sleep(1.5)
             toggle_flyout()
+    try:
+        webview.settings['ALLOW_DOWNLOADS'] = True      # sonst blockiert pywebview jeden Download (Songs, Bilder, Dateien)
+    except Exception:  # noqa: BLE001
+        pass
     webview.start(first_show, gui='edgechromium', private_mode=False, storage_path=str(HOME / 'webview'))
 
 
