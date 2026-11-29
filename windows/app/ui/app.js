@@ -845,7 +845,7 @@ $("#tokLast").onclick = () => { if (S.lastAnswer) { $("#cOut").textContent = Mat
 
 // ---------------------------------------------------------------- Einstellungen
 function openSet(sec) { $("#setDlg").showModal(); showSec(sec || "allg"); fillSettings(); }
-function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(true); if (sec === "tools") loadTools(); if (sec === "opt") { optScan("mini"); optScan("pc"); } if (sec === "log") loadLogs(); }
+function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(true); if (sec === "tools") loadTools(); if (sec === "opt") { optScan("mini"); optScan("pc"); } if (sec === "log") loadLogs(); if (sec === "mem") loadMem(); }
 $$(".set nav .snav").forEach((b) => b.onclick = () => showSec(b.dataset.s));
 $("#openSettings").onclick = () => openSet("allg"); $("#designBtn").onclick = () => openSet("design"); $("#setDone").onclick = () => $("#setDlg").close();
 $("#quitBtn").onclick = () => playBye();
@@ -1167,3 +1167,21 @@ async function loadGit() {
   $("#gitMirror").onclick = async () => { $("#gitMsg").textContent = "Spiegle …"; try { const r = await mini("/api/git/mirror", { repos: $("#gitRepos").value.split(",").map((x) => x.trim()).filter(Boolean) }); $("#gitMsg").textContent = r.results.map((x) => x.repo + ": " + (x.ok ? "ok" + (x.error ? " (" + x.error + ")" : "") : "Fehler " + (x.error || ""))).join(" · "); } catch (e) { $("#gitMsg").textContent = e.message; } };
   $("#gitCp").onclick = async () => { try { await navigator.clipboard.writeText(`URL: ${d.url}\nBenutzer: ${d.user}\nPasswort: ${d.password}\nToken: ${d.token}`); toast("Zugang kopiert."); } catch (e) { toast("Kopieren nicht möglich."); } };
 }
+
+let MEM = [], MEMID = "";
+async function loadMem() {
+  try { MEM = (await mini("/api/workspace")).workspace.memory || []; } catch (e) { $("#memMsg").textContent = e.message; return; }
+  $("#memList").innerHTML = MEM.length ? MEM.map((m) => `<div class="optcard"><div class="oh"><b>${esc(m.name)}</b><span style="flex:1"></span><button class="btn sm" data-me="${m.id}">Bearbeiten</button><button class="btn sm" data-md="${m.id}">Löschen</button></div><div class="muted" style="font-size:12.5px;white-space:pre-wrap">${esc(m.text.slice(0, 400))}${m.text.length > 400 ? " …" : ""}</div></div>`).join("") : '<p class="muted">Noch nichts gespeichert.</p>';
+  $$("[data-me]").forEach((b) => b.onclick = () => { const m = MEM.find((x) => x.id === b.dataset.me); MEMID = m.id; $("#memName").value = m.name; $("#memText").value = m.text; $("#memFormTitle").textContent = "Eintrag bearbeiten"; $("#memCancel").hidden = false; });
+  $$("[data-md]").forEach((b) => b.onclick = async () => { if (!(await ask("Eintrag löschen?", "Löschen", true))) return; try { await mini("/api/workspace", { kind: "memory", action: "delete", id: b.dataset.md }); loadMem(); } catch (e) { toast(e.message); } });
+}
+function memReset() { MEMID = ""; $("#memName").value = ""; $("#memText").value = ""; $("#memFormTitle").textContent = "Neuer Eintrag"; $("#memCancel").hidden = true; }
+$("#memCancel").onclick = memReset;
+$("#memSave").onclick = async () => { try { await mini("/api/workspace", { kind: "memory", action: "save", id: MEMID || undefined, name: $("#memName").value, text: $("#memText").value }); memReset(); $("#memMsg").textContent = "Gespeichert."; loadMem(); } catch (e) { $("#memMsg").textContent = e.message; } };
+$("#memImport").onclick = () => $("#memFile").click();
+$("#memFile").onchange = async () => {
+  const f = $("#memFile").files[0]; if (!f) return; const t = await f.text(); let items = [];
+  try { const d = JSON.parse(t); items = (Array.isArray(d) ? d : d.entries || []).filter((x) => x && x.name && x.text); } catch (e) { items = [{ name: f.name.replace(/\.\w+$/, ""), text: t.slice(0, 3000) }]; }
+  let n = 0; for (const it of items) { try { await mini("/api/workspace", { kind: "memory", action: "save", name: String(it.name).slice(0, 120), text: String(it.text).slice(0, 3000) }); n++; } catch (e) { $("#memMsg").textContent = e.message; break; } }
+  $("#memFile").value = ""; if (n) $("#memMsg").textContent = n + " Einträge importiert."; loadMem();
+};

@@ -360,6 +360,7 @@
    <button class="snav" data-s="pc"><svg class="ico"><use href="#i-moon"/></svg>Mini-PC &amp; Strom</button>
    <button class="snav" data-s="konto"><svg class="ico"><use href="#i-user"/></svg>Konto &amp; Geräte</button>
    <button class="snav" data-s="tools"><svg class="ico"><use href="#i-gear"/></svg>Werkzeuge verbinden</button>
+   <button class="snav" data-s="mem"><svg class="ico"><use href="#i-brain"/></svg>Gedächtnis</button>
    <button class="snav" data-s="log"><svg class="ico"><use href="#i-file"/></svg>Protokolle</button>
    <button class="snav" data-s="opt"><svg class="ico"><use href="#i-gear"/></svg>Optimierung</button>
    <button class="snav" data-s="upd"><svg class="ico"><use href="#i-dl"/></svg>Updates</button>
@@ -412,6 +413,14 @@
    <div id="tkNewBox" hidden class="upd" style="margin:8px 0"></div>
    <div id="tkList"><span class="muted">lade …</span></div>
    <div id="tkCfg"></div>
+  </section>
+  <section id="s-mem"><h3>Gedächtnis</h3><p class="muted">Liegt zentral auf dem Mini-PC und gilt für jeden Chat auf jedem Gerät: Windows-Programm, Handy und Programmier-Werkzeuge. Die KI nutzt es still, wenn es zur Frage passt.</p>
+   <div id="memList" style="display:grid;gap:8px"></div>
+   <div class="optcard"><div class="oh"><b id="memFormTitle">Neuer Eintrag</b></div>
+    <label class="field">Titel<input id="memName" class="inp" maxlength="120" placeholder="z. B. Mein Rechner"></label>
+    <label class="field">Inhalt<textarea id="memText" class="inp" rows="5" maxlength="3000" style="padding:10px 12px" placeholder="Fakten und Wünsche, die die KI immer wissen soll"></textarea></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm pri" id="memSave">Speichern</button><button class="btn sm" id="memCancel" hidden>Abbrechen</button><button class="btn sm" id="memImport">Aus Datei importieren (.json / .txt)</button><input type="file" id="memFile" accept=".json,.txt,.md" hidden></div>
+    <p class="muted" id="memMsg" style="font-size:12.5px;margin:8px 0 0"></p></div>
   </section>
   <section id="s-log"><h3>Protokolle</h3><p class="muted">Hier steht, was die Programme gerade getan haben – z. B. auf welcher Grafikkarte ein Song lief. Bei Problemen einfach „Kopieren“ und mir schicken.</p>
    <div class="optcard"><div class="oh"><b>Dieser PC – Grafikkarte &amp; Auswahl</b><button class="btn sm" data-lc="logPcInfo">Kopieren</button></div><pre id="logPcInfo" class="logbox"></pre></div>
