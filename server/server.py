@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2773,6 +2773,61 @@ def openai_to_anthropic(resp, model):
             "usage": {"input_tokens": u.get("prompt_tokens", 0), "output_tokens": u.get("completion_tokens", 0)}}
 
 
+class HelperEngine:
+    """Schnell-KI auf dem Haupt-PC (Windows, Grafikkarte): der Mini-PC reicht Anfragen im Heimnetz weiter."""
+    kind = "helper"
+
+    def __init__(self):
+        self.host, self.port, self.key = "", 0, ""
+
+    def load(self):
+        h = CONFIG.get("helper") or {}
+        m = re.match(r"^https?://([^:/]+):(\d+)", str(h.get("url", "")))
+        if not m:
+            self.host, self.port, self.key = "", 0, ""
+            return False
+        self.host, self.port, self.key = m.group(1), int(m.group(2)), str(h.get("key", ""))
+        return True
+
+    @property
+    def state(self):
+        return "bereit" if self.healthy() else "nicht erreichbar"
+
+    @property
+    def model(self):
+        return "schnell-ki"
+
+    def headers(self):
+        hd = {"Content-Type": "application/json"}
+        if self.key:
+            hd["Authorization"] = "Bearer " + self.key
+        return hd
+
+    def healthy(self):
+        if not self.load():
+            return False
+        try:
+            c = http.client.HTTPConnection(self.host, self.port, timeout=2)
+            c.request("GET", "/health")
+            ok = c.getresponse().status == 200
+            c.close()
+            return ok
+        except OSError:
+            return False
+
+
+HELPER = HelperEngine()
+
+
+def llm_target(want_helper):
+    """(Engine, Fehlertext). Schnell-KI nur, wenn der Haupt-PC sie gerade anbietet."""
+    if want_helper:
+        if not HELPER.healthy():
+            return None, "Die Schnell-KI auf dem Haupt-PC ist gerade nicht erreichbar (PC aus, im Spiel oder Programm beendet)."
+        return HELPER, ""
+    return LLAMA, ""
+
+
 def gateway_ready(h):
     if LLAMA.state != "bereit":
         h.send_json({"error": {"message": "Die KI startet gerade (Zustand: %s) – bitte gleich nochmal." % LLAMA.state, "type": "overloaded_error"}}, 503)
@@ -2787,7 +2842,8 @@ def gateway_get(h, path):
         return h.send_json({"error": {"message": "Ungültiger oder fehlender API-Schlüssel", "type": "authentication_error"}}, 401)
     if path in ("/v1/models", "/v1/models/"):
         name = LLAMA.model or "butchies-ki"
-        return h.send_json({"object": "list", "data": [{"id": name, "object": "model", "created": int(time.time()), "owned_by": "butchies-ki"}]})
+        ids = [name] + (["schnell-ki"] if HELPER.healthy() else [])
+        return h.send_json({"object": "list", "data": [{"id": i, "object": "model", "created": int(time.time()), "owned_by": "butchies-ki"} for i in ids]})
     return h.send_json({"error": {"message": "Unbekannter Pfad", "type": "not_found_error"}}, 404)
 
 
@@ -2807,9 +2863,12 @@ def gateway_post(h, path, data):
         return h.send_json({"input_tokens": max(1, len(txt) // 3)})
     if path not in ("/v1/chat/completions", "/v1/messages"):
         return fail("Unbekannter Pfad", 404, "not_found_error")
-    if not gateway_ready(h):
+    eng, err = llm_target(str(data.get("model", "")).lower() == "schnell-ki")
+    if err:
+        return fail(err, 503, "overloaded_error")
+    if eng is LLAMA and not gateway_ready(h):
         return None
-    payload = anthropic_to_openai(data) if anth else dict(data, model=LLAMA.model)
+    payload = anthropic_to_openai(data) if anth else dict(data, model=eng.model)
     want_stream = bool(data.get("stream"))
     payload["stream"] = want_stream
     if want_stream and not anth:
@@ -2817,12 +2876,12 @@ def gateway_post(h, path, data):
     conn = None
     try:
         with ACTIVITY:
-            conn = http.client.HTTPConnection("127.0.0.1", LLAMA.port, timeout=1800)
-            conn.request("POST", "/v1/chat/completions", body=json.dumps(payload), headers={"Content-Type": "application/json"})
+            conn = http.client.HTTPConnection(eng.host if eng is HELPER else "127.0.0.1", eng.port, timeout=1800)
+            conn.request("POST", "/v1/chat/completions", body=json.dumps(payload), headers=eng.headers() if eng is HELPER else {"Content-Type": "application/json"})
             resp = conn.getresponse()
             if resp.status != 200:
                 return fail("KI-Fehler %d: %s" % (resp.status, resp.read(400).decode("utf-8", "replace")), 502)
-            model = LLAMA.model
+            model = eng.model
             if not want_stream:
                 raw = json.loads(resp.read())
                 return h.send_json(openai_to_anthropic(raw, model) if anth else raw)
@@ -3022,6 +3081,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "host": socket.gethostname(),
                 "cpu_name": cpu_label(),
+                "helper": {"set": bool(CONFIG.get("helper")), "online": HELPER.healthy() if CONFIG.get("helper") else False},
                 "cpu_cores": os.cpu_count(),
                 "cpu": cpu_percent(),
                 "temp": cpu_temp(),
@@ -3208,6 +3268,15 @@ class Handler(BaseHTTPRequestHandler):
             if len(did) < 8 or not revoke_device(did):
                 return self.error("Gerät nicht gefunden", 404)
             return self.send_json({"ok": True})
+        if path == "/api/helper":
+            if data.get("off"):
+                CONFIG.pop("helper", None)
+            elif data.get("url"):
+                CONFIG["helper"] = {"url": str(data["url"])[:120], "key": str(data.get("key", ""))[:80], "name": str(data.get("name", "Haupt-PC"))[:40]}
+            else:
+                return self.send_json({"ok": True, "helper": bool(CONFIG.get("helper")), "online": HELPER.healthy()})
+            save_config(CONFIG)
+            return self.send_json({"ok": True, "helper": bool(CONFIG.get("helper")), "online": HELPER.healthy()})
         if path == "/api/chat":
             return self.chat(data)
         if path == "/api/upload":
@@ -3639,6 +3708,11 @@ class Handler(BaseHTTPRequestHandler):
         has_images = any(isinstance(m, dict) and m.get("images") for m in msgs)
         main_sees = bool(active_mmproj())
         engine = VISION if has_images and not main_sees else LLAMA
+        if data.get("helper"):
+            engine, why = llm_target(True)
+            if why:
+                return self.error(why, 503)
+            has_images = False
         if has_images and not main_sees and not ext_installed("vision"):
             return self.error("Diese KI kann keine Bilder lesen. Nimm Inkling 2 Mini (liest Bilder) oder installiere „Bilder verstehen“.")
         if engine.state != "bereit" and not engine.healthy():
@@ -3722,9 +3796,9 @@ class Handler(BaseHTTPRequestHandler):
             if mode == "work":
                 emit(studio_step="generate")
             with ACTIVITY:
-                conn = http.client.HTTPConnection("127.0.0.1", engine.port, timeout=900)
+                conn = http.client.HTTPConnection(engine.host if engine is HELPER else "127.0.0.1", engine.port, timeout=900)
                 conn.request("POST", "/v1/chat/completions", body=json.dumps(payload),
-                             headers={"Content-Type": "application/json"})
+                             headers=engine.headers() if engine is HELPER else {"Content-Type": "application/json"})
                 resp = conn.getresponse()
                 if resp.status != 200:
                     txt = resp.read(500).decode("utf-8", "replace")

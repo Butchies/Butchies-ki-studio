@@ -57,7 +57,7 @@ async function poll() {
   try {
     const d = await local("/state");
     S.gpuReady = d.gpu_ready; S.gjob = d.gjob; renderGpu();
-    S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.ver = d.version; S.appVer = d.app_version; S.appUpd = d.app_update || {};
+    S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.fast = d.fast; S.ver = d.version; S.appVer = d.app_version; S.appUpd = d.app_update || {};
     if (d.online && d.logged_in === false) showGate(d.needs_password ? "setup" : "login");
     else if (!d.online && !S.st) showGate("offline");
     else hideGate();
@@ -327,7 +327,7 @@ function autoLevel(text, hasFiles) {
 function activeModel() { const ins = (S.models && S.models.installed) || []; return ins.find((m) => m.active) || ins[0] || { file: (S.st && S.st.llama && S.st.llama.model) || "", name: ((S.st && S.st.llama && S.st.llama.model) || "–").replace(/\.gguf$/, "") }; }
 let popFile = null;
 function renderPicker(full) {
-  const a = activeModel(); const name = (a.name || "–").replace(/-Instruct.*|\.gguf$/i, "");
+  const a = activeModel(); const name = S.cfg.use_fast && S.st && S.st.helper && S.st.helper.online ? "Schnell-KI" : (a.name || "–").replace(/-Instruct.*|\.gguf$/i, "");
   $("#mName").textContent = name; $("#mLvl").textContent = S.st && S.st.reasoning_levels && !S.st.reasoning_levels.length ? "" : "· " + LEVEL_DE[levelOf(a.file, a.name)];
   if (!full && $("#pop").hidden) return;
   const ins = (S.models && S.models.installed) || [];
@@ -336,7 +336,9 @@ function renderPicker(full) {
   const pm = ins.find((m) => m.file === popFile) || a;
   $("#popModel").textContent = (pm.name || "–").replace(/-Instruct.*/i, "");
   const lv = levelOf(pm.file, pm.name); $$("#lvlSeg button").forEach((b) => b.classList.toggle("on", b.dataset.l === lv)); $("#lvlHint").textContent = HINT[lv];
-  $$("#modelList .mrow").forEach((r) => r.onclick = async () => {
+  if (S.st && S.st.helper && S.st.helper.online) { $("#modelList").insertAdjacentHTML("afterbegin", `<div class="mrow ${S.cfg.use_fast ? "on" : ""}" id="fastRow"><b>Schnell-KI (Haupt-PC) <span class="lv">Schnell</span></b><small>gpt-oss-20b auf deiner Grafikkarte</small></div>`); $("#fastRow").onclick = () => { saveCfg({ use_fast: true }); renderPicker(true); }; }
+  $$("#modelList .mrow:not(#fastRow)").forEach((r) => r.onclick = async () => {
+    if (S.cfg.use_fast) saveCfg({ use_fast: false });
     popFile = r.dataset.f; const m = ins.find((x) => x.file === popFile);
     if (m && !m.active) { try { await mini("/api/models/activate", { file: m.file }); ins.forEach((x) => (x.active = x.file === m.file)); toast(m.name + " wird geladen (ca. 20 s) …"); } catch (e) { toast(e.message); } }
     renderPicker(true);
@@ -400,11 +402,12 @@ async function send(text, again) {
   const am = activeModel(); const lvl = levelOf(am.file, am.name);
   const lastU = [...c.messages].reverse().find((x) => x.role === "user") || {};
   const effort = lvl === "auto" ? autoLevel(lastU.content, (lastU.images || []).length || (lastU.files || []).length) : lvl;
-  const m = { role: "assistant", content: "", think: "", steps: [], streaming: true, model: (am.name || "").replace(/-Instruct.*|\.gguf$/i, ""), effort, t0: Date.now() };
+  const m = { role: "assistant", content: "", think: "", steps: [], streaming: true, model: (S.cfg.use_fast && S.st && S.st.helper && S.st.helper.online) ? "Schnell-KI · Haupt-PC" : (am.name || "").replace(/-Instruct.*|\.gguf$/i, "") + " · Mini-PC", effort, t0: Date.now() };
   c.messages.push(m); renderChat(); setBusy(true);
   const lastUser = [...c.messages].reverse().find((x) => x.role === "user");
   const body = { messages: c.messages.filter((x) => !x.streaming && !x.error).map((x) => ({ role: x.role, content: x.content, images: x.images && x.images.length ? x.images : undefined })), bot: "auto", mode: "auto", reasoning_effort: effort };
-  if ((S.cfg.tools || {}).rea) body.tools_rea = true;
+  const viaFast = !!(S.cfg.use_fast && S.st && S.st.helper && S.st.helper.online); if (viaFast) body.helper = true;
+  if ((S.cfg.tools || {}).rea && !viaFast) body.tools_rea = true;
   if ((S.cfg.tools || {}).web && lastUser) body.web_query = (lastUser.display || lastUser.content).slice(0, 400);
   S.ctrl = new AbortController();
   let tries = 0, thinkStart = 0, thinkEnd = 0;
@@ -414,7 +417,7 @@ async function send(text, again) {
     for (;;) {
       r = await api("/mini/api/chat", body, { raw: true, signal: S.ctrl.signal });
       if (r.status === 502 && tries < 12) { tries++; if (tries === 1) { m.steps = [{ k: "wake", t: "Mini-PC wird geweckt …" }]; redraw(); await local("/wake", {}); } await new Promise((ok) => setTimeout(ok, 5000)); continue; }
-      if (r.status === 503 && tries < 12) { tries++; m.steps = [{ k: "load", t: "KI wird geladen …" }]; redraw(); await new Promise((ok) => setTimeout(ok, 4000)); continue; }
+      if (r.status === 503 && tries < 12 && !body.helper) { tries++; m.steps = [{ k: "load", t: "KI wird geladen …" }]; redraw(); await new Promise((ok) => setTimeout(ok, 4000)); continue; }
       break;
     }
     if (m.steps.length && (m.steps[0].k === "wake" || m.steps[0].k === "load")) m.steps = [];
@@ -511,6 +514,7 @@ function renderGpu() {
   box.hidden = !(g.running || g.error) || g.name === "Bild";
   $("#gpuJobName").textContent = g.error ? "Fehler: " + g.error : g.name; $("#gpuJobPct").textContent = g.running ? g.percent + " %" : ""; $("#gpuJobText").textContent = g.text || ""; blocks($("#gpuJobBlocks"), g.percent || 0);
 }
+$("#fastSetup").onclick = async () => { try { await local("/fast_setup", {}); toast("Schnell-KI wird geladen (ca. 12 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 $("#gpuSetup").onclick = async () => { try { await local("/gpu_setup", {}); toast("Grafikkarte wird eingerichtet – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 async function makeImage(prompt) {
   let c = curChat();
@@ -667,6 +671,7 @@ function fillSettings() {
   $("#verInfo").textContent = "Windows-Programm " + (S.ver || "") + (st.version ? " · Mini-PC " + st.version : "");
   const g = (S.gpus || []).find((x) => x.dedicated) || (S.gpus || [])[0];
   { const dv = $("#gpuDev"); const cur = String(S.cfg.gpu_device || "auto"); const opts = '<option value="auto">Automatisch</option>' + (S.gpus || []).map((x) => `<option value="${x.index}">${esc(x.name)}</option>`).join(""); if (dv.dataset.o !== opts) { dv.innerHTML = opts; dv.dataset.o = opts; } dv.value = cur; }
+  { const f = S.fast || {}; $("#fastSetup").hidden = !!f.ready; $("#fastSub").textContent = !f.ready ? "Läuft auf deiner Grafikkarte und ist für Mini-PC, Handy und Werkzeuge im Heimnetz abrufbar (ca. 12 GB)" : f.paused ? "Pausiert – ein Spiel läuft" : f.running ? (f.registered ? "Läuft und ist im Heimnetz erreichbar" : "startet …") : "Bereit – Schalter einschalten zum Starten"; }
   $("#gpuName").textContent = g ? g.name : (S.gpus ? "Keine Grafikkarte gefunden" : "suche Grafikkarte …"); $("#gpuSub").textContent = g ? (g.dedicated ? "in diesem PC gefunden" : "Prozessor-Grafik") : "";
   if (NATIVE()) local("/autostart_state", {}).then((d) => $("#swAutostart").classList.toggle("on", !!d.result)).catch(() => {});
   renderThemes(); renderKiLevels();

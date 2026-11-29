@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.6.9'
+VERSION = '0.7.0'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto',
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'fast_on': False, 'use_fast': False, 'fast_key': '',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
@@ -259,7 +259,7 @@ def local_state():
             'needs_password': STATE.get('needs_password', False), 'error': STATE['error'],
             'waking': time.time() - STATE['waking'] < 120, 'status': st,
             'config': {k: CFG.get(k) for k in PUBLIC_KEYS}, 'events': list(EVENTS)[:20],
-            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'gjob': dict(GJOB),
+            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'fast': fast_state(), 'gjob': dict(GJOB),
         }
 
 
@@ -374,6 +374,155 @@ def gpu_setup():
     if not (GPU_DIR / pick).exists():
         fetch('https://huggingface.co/stabilityai/sd-turbo/resolve/main/' + pick, GPU_DIR / pick, 14, 99, 'Bildmodell')
     gjob(100, 'Fertig – Bilder entstehen jetzt auf deiner Grafikkarte')
+
+
+# ---------------------------------------------------------------- Schnell-KI (gpt-oss-20b auf dieser Grafikkarte, für den ganzen Haushalt)
+FAST_DIR = HOME / 'schnell'
+FAST_PORT = 8082
+FAST = {'proc': None, 'registered': False, 'paused': False}
+
+
+def fast_exe():
+    hits = list((FAST_DIR / 'llama').rglob('llama-server.exe')) if (FAST_DIR / 'llama').exists() else []
+    return hits[0] if hits else None
+
+
+def fast_model():
+    hits = list(FAST_DIR.glob('*.gguf')) if FAST_DIR.exists() else []
+    return hits[0] if hits else None
+
+
+def fast_running():
+    return bool(FAST['proc'] and FAST['proc'].poll() is None)
+
+
+def fast_state():
+    return {'ready': bool(fast_exe() and fast_model()), 'running': fast_running(), 'paused': FAST['paused'], 'registered': FAST['registered']}
+
+
+def lan_ip():
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(('192.168.178.1', 9))
+        return s.getsockname()[0]
+    except OSError:
+        return ''
+    finally:
+        s.close()
+
+
+def fast_setup():
+    import zipfile
+    import shutil
+    FAST_DIR.mkdir(parents=True, exist_ok=True)
+    gjob(2, 'Suche llama.cpp für Windows (Vulkan) …')
+    rel = http_get_json('https://api.github.com/repos/ggml-org/llama.cpp/releases/latest')
+    asset = next((a for a in rel.get('assets', []) if re.search(r'bin-win-vulkan-x64\.zip$', a['name'])), None)
+    if not asset:
+        raise RuntimeError('Kein Windows-Vulkan-Paket im neuesten llama.cpp-Release gefunden')
+    z = FAST_DIR / asset['name']
+    fetch(asset['browser_download_url'], z, 3, 8, 'llama.cpp')
+    target = FAST_DIR / 'llama'
+    shutil.rmtree(target, ignore_errors=True)
+    with zipfile.ZipFile(z) as zf:
+        zf.extractall(target)
+    z.unlink()
+    if not fast_exe():
+        raise RuntimeError('llama-server.exe nicht im Paket gefunden')
+    gjob(9, 'Suche gpt-oss-20b …')
+    info = http_get_json('https://huggingface.co/api/models/ggml-org/gpt-oss-20b-GGUF')
+    names = [x.get('rfilename', '') for x in info.get('siblings', [])]
+    pick = next((n for n in names if n.endswith('.gguf') and '/' not in n and 'mxfp4' in n.lower()), None) or \
+        next((n for n in names if n.endswith('.gguf') and '/' not in n), None)
+    if not pick:
+        raise RuntimeError('gpt-oss-20b nicht gefunden')
+    if not (FAST_DIR / pick).exists():
+        fetch('https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/' + pick, FAST_DIR / pick, 10, 99, 'gpt-oss-20b')
+    update_config(fast_on=True)
+    gjob(100, 'Fertig – die Schnell-KI läuft jetzt auf deiner Grafikkarte')
+
+
+def fast_start():
+    import subprocess
+    if fast_running() or not (fast_exe() and fast_model()):
+        return
+    if not CFG.get('fast_key'):
+        update_config(fast_key=secrets.token_urlsafe(18))
+    env = dict(os.environ)
+    idx = gpu_device_index()
+    if idx is not None:
+        env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
+    exe = fast_exe()
+    cmd = [str(exe), '-m', str(fast_model()), '--host', '0.0.0.0', '--port', str(FAST_PORT), '--api-key', CFG['fast_key'],
+           '-ngl', '99', '--n-cpu-moe', '16', '-c', '16384', '--jinja', '--alias', 'schnell-ki']
+    FAST['proc'] = subprocess.Popen(cmd, cwd=str(exe.parent), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=0x08000000 if os.name == 'nt' else 0)
+    FAST['registered'] = False
+    event('Schnell-KI gestartet', 'ok')
+
+
+def fast_stop(paused=False):
+    p = FAST['proc']
+    FAST['proc'] = None
+    FAST['registered'] = False
+    FAST['paused'] = paused
+    if p and p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(10)
+        except Exception:  # noqa: BLE001
+            p.kill()
+    try:
+        mini_json('POST', '/api/helper', {'off': True})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def fast_loop():
+    """Hält die Schnell-KI an/aus (Schalter, Spiele-Pause) und meldet sie beim Mini-PC an."""
+    while True:
+        time.sleep(5)
+        try:
+            want = bool(CFG.get('fast_on')) and bool(fast_exe() and fast_model())
+            gaming = game_running()
+            if fast_running() and (not want or gaming):
+                fast_stop(paused=gaming)
+            elif want and not gaming and not fast_running():
+                FAST['paused'] = False
+                fast_start()
+            elif not want:
+                FAST['paused'] = False
+            if fast_running() and not FAST['registered']:
+                c = http.client.HTTPConnection('127.0.0.1', FAST_PORT, timeout=2)
+                try:
+                    c.request('GET', '/health')
+                    ok = c.getresponse().status == 200
+                except OSError:
+                    ok = False
+                finally:
+                    c.close()
+                ip = lan_ip()
+                if ok and ip:
+                    st, _ = mini_json('POST', '/api/helper', {'url': 'http://%s:%d' % (ip, FAST_PORT), 'key': CFG['fast_key'], 'name': socket_name()})
+                    FAST['registered'] = st == 200
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def hard_exit():
+    try:
+        p = FAST['proc']
+        if p and p.poll() is None:
+            p.kill()
+    except Exception:  # noqa: BLE001
+        pass
+    os._exit(0)
+
+
+def socket_name():
+    import socket
+    return socket.gethostname()[:40]
 
 
 def gpu_device_index():
@@ -545,7 +694,7 @@ class Handler(BaseHTTPRequestHandler):
             if method != 'POST' or data.get('key') != QUIT_KEY:
                 return self._send(403, {'ok': False})
             self._send(200, {'ok': True})
-            threading.Timer(0.3, lambda: (ACTIONS.get('quit') or (lambda d=None: os._exit(0)))()).start()
+            threading.Timer(0.3, lambda: (ACTIONS.get('quit') or (lambda d=None: hard_exit()))()).start()
             return None
         if path == '/local/state':
             return self._send(200, local_state())
@@ -578,6 +727,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {'ok': True, 'chats': load_chats()})
         if path == '/local/gpu_setup':
             return self._send(200, {'ok': run_gjob('Grafikkarte einrichten', gpu_setup)})
+        if path == '/local/fast_setup':
+            return self._send(200, {'ok': run_gjob('Schnell-KI einrichten', fast_setup)})
         if path == '/local/gpu_image':
             prompt = str(data.get('prompt', '')).strip()[:1000]
             if not prompt or not gpu_ready():
@@ -920,7 +1071,7 @@ def run_native(port, start_hidden=True, open_flyout=False):
                 w.destroy()
             except Exception:  # noqa: BLE001
                 pass
-        os._exit(0)
+        hard_exit()
 
     def quit_with_bye():
         # Abschied im Fenster zeigen, danach beendet api.quit() alles. Notbremse nach 6 s.
@@ -1066,6 +1217,7 @@ def main():
     threading.Thread(target=lambda: GPUS.__setitem__(0, detect_gpus()), daemon=True).start()
     threading.Thread(target=retire_old_tray, daemon=True).start()
     threading.Thread(target=app_update_loop, daemon=True).start()
+    threading.Thread(target=fast_loop, daemon=True).start()
     event(APP_NAME + ' gestartet', 'ok')
     if '--no-window' in args or os.name != 'nt':
         print('Oberfläche: http://127.0.0.1:%d/index.html#%s' % (port, TOKEN), flush=True)
