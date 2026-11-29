@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.40'
+VERSION = '0.8.41'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -792,7 +792,8 @@ def yue_song(caption, lyrics, duration, language, opts):
             with open(rq, 'w', encoding='utf-8') as f:
                 json.dump(req, f, ensure_ascii=False)
             env = dict(os.environ)
-            idx = gpu_device_index()
+            yw = str(CFG.get('yue_where', 'pc'))
+            idx = int(yw) if yw.isdigit() else gpu_device_index()
             if idx is not None:
                 env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
             out = os.path.join(work, 'song.wav')
