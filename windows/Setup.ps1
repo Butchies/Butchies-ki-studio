@@ -8,7 +8,7 @@
   * KI-Autopilot: macht alles, was keine Entscheidung braucht, selbst – jederzeit abschaltbar
   * löscht einen Stick NUR nach ausdrücklicher Bestätigung
 #>
-param([switch]$Elevated, [switch]$NoSelfUpdate)
+param([switch]$Elevated, [switch]$NoSelfUpdate, [switch]$SelfTest)
 
 $ErrorActionPreference = "Stop"
 $Repo = "Butchies/Butchies-ki-studio"
@@ -35,7 +35,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 function VerTuple($v) { $n = @([regex]::Matches("$v", '\d+') | ForEach-Object { [int]$_.Value }); while ($n.Count -lt 3) { $n += 0 }; $n }
 function VerNewerOrSame($a, $b) { $x = VerTuple $a; $y = VerTuple $b; for ($i = 0; $i -lt 3; $i++) { if ($x[$i] -ne $y[$i]) { return $x[$i] -gt $y[$i] } }; $true }
 $selfExe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-if (-not $NoSelfUpdate -and $SetupBuild -gt 0 -and $selfExe -like "*.exe" -and $selfExe -notlike "*powershell*") {
+if (-not $SelfTest -and -not $NoSelfUpdate -and $SetupBuild -gt 0 -and $selfExe -like "*.exe" -and $selfExe -notlike "*powershell*") {
   try {
     $wc = New-Object Net.WebClient; $wc.Headers.Add("User-Agent", "ButchiesKISetup")
     $man = $wc.DownloadString("https://raw.githubusercontent.com/$Repo/refs/heads/main/download/update.json") | ConvertFrom-Json
@@ -686,15 +686,15 @@ function Starte($task) {
 # =====================================================================================
 $xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Butchies KI Studio – Einrichtung" Width="900" Height="640" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
-        Background="#FFFFFF" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#1A1A1A">
+        Title="Butchies KI Studio – Einrichtung" Width="1000" Height="680" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        Background="#F3F8FE" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#1A1A1A">
   <Window.Resources>
     <SolidColorBrush x:Key="Acc" Color="#0067C0"/>
     <Style x:Key="Btn" TargetType="Button">
-      <Setter Property="Height" Value="34"/><Setter Property="MinWidth" Value="110"/><Setter Property="Padding" Value="16,0"/>
-      <Setter Property="Background" Value="#FBFBFB"/><Setter Property="BorderBrush" Value="#D1D1D1"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Height" Value="36"/><Setter Property="MinWidth" Value="110"/><Setter Property="Padding" Value="18,0"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="#14253D"/>
+      <Setter Property="Background" Value="#FFFFFF"/><Setter Property="BorderBrush" Value="#D6E4F5"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="b" CornerRadius="4" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+        <Border x:Name="b" CornerRadius="10" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
           <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger>
@@ -702,37 +702,41 @@ $xaml = @'
         </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Btn}">
-      <Setter Property="Background" Value="#0067C0"/><Setter Property="BorderBrush" Value="#0067C0"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Background"><Setter.Value><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#0067C0" Offset="0"/><GradientStop Color="#38A5F5" Offset="1"/></LinearGradientBrush></Setter.Value></Setter><Setter Property="BorderBrush" Value="#0067C0"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
-    <Style TargetType="TextBox"><Setter Property="Height" Value="32"/><Setter Property="Padding" Value="8,5"/><Setter Property="BorderBrush" Value="#D1D1D1"/><Setter Property="BorderThickness" Value="1,1,1,2"/></Style>
-    <Style TargetType="PasswordBox"><Setter Property="Height" Value="32"/><Setter Property="Padding" Value="8,5"/><Setter Property="BorderBrush" Value="#D1D1D1"/><Setter Property="BorderThickness" Value="1,1,1,2"/></Style>
-    <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#E5E5E5"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="12,9"/></Style>
+    <Style TargetType="TextBox"><Setter Property="Height" Value="32"/><Setter Property="Padding" Value="8,5"/><Setter Property="BorderBrush" Value="#C9DCF2"/><Setter Property="BorderThickness" Value="1,1,1,2"/><Setter Property="Background" Value="#FFFFFF"/></Style>
+    <Style TargetType="PasswordBox"><Setter Property="Height" Value="32"/><Setter Property="Padding" Value="8,5"/><Setter Property="BorderBrush" Value="#C9DCF2"/><Setter Property="BorderThickness" Value="1,1,1,2"/><Setter Property="Background" Value="#FFFFFF"/></Style>
+    <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#DCE8F6"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="14,11"/></Style>
   </Window.Resources>
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition/><RowDefinition Height="64"/></Grid.RowDefinitions>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="210"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition/></Grid.ColumnDefinitions>
 
     <!-- Kopfzeile -->
-    <Border Grid.ColumnSpan="2" Background="#EAF4FF" BorderBrush="#C4DDF4" BorderThickness="0,0,0,1">
+    <Border Grid.ColumnSpan="2" Background="#FFFFFF" BorderBrush="#E3EDF8" BorderThickness="0,0,0,1">
       <DockPanel Margin="16,0">
-        <Border DockPanel.Dock="Right" x:Name="AutoPill" CornerRadius="14" Background="#E5F1FB" Padding="10,4" VerticalAlignment="Center" Cursor="Hand">
-          <StackPanel Orientation="Horizontal">
-            <Ellipse x:Name="AutoDot" Width="8" Height="8" Fill="#0067C0" Margin="0,0,8,0" VerticalAlignment="Center"/>
-            <TextBlock Text="KI-Autopilot" VerticalAlignment="Center" Margin="0,0,10,0"/>
-            <CheckBox x:Name="AutoToggle" IsChecked="True" VerticalAlignment="Center" ToolTip="Ausschalten: Du machst jeden Schritt selbst"/>
-          </StackPanel>
-        </Border>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Viewbox Width="26" Height="26"><Canvas Width="100" Height="100"><Rectangle Canvas.Left="4" Canvas.Top="4" Width="92" Height="92" RadiusX="22" RadiusY="22" Fill="#0067C0"/><Path Data="M33,24 H53 C63,24 69,29 69,37 C69,42 66,46 62,47 C68,48 72,53 72,59 C72,68 65,74 54,74 H33 Z" Stroke="White" StrokeThickness="8" StrokeLineJoin="Round"/><Ellipse Canvas.Left="72.5" Canvas.Top="16.5" Width="11" Height="11" Fill="#9FD8FF"/><Line X1="69" Y1="31" X2="75" Y2="25" Stroke="#9FD8FF" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
           <TextBlock Text="Butchies KI Studio – Einrichtung" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
-          <TextBlock x:Name="VerText" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="#5C5C5C"/>
+          <TextBlock x:Name="VerText" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="#5B6F88"/>
         </StackPanel>
       </DockPanel>
     </Border>
 
     <!-- Schritte links -->
-    <Border Grid.Row="1" Background="#EAF4FF" BorderBrush="#C4DDF4" BorderThickness="0,0,1,0">
-      <StackPanel x:Name="StepList" Margin="18,18,10,0"/>
+    <Border Grid.Row="1" BorderBrush="#E3EDF8" BorderThickness="0,0,1,0">
+      <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#EAF4FF" Offset="1"/></LinearGradientBrush></Border.Background>
+      <DockPanel>
+        <Border DockPanel.Dock="Bottom" x:Name="AutoPill" CornerRadius="12" Background="#E5F1FB" BorderBrush="#C9DCF2" BorderThickness="1" Padding="12,10" Margin="14,0,14,16" Cursor="Hand">
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="AutoDot" Width="8" Height="8" Fill="#0067C0" Margin="0,0,8,0" VerticalAlignment="Center"/>
+              <TextBlock Text="KI-Autopilot" FontWeight="SemiBold" Foreground="#003E73" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <CheckBox x:Name="AutoToggle" IsChecked="True" VerticalAlignment="Center" ToolTip="Ausschalten: Du machst jeden Schritt selbst"/>
+            </StackPanel>
+          </Border>
+        <StackPanel DockPanel.Dock="Top" Margin="20,18,10,6"><TextBlock FontSize="15" FontWeight="Bold" Foreground="#14253D"><Run Text="Butchies "/><Run Text="KI" Foreground="#0067C0"/><Run Text=" Studio"/></TextBlock><TextBlock Text="Einrichtung" Foreground="#5B6F88" FontSize="12"/></StackPanel>
+        <StackPanel x:Name="StepList" Margin="16,8,10,0"/>
+      </DockPanel>
     </Border>
 
     <!-- Seiten -->
@@ -747,7 +751,12 @@ $xaml = @'
           </Border>
         </Grid>
         <TextBlock Text="Willkommen bei Butchies KI Studio" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,6"/>
-        <TextBlock TextWrapping="Wrap" TextAlignment="Center" MaxWidth="460" Foreground="#5C5C5C" Text="Wähle, ob dein Linux-Server schon läuft oder du ihn per USB-Stick neu einrichten möchtest."/>
+        <TextBlock TextWrapping="Wrap" TextAlignment="Center" MaxWidth="500" Foreground="#5B6F88" Text="Deine eigene KI – offline auf deinem Mini-PC. Ich richte in ein paar Schritten alles für dich ein."/>
+        <UniformGrid Columns="3" Margin="0,16,0,4" Width="560">
+          <Border Style="{StaticResource Card}" Margin="4"><StackPanel><TextBlock Text="Windows-Programm" FontWeight="SemiBold" Foreground="#0067C0"/><TextBlock Text="Chat, Cockpit und Symbol unten rechts" TextWrapping="Wrap" Foreground="#5B6F88" FontSize="12"/></StackPanel></Border>
+          <Border Style="{StaticResource Card}" Margin="4"><StackPanel><TextBlock Text="USB-Stick" FontWeight="SemiBold" Foreground="#0067C0"/><TextBlock Text="Mini-PC installiert sich danach ganz allein" TextWrapping="Wrap" Foreground="#5B6F88" FontSize="12"/></StackPanel></Border>
+          <Border Style="{StaticResource Card}" Margin="4"><StackPanel><TextBlock Text="Deine KIs" FontWeight="SemiBold" Foreground="#0067C0"/><TextBlock Text="mit Empfehlung passend zur Hardware" TextWrapping="Wrap" Foreground="#5B6F88" FontSize="12"/></StackPanel></Border>
+        </UniformGrid>
         <RadioButton x:Name="ExistingServer" GroupName="InstallMode" IsChecked="True" Content="Vorhandenen Linux-Server verbinden" Margin="0,18,0,8"/>
         <TextBox x:Name="ExistingHost" Text="butchies-ki" AutomationProperties.Name="Servername oder IPv4-Adresse" ToolTip="Servername oder IPv4-Adresse"/>
         <RadioButton x:Name="NewServer" GroupName="InstallMode" Content="Linux-Server per USB-Stick neu einrichten" Margin="0,12,0,0"/>
@@ -758,7 +767,7 @@ $xaml = @'
       <DockPanel x:Name="PgRows" Visibility="Collapsed">
         <StackPanel DockPanel.Dock="Top">
           <TextBlock x:Name="RowsTitle" FontSize="22" FontWeight="SemiBold"/>
-          <TextBlock x:Name="RowsSub" Foreground="#5C5C5C" Margin="0,2,0,12" TextWrapping="Wrap"/>
+          <TextBlock x:Name="RowsSub" Foreground="#5B6F88" Margin="0,2,0,12" TextWrapping="Wrap"/>
           <Border x:Name="BigBox" Style="{StaticResource Card}" Margin="0,0,0,10" Visibility="Collapsed">
             <StackPanel>
               <DockPanel><TextBlock DockPanel.Dock="Right" x:Name="BigPct" FontSize="26" FontWeight="SemiBold" Foreground="#0067C0"/><TextBlock x:Name="BigText" FontWeight="SemiBold" VerticalAlignment="Center"/></DockPanel>
@@ -766,7 +775,7 @@ $xaml = @'
             </StackPanel>
           </Border>
         </StackPanel>
-        <Border DockPanel.Dock="Bottom" x:Name="KiCard" Background="#E5F1FB" BorderBrush="#B7D6F0" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,8,0,0">
+        <Border DockPanel.Dock="Bottom" x:Name="KiCard" Background="#E5F1FB" BorderBrush="#B7D6F0" BorderThickness="1" CornerRadius="12" Padding="12,9" Margin="0,8,0,0">
           <DockPanel>
             <Button DockPanel.Dock="Right" x:Name="KiSelf" Content="Selbst machen" Style="{StaticResource Btn}" MinWidth="0" Height="28" VerticalAlignment="Top"/>
             <StackPanel><TextBlock Text="KI-Autopilot" FontWeight="SemiBold" Foreground="#003E73"/><TextBlock x:Name="KiText" TextWrapping="Wrap" Foreground="#3B3B3B"/></StackPanel>
@@ -778,30 +787,30 @@ $xaml = @'
       <!-- 4 USB-Frage -->
       <StackPanel x:Name="PgUsb" Visibility="Collapsed">
         <TextBlock Text="Hast du schon einen Butchies-Stick?" FontSize="22" FontWeight="SemiBold"/>
-        <TextBlock Foreground="#5C5C5C" Margin="0,2,0,14" TextWrapping="Wrap" Text="Auch ein vorhandener Stick wird eingesteckt – ich gleiche ihn mit den Neuerungen ab. Ein neuer Stick wird nur nach deiner Bestätigung gelöscht."/>
+        <TextBlock Foreground="#5B6F88" Margin="0,2,0,14" TextWrapping="Wrap" Text="Auch ein vorhandener Stick wird eingesteckt – ich gleiche ihn mit den Neuerungen ab. Ein neuer Stick wird nur nach deiner Bestätigung gelöscht."/>
         <UniformGrid Columns="2">
-          <RadioButton x:Name="RbHave" GroupName="u" Margin="0,0,6,0" Padding="10"><StackPanel><TextBlock Text="Ja – Stick abgleichen" FontSize="15" FontWeight="SemiBold"/><TextBlock TextWrapping="Wrap" Foreground="#5C5C5C" Text="Version, Ubuntu und Butchies-Dateien prüfen, nur Geändertes erneuern."/></StackPanel></RadioButton>
-          <RadioButton x:Name="RbNew" GroupName="u" Margin="6,0,0,0" Padding="10" IsChecked="True"><StackPanel><TextBlock Text="Nein – neuen Stick erstellen" FontSize="15" FontWeight="SemiBold"/><TextBlock TextWrapping="Wrap" Foreground="#5C5C5C" Text="Stick mit mind. 4 GB (für KI-Modelle auf dem Stick: 32 GB)."/></StackPanel></RadioButton>
+          <RadioButton x:Name="RbHave" GroupName="u" Margin="0,0,6,0" Padding="10"><StackPanel><TextBlock Text="Ja – Stick abgleichen" FontSize="15" FontWeight="SemiBold"/><TextBlock TextWrapping="Wrap" Foreground="#5B6F88" Text="Version, Ubuntu und Butchies-Dateien prüfen, nur Geändertes erneuern."/></StackPanel></RadioButton>
+          <RadioButton x:Name="RbNew" GroupName="u" Margin="6,0,0,0" Padding="10" IsChecked="True"><StackPanel><TextBlock Text="Nein – neuen Stick erstellen" FontSize="15" FontWeight="SemiBold"/><TextBlock TextWrapping="Wrap" Foreground="#5B6F88" Text="Stick mit mind. 4 GB (für KI-Modelle auf dem Stick: 32 GB)."/></StackPanel></RadioButton>
         </UniformGrid>
         <TextBlock Text="Gefundene USB-Sticks:" Margin="0,16,0,6" FontWeight="SemiBold"/>
-        <ListBox x:Name="DiskList" Height="140" BorderBrush="#E5E5E5"/>
-        <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Button x:Name="BtnRescan" Content="Neu suchen" Style="{StaticResource Btn}"/><TextBlock x:Name="UsbInfo" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#5C5C5C"/></StackPanel>
+        <ListBox x:Name="DiskList" Height="140" BorderBrush="#DCE8F6"/>
+        <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Button x:Name="BtnRescan" Content="Neu suchen" Style="{StaticResource Btn}"/><TextBlock x:Name="UsbInfo" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#5B6F88"/></StackPanel>
       </StackPanel>
 
       <!-- 5 KI-Auswahl -->
       <DockPanel x:Name="PgKi" Visibility="Collapsed">
         <StackPanel DockPanel.Dock="Top">
           <TextBlock Text="Welche KI soll drauf?" FontSize="22" FontWeight="SemiBold"/>
-          <TextBlock Foreground="#5C5C5C" Margin="0,2,0,6" Text="Du entscheidest. Mehrere gleichzeitig gehen – wechseln kannst du später jederzeit."/>
+          <TextBlock Foreground="#5B6F88" Margin="0,2,0,6" Text="Du entscheidest. Mehrere gleichzeitig gehen – wechseln kannst du später jederzeit."/>
           <Border Background="#DFF6DD" CornerRadius="10" Padding="10,3" HorizontalAlignment="Left" Margin="0,0,0,8"><TextBlock x:Name="KiListInfo" Foreground="#0F6B0F" FontSize="12"/></Border>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom">
           <DockPanel Margin="0,6,0,6"><Button DockPanel.Dock="Right" x:Name="BtnCustom" Content="Hinzufügen" Style="{StaticResource Btn}" MinWidth="0" Margin="8,0,0,0"/><TextBox x:Name="CustomUrl" ToolTip="Hugging-Face-Link zu einer .gguf-Datei"/></DockPanel>
           <UniformGrid Columns="2">
-            <RadioButton x:Name="RbLater" GroupName="m" IsChecked="True" Margin="0,0,6,0"><StackPanel><TextBlock Text="Mini-PC lädt selbst" FontWeight="SemiBold"/><TextBlock Foreground="#5C5C5C" Text="nach der Installation · Stick ab 4 GB"/></StackPanel></RadioButton>
-            <RadioButton x:Name="RbStick" GroupName="m" Margin="6,0,0,0"><StackPanel><TextBlock Text="Gleich mit auf den Stick" FontWeight="SemiBold"/><TextBlock Foreground="#5C5C5C" Text="komplett offline · neuer Stick ab 32 GB"/></StackPanel></RadioButton>
+            <RadioButton x:Name="RbLater" GroupName="m" IsChecked="True" Margin="0,0,6,0"><StackPanel><TextBlock Text="Mini-PC lädt selbst" FontWeight="SemiBold"/><TextBlock Foreground="#5B6F88" Text="nach der Installation · Stick ab 4 GB"/></StackPanel></RadioButton>
+            <RadioButton x:Name="RbStick" GroupName="m" Margin="6,0,0,0"><StackPanel><TextBlock Text="Gleich mit auf den Stick" FontWeight="SemiBold"/><TextBlock Foreground="#5B6F88" Text="komplett offline · neuer Stick ab 32 GB"/></StackPanel></RadioButton>
           </UniformGrid>
-          <TextBlock x:Name="KiSum" HorizontalAlignment="Right" Foreground="#5C5C5C" Margin="0,6,0,0"/>
+          <TextBlock x:Name="KiSum" HorizontalAlignment="Right" Foreground="#5B6F88" Margin="0,6,0,0"/>
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="KiList"/></ScrollViewer>
       </DockPanel>
@@ -809,14 +818,14 @@ $xaml = @'
       <!-- 6 Zugangsdaten / Bestätigung -->
       <StackPanel x:Name="PgStick" Visibility="Collapsed">
         <TextBlock x:Name="StickTitle" FontSize="22" FontWeight="SemiBold"/>
-        <TextBlock x:Name="StickSub" Foreground="#5C5C5C" Margin="0,2,0,12" TextWrapping="Wrap"/>
+        <TextBlock x:Name="StickSub" Foreground="#5B6F88" Margin="0,2,0,12" TextWrapping="Wrap"/>
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
-          <StackPanel><TextBlock Text="Name im Heimnetz" Foreground="#5C5C5C" Margin="0,0,0,4"/><TextBox x:Name="TbHost" Text="butchies-ki"/></StackPanel>
-          <StackPanel Grid.Column="2"><TextBlock Text="Benutzer (Linux/SSH)" Foreground="#5C5C5C" Margin="0,0,0,4"/><TextBox x:Name="TbUser" Text="butchies"/></StackPanel>
-          <StackPanel Grid.Column="4"><TextBlock Text="Passwort für Oberfläche + SSH (mind. 8 Zeichen)" Foreground="#5C5C5C" Margin="0,0,0,4"/><PasswordBox x:Name="Pw1"/></StackPanel>
+          <StackPanel><TextBlock Text="Name im Heimnetz" Foreground="#5B6F88" Margin="0,0,0,4"/><TextBox x:Name="TbHost" Text="butchies-ki"/></StackPanel>
+          <StackPanel Grid.Column="2"><TextBlock Text="Benutzer (Linux/SSH)" Foreground="#5B6F88" Margin="0,0,0,4"/><TextBox x:Name="TbUser" Text="butchies"/></StackPanel>
+          <StackPanel Grid.Column="4"><TextBlock Text="Passwort für Oberfläche + SSH (mind. 8 Zeichen)" Foreground="#5B6F88" Margin="0,0,0,4"/><PasswordBox x:Name="Pw1"/></StackPanel>
         </Grid>
-        <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><TextBlock Text="Passwort wiederholen:" Foreground="#5C5C5C" VerticalAlignment="Center" Margin="0,0,8,0"/><PasswordBox x:Name="Pw2" Width="220"/></StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><TextBlock Text="Passwort wiederholen:" Foreground="#5B6F88" VerticalAlignment="Center" Margin="0,0,8,0"/><PasswordBox x:Name="Pw2" Width="220"/></StackPanel>
         <Border x:Name="WarnBox" Margin="0,16,0,0" Background="#FDE7E9" BorderBrush="#F1BBBC" BorderThickness="1" CornerRadius="8" Padding="14,10">
           <StackPanel>
             <TextBlock x:Name="WarnTitle" FontWeight="SemiBold"/>
@@ -832,14 +841,14 @@ $xaml = @'
         <StackPanel Orientation="Horizontal">
           <Grid Width="84" Height="84"><Ellipse Fill="#DFF6DD"/><Path Data="M 22,44 L 36,58 L 62,28" Stroke="#0F7B0F" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Grid>
           <StackPanel Margin="18,0,0,0" VerticalAlignment="Center"><TextBlock Text="Alles bereit!" FontSize="24" FontWeight="SemiBold"/>
-            <TextBlock TextWrapping="Wrap" MaxWidth="460" Foreground="#5C5C5C" Text="Windows ist eingerichtet und der Stick ist fertig und geprüft. Das Butchies-KI-Symbol sitzt unten rechts in der Taskleiste."/></StackPanel>
+            <TextBlock TextWrapping="Wrap" MaxWidth="460" Foreground="#5B6F88" Text="Windows ist eingerichtet und der Stick ist fertig und geprüft. Das Butchies-KI-Symbol sitzt unten rechts in der Taskleiste."/></StackPanel>
         </StackPanel>
         <Border Style="{StaticResource Card}" Margin="0,16,0,0"><TextBlock TextWrapping="Wrap" LineHeight="22" Text="1. Stick und LAN-Kabel in den Mini-PC stecken (SSD eingebaut – sie wird komplett gelöscht)&#x0a;2. Mini-PC einschalten – er installiert sich selbst&#x0a;3. Hier siehst du den Fortschritt live – das Fenster darf offen bleiben"/></Border>
         <Border Style="{StaticResource Card}" Margin="0,10,0,0">
           <StackPanel>
             <DockPanel><TextBlock DockPanel.Dock="Right" x:Name="FPct" FontSize="22" FontWeight="SemiBold" Foreground="#0067C0"/><TextBlock x:Name="FPhase" FontWeight="SemiBold" VerticalAlignment="Center" Text="Mini-PC live"/></DockPanel>
             <UniformGrid x:Name="FBlocks" Columns="20" Height="10" Margin="0,8,0,6"/>
-            <TextBlock x:Name="FText" Foreground="#5C5C5C" TextWrapping="Wrap"/>
+            <TextBlock x:Name="FText" Foreground="#5B6F88" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
       </StackPanel>
@@ -883,7 +892,7 @@ $xaml = @'
         </Border>
       </ScrollViewer>
     </Border>
-    <Border Grid.Row="2" Grid.ColumnSpan="2" Background="#EEEEEE" BorderBrush="#E0E0E0" BorderThickness="0,1,0,0">
+    <Border Grid.Row="2" Grid.ColumnSpan="2" Background="#FFFFFF" BorderBrush="#E3EDF8" BorderThickness="0,1,0,0">
       <DockPanel Margin="20,0">
         <TextBlock x:Name="ErrText" Foreground="#C42B1C" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="440"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -979,8 +988,8 @@ $ui.StudioSubmit.Add_Click({
 })
 
 function Brush($c) { (New-Object Windows.Media.BrushConverter).ConvertFromString($c) }
-foreach ($g in $ui.Blocks, $ui.FBlocks) { for ($i = 0; $i -lt 20; $i++) { $r = New-Object Windows.Shapes.Rectangle; $r.Margin = "1.5,0"; $r.RadiusX = 2; $r.RadiusY = 2; $r.Fill = Brush "#D4D4D4"; [void]$g.Children.Add($r) } }
-function SetBlocks($grid, $p) { $on = [Math]::Floor($p / 5); for ($i = 0; $i -lt 20; $i++) { $grid.Children[$i].Fill = if ($i -lt $on) { Brush "#0067C0" } else { Brush "#D4D4D4" } } }
+foreach ($g in $ui.Blocks, $ui.FBlocks) { for ($i = 0; $i -lt 20; $i++) { $r = New-Object Windows.Shapes.Rectangle; $r.Margin = "1.5,0"; $r.RadiusX = 2; $r.RadiusY = 2; $r.Fill = Brush "#DCE8F6"; [void]$g.Children.Add($r) } }
+function SetBlocks($grid, $p) { $on = [Math]::Floor($p / 5); for ($i = 0; $i -lt 20; $i++) { $grid.Children[$i].Fill = if ($i -lt $on) { Brush "#0067C0" } else { Brush "#DCE8F6" } } }
 
 # Logo schweben lassen
 $fa = New-Object Windows.Media.Animation.DoubleAnimation(0, -8, [TimeSpan]::FromMilliseconds(1500))
@@ -999,12 +1008,12 @@ function ZeigeSchritte {
     $b = New-Object Windows.Controls.Border; $b.Width = 24; $b.Height = 24; $b.CornerRadius = 12
     $t = New-Object Windows.Controls.TextBlock; $t.HorizontalAlignment = "Center"; $t.VerticalAlignment = "Center"; $t.FontSize = 11
     if ($i -lt $script:step) { $b.Background = Brush "#DFF6DD"; $t.Text = [string][char]0x2713; $t.Foreground = Brush "#0F7B0F"; $t.FontWeight = "Bold" }
-    elseif ($i -eq $script:step) { $b.Background = Brush "#0067C0"; $t.Text = "$($i + 1)"; $t.Foreground = Brush "White"; $t.FontWeight = "Bold"
+    elseif ($i -eq $script:step) { $b.Background = New-Object Windows.Media.LinearGradientBrush ([Windows.Media.Color]::FromRgb(0,0x67,0xC0)), ([Windows.Media.Color]::FromRgb(0x38,0xA5,0xF5)), 45; $t.Text = "$($i + 1)"; $t.Foreground = Brush "White"; $t.FontWeight = "Bold"
       $b.Effect = New-Object Windows.Media.Effects.DropShadowEffect -Property @{ Color = [Windows.Media.Color]::FromRgb(0, 103, 192); BlurRadius = 12; ShadowDepth = 0; Opacity = 0.6 } }
-    else { $b.BorderBrush = Brush "#C4C4C4"; $b.BorderThickness = 1; $t.Text = "$($i + 1)"; $t.Foreground = Brush "#5C5C5C" }
+    else { $b.BorderBrush = Brush "#C4C4C4"; $b.BorderThickness = 1; $t.Text = "$($i + 1)"; $t.Foreground = Brush "#5B6F88" }
     $b.Child = $t
     $l = New-Object Windows.Controls.TextBlock; $l.Text = $Steps[$i]; $l.Margin = "10,0,0,0"; $l.VerticalAlignment = "Center"
-    if ($i -eq $script:step) { $l.FontWeight = "SemiBold" } else { $l.Foreground = Brush "#5C5C5C" }
+    if ($i -eq $script:step) { $l.FontWeight = "SemiBold" } else { $l.Foreground = Brush "#5B6F88" }
     [void]$sp.Children.Add($b); [void]$sp.Children.Add($l); [void]$ui.StepList.Children.Add($sp)
   }
 }
@@ -1032,9 +1041,9 @@ function ZeichneZeilen {
       $card = New-Object Windows.Controls.Border; $card.Style = $w.Resources["Card"]; $card.Margin = "0,0,0,6"
       $dp = New-Object Windows.Controls.DockPanel
       $icon = New-Object Windows.Controls.Grid; $icon.Width = 20; $icon.Height = 20; $icon.Margin = "0,0,12,0"; [Windows.Controls.DockPanel]::SetDock($icon, "Left")
-      $right = New-Object Windows.Controls.TextBlock; $right.Foreground = Brush "#5C5C5C"; $right.VerticalAlignment = "Center"; $right.Margin = "10,0,0,0"; [Windows.Controls.DockPanel]::SetDock($right, "Right")
+      $right = New-Object Windows.Controls.TextBlock; $right.Foreground = Brush "#5B6F88"; $right.VerticalAlignment = "Center"; $right.Margin = "10,0,0,0"; [Windows.Controls.DockPanel]::SetDock($right, "Right")
       $sp = New-Object Windows.Controls.StackPanel
-      $t1 = New-Object Windows.Controls.TextBlock; $t2 = New-Object Windows.Controls.TextBlock; $t2.Foreground = Brush "#5C5C5C"; $t2.FontSize = 12; $t2.TextTrimming = "CharacterEllipsis"
+      $t1 = New-Object Windows.Controls.TextBlock; $t2 = New-Object Windows.Controls.TextBlock; $t2.Foreground = Brush "#5B6F88"; $t2.FontSize = 12; $t2.TextTrimming = "CharacterEllipsis"
       [void]$sp.Children.Add($t1); [void]$sp.Children.Add($t2)
       $act = New-Object Windows.Controls.Button; $act.Style = $w.Resources["Btn"]; $act.MinWidth = 0; $act.Height = 28; $act.Margin = "10,0,0,0"; $act.Visibility = "Collapsed"
       [Windows.Controls.DockPanel]::SetDock($act, "Right")
@@ -1055,7 +1064,7 @@ function ZeichneZeilen {
       switch ($r.State) {
         "spin" {
           $e = New-Object Windows.Shapes.Ellipse; $e.Width = 16; $e.Height = 16; $e.StrokeThickness = 2.5
-          $e.Stroke = Brush "#D4D4D4"; [void]$c.Icon.Children.Add($e)
+          $e.Stroke = Brush "#DCE8F6"; [void]$c.Icon.Children.Add($e)
           $a = New-Object Windows.Shapes.Path; $a.Data = [Windows.Media.Geometry]::Parse("M 10,2 A 8,8 0 0 1 18,10"); $a.Stroke = Brush "#0067C0"; $a.StrokeThickness = 2.5; $a.Width = 20; $a.Height = 20
           $rt = New-Object Windows.Media.RotateTransform 0, 10, 10; $a.RenderTransform = $rt
           $rt.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty, (New-Object Windows.Media.Animation.DoubleAnimation(0, 360, [TimeSpan]::FromMilliseconds(900)) -Property @{ RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever }))
@@ -1068,7 +1077,7 @@ function ZeichneZeilen {
           $st.BeginAnimation([Windows.Media.ScaleTransform]::ScaleXProperty, $an); $st.BeginAnimation([Windows.Media.ScaleTransform]::ScaleYProperty, $an)
           [void]$c.Icon.Children.Add($p)
         }
-        "info" { $t = New-Object Windows.Controls.TextBlock; $t.Text = "!"; $t.FontWeight = "Bold"; $t.Foreground = Brush "#9D5D00"; $t.HorizontalAlignment = "Center"; [void]$c.Icon.Children.Add($t) }
+        "info" { $t = New-Object Windows.Controls.TextBlock; $t.Text = "!"; $t.FontWeight = "Bold"; $t.Foreground = Brush "#0067C0"; $t.HorizontalAlignment = "Center"; [void]$c.Icon.Children.Add($t) }
         "bad" { $t = New-Object Windows.Controls.TextBlock; $t.Text = [string][char]0x2715; $t.FontWeight = "Bold"; $t.Foreground = Brush "#C42B1C"; $t.HorizontalAlignment = "Center"; [void]$c.Icon.Children.Add($t) }
         default { $e = New-Object Windows.Shapes.Ellipse; $e.Width = 16; $e.Height = 16; $e.Stroke = Brush "#C4C4C4"; $e.StrokeThickness = 2; [void]$c.Icon.Children.Add($e) }
       }
@@ -1106,10 +1115,10 @@ function ZeigeKiListe {
     $cb = New-Object Windows.Controls.CheckBox; $cb.Margin = "0,0,0,6"; $cb.Padding = "8,0,0,0"; $cb.Tag = $it
     $grid = New-Object Windows.Controls.DockPanel; $grid.Width = 560
     $size = if ($o.live_gb) { $o.live_gb } else { $o.size_gb }
-    $right = New-Object Windows.Controls.TextBlock; $right.Text = $(if ($size) { "{0:N1} GB" -f $size } else { "" }); $right.Foreground = Brush "#5C5C5C"; [Windows.Controls.DockPanel]::SetDock($right, "Right")
+    $right = New-Object Windows.Controls.TextBlock; $right.Text = $(if ($size) { "{0:N1} GB" -f $size } else { "" }); $right.Foreground = Brush "#5B6F88"; [Windows.Controls.DockPanel]::SetDock($right, "Right")
     $sp = New-Object Windows.Controls.StackPanel
     $t1 = New-Object Windows.Controls.TextBlock; $t1.FontWeight = "SemiBold"; $t1.Text = $o.name + $(if ($it.Kind -eq "ext") { "  · Erweiterung" } else { "" }) + $(if ($o.default) { "  · Empfehlung" } else { "" }) + $(if ($o.ok -eq $false) { "  · zurzeit nicht verfügbar" } else { "" })
-    $t2 = New-Object Windows.Controls.TextBlock; $t2.Text = $o.desc; $t2.Foreground = Brush "#5C5C5C"; $t2.FontSize = 12
+    $t2 = New-Object Windows.Controls.TextBlock; $t2.Text = $o.desc; $t2.Foreground = Brush "#5B6F88"; $t2.FontSize = 12
     [void]$sp.Children.Add($t1); [void]$sp.Children.Add($t2); [void]$grid.Children.Add($right); [void]$grid.Children.Add($sp)
     $cb.Content = $grid
     if ($sync.Choice.ContainsKey("Picked")) { $cb.IsChecked = $sync.Choice.Picked -contains ("$($it.Kind):$($o.id):$($o.url)") }
@@ -1332,4 +1341,17 @@ $w.Add_Closing({
 })
 GeheZu 0
 Starte "start"
+if ($SelfTest) {
+  # CI: Oberfläche aufbauen, jeden Schritt einmal zeichnen, als Bild speichern, beenden
+  $out = Join-Path $env:TEMP "setup-selftest"; New-Item -ItemType Directory -Force -Path $out | Out-Null
+  $w.Show()
+  for ($i = 0; $i -lt $Steps.Count; $i++) {
+    $script:step = $i; ZeigeSchritte
+    $w.Dispatcher.Invoke([Action]{}, "Render"); Start-Sleep -Milliseconds 200
+    $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$w.ActualWidth), ([int]$w.ActualHeight), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
+    $bmp.Render($w); $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder; $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+    $fs = [IO.File]::Create((Join-Path $out "schritt-$i.png")); $enc.Save($fs); $fs.Close()
+  }
+  $w.Close(); Write-Output "selftest ok"; exit 0
+}
 [void]$w.ShowDialog()
