@@ -1227,26 +1227,36 @@ setInterval(renderMuRun, 1000);
 $("#spdGo").onclick = async () => {
   const btn = $("#spdGo"), out = $("#spdRes"), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   if (!NATIVE() || !S.music_ready) { toast("Erst Musik auf der Grafikkarte einrichten."); return; }
-  btn.disabled = true; out.hidden = false; const res = {};
+  btn.disabled = true; out.hidden = false; const res = { pcs: [] };
   const body = { caption: "instrumental electronic beat, 120 BPM", lyrics: "[Instrumental]", duration: 15, language: "de" };
+  let devs = []; try { devs = (await local("/vk_list")).devs || []; } catch (e) { /* */ }
+  if (!devs.length) devs = [{ index: null, name: "Standard-Grafikkarte" }];
+  const total = devs.length + 1;
+  for (let k = 0; k < devs.length; k++) {
+    const d = devs[k], label = d.name + (d.uma ? " (Prozessor-Grafik)" : ""); const r = { name: label };
+    try {
+      out.textContent = `Test ${k + 1}/${total}: ${label} rechnet 15 Sekunden Musik …`; const t0 = Date.now();
+      await local("/music_song", Object.assign({}, body, { opts: { instrumental: true, title: "__Speedtest", device: d.index } }));
+      for (;;) { await sleep(1000); const g = (await local("/state")).gjob; out.textContent = `Test ${k + 1}/${total} (${label}): ` + Math.round((Date.now() - t0) / 1000) + " s · " + (g.percent || 0) + " %"; if (!g.running) { if (g.error) throw new Error(g.error); break; } }
+      r.t = (Date.now() - t0) / 1000;
+    } catch (e) { r.err = e.message; }
+    res.pcs.push(r);
+  }
   try {
-    out.textContent = "Test 1/2: deine Grafikkarte rechnet 15 Sekunden Musik …"; let t0 = Date.now();
-    await local("/music_song", Object.assign({}, body, { opts: { instrumental: true, title: "__Speedtest" } }));
-    for (;;) { await sleep(1000); const g = (await local("/state")).gjob; out.textContent = "Test 1/2 (Grafikkarte): " + Math.round((Date.now() - t0) / 1000) + " s · " + (g.percent || 0) + " %"; if (!g.running) { if (g.error) throw new Error(g.error); break; } }
-    res.pc = (Date.now() - t0) / 1000;
-  } catch (e) { res.pcErr = e.message; }
-  try {
-    out.textContent = "Test 2/2: der Mini-PC rechnet 15 Sekunden Musik …"; const t1 = Date.now();
+    out.textContent = `Test ${total}/${total}: der Mini-PC rechnet 15 Sekunden Musik …`; const t1 = Date.now();
     await mini("/api/music/generate", Object.assign({}, body, { instrumental: true, title: "__Speedtest" }));
     let seen = false;
-    for (let i = 0; i < 900; i++) { await sleep(2000); const j = (S.st && S.st.job) || {}; if (j.running) seen = true; out.textContent = "Test 2/2 (Mini-PC): " + Math.round((Date.now() - t1) / 1000) + " s · " + (j.running ? j.percent + " %" : "…"); if ((seen && !j.running) || (!seen && i > 20)) break; }
+    for (let i = 0; i < 900; i++) { await sleep(2000); const j = (S.st && S.st.job) || {}; if (j.running) seen = true; out.textContent = `Test ${total}/${total} (Mini-PC): ` + Math.round((Date.now() - t1) / 1000) + " s · " + (j.running ? j.percent + " %" : "…"); if ((seen && !j.running) || (!seen && i > 20)) break; }
     res.mini = (Date.now() - t1) / 1000;
   } catch (e) { res.miniErr = e.message; }
   try { const d = await mini("/api/music"); for (const x of (d.songs || [])) if (x.title === "__Speedtest") await mini("/api/music/delete", { id: x.id }); loadMusic(); } catch (e) { /* */ }
   const f = (v) => v ? Math.round(v) + " s" : "–";
-  let verdict = "";
-  if (res.pc && res.mini) { const q = res.mini / res.pc; verdict = q > 1.15 ? `Deine Grafikkarte ist etwa ${q.toFixed(1).replace(".", ",")}× schneller.` : q < 0.87 ? `Der Mini-PC ist etwa ${(1 / q).toFixed(1).replace(".", ",")}× schneller – zum Wechseln den Schalter „Musik (ACE-Step 1.5)“ oben ausschalten.` : "Beide etwa gleich schnell."; }
-  out.innerHTML = `<b>Ergebnis (15 s Musik):</b> Grafikkarte ${res.pcErr ? "Fehler: " + esc(res.pcErr) : f(res.pc)} · Mini-PC ${res.miniErr ? "Fehler: " + esc(res.miniErr) : f(res.mini)}<br>${verdict}<br><span style="font-size:12px">Hinweis: Die erste Messung enthält das Laden der Modelle; ein zweiter Lauf zeigt den Normalwert.</span>`;
+  const rows = res.pcs.map((r) => `${esc(r.name)}: ${r.err ? "Fehler: " + esc(r.err) : f(r.t)}`);
+  rows.push(`Mini-PC: ${res.miniErr ? "Fehler: " + esc(res.miniErr) : f(res.mini)}`);
+  const ok = res.pcs.filter((r) => r.t).map((r) => ({ n: r.name, t: r.t })); if (res.mini) ok.push({ n: "Mini-PC", t: res.mini });
+  ok.sort((x, y) => x.t - y.t);
+  const verdict = ok.length > 1 ? `Am schnellsten: <b>${esc(ok[0].n)}</b>${ok[1].t / ok[0].t > 1.1 ? " (" + (ok[1].t / ok[0].t).toFixed(1).replace(".", ",") + "× schneller als " + esc(ok[1].n) + ")" : ""}.` : "";
+  out.innerHTML = `<b>Ergebnis (15 s Musik):</b><br>${rows.join("<br>")}<br>${verdict}<br><span style="font-size:12px">Hinweis: Die erste Messung enthält das Laden der Modelle; ein zweiter Lauf zeigt den Normalwert.</span>`;
   btn.disabled = false;
 };
 

@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.38'
+VERSION = '0.8.39'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -819,7 +819,7 @@ def music_song(caption, lyrics, duration, language, opts):
             with open(r0, 'w', encoding='utf-8') as f:
                 json.dump(req, f, ensure_ascii=False)
             env = dict(os.environ)
-            idx = gpu_device_index()
+            idx = int(opts['device']) if str(opts.get('device', '')).isdigit() else gpu_device_index()
             if idx is not None:
                 env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
             steps = [(5, 40, 'Plane Melodie und Text …', 'ace-lm', r0), (40, 90, 'Singe und spiele den Song ein …', 'ace-synth', os.path.join(work, 'request0.json'))]
@@ -1341,6 +1341,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {'ok': run_gjob('Grafikkarte einrichten', gpu_setup)})
         if path == '/local/fast_setup':
             return self._send(200, {'ok': run_gjob('Schnell-KI einrichten', fast_setup)})
+        if path == '/local/vk_list':
+            exe = ace_exe('ace-lm') or fast_exe()
+            return self._send(200, {'ok': True, 'devs': vk_devices(exe) if exe else []})
         if path == '/local/music_setup':
             return self._send(200, {'ok': run_gjob('Musik einrichten', music_setup)})
         if path == '/local/yue_setup':
