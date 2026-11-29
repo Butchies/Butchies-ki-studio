@@ -720,7 +720,7 @@ shuffleChips();
 $("#muGo").onclick = async () => {
   const custom = $("#muMode .on").dataset.m === "custom";
   const body = { caption: $("#muCaption").value, lyrics: $("#muLyrics").value, duration: +$("#muLen").value, language: "de", instrumental: $("#muInstr").classList.contains("on") };
-  if (custom) Object.assign(body, { gender: $("#muGender").value, ref: $("#muRef").value, weird: +$("#muWeird").value, influence: +$("#muInfl").value, exclude: $("#muExcl").value.trim() });
+  if (custom) Object.assign(body, { gender: $("#muGender").value, ref: $("#muRef").value, weird: +$("#muWeird").value, influence: $("#muInflAuto").checked ? 50 : +$("#muInfl").value, exclude: $("#muExcl").value.trim() });
   if (custom) Object.assign(body, { title: $("#muTitle").value, bpm: +$("#muBpm").value || null, key: $("#muKey").value, timesig: +$("#muSig").value || null, seed: $("#muSeed").value === "" ? null : +$("#muSeed").value, variants: $("#muVar").classList.contains("on") ? 2 : 1 });
   const rawCap = body.caption; let spExtra = [];
   { const sp = sunoPrepare(body.caption, body.lyrics); body.caption = sp.caption || body.caption; body.lyrics = sp.lyrics; spExtra = sp.extra || []; if (sp.language) body.language = sp.language;
@@ -778,7 +778,8 @@ $$("#muMode button").forEach((b) => b.onclick = () => { $$("#muMode button").for
 $("#muInstr").onclick = () => { $("#muInstr").classList.toggle("on"); $("#muLyrF").hidden = $("#muInstr").classList.contains("on"); };
 $("#muVar").onclick = () => $("#muVar").classList.toggle("on");
 
-$("#muWeird").oninput = () => $("#muWeirdV").textContent = $("#muWeird").value; $("#muInfl").oninput = () => $("#muInflV").textContent = $("#muInfl").value;
+$("#muWeird").oninput = () => $("#muWeirdV").textContent = $("#muWeird").value; $("#muInflAuto").onchange = () => { $("#muInfl").disabled = $("#muInflAuto").checked; if ($("#muInflAuto").checked) { $("#muInfl").value = 50; $("#muInflV").textContent = "50"; } };
+$("#muInfl").oninput = () => $("#muInflV").textContent = $("#muInfl").value;
 function songAction(kind, x) {
   const name = x.title || clean(x.caption).slice(0, 30);
   if (kind === "reuse") { $("#muCaption").value = clean(x.caption); drawChips(); $("#muLyrics").value = clean(x.lyrics); $("#muTitle").value = ""; $("#muMsg").textContent = "Stil und Text von „" + name + "“ übernommen – ändere, was du willst, und erzeuge neu."; window.scrollTo(0, 0); return; }
@@ -1259,7 +1260,7 @@ function renderMuRun() {
 setInterval(renderMuRun, 1000);
 
 // Musik-Studio: letzte Eingaben je Programm merken und beim nächsten Öffnen wiederherstellen
-const MU_F = ["muCaption", "muLyrics", "muTitle", "muBpm", "muKey", "muSig", "muSeed", "muWeird", "muInfl", "muGender", "muLen", "muExcl"];
+const MU_F = ["muCaption", "muLyrics", "muTitle", "muBpm", "muKey", "muSig", "muSeed", "muWeird", "muGender", "muLen", "muExcl"];
 const muDone = {};
 function muSave() {
   try {
