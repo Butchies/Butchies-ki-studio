@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.37'
+VERSION = '0.8.38'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -757,14 +757,7 @@ def yue_song(caption, lyrics, duration, language, opts):
             budget = int(8192 + max(0.0, gb - 4.8) * 8192)                # ca. 8192 Token je GB; ~1 GB Reserve für Windows/Treiber
             budget = max(6144, min(24576, budget)) // 1024 * 1024
             need = int(float(duration) * 100 + 4096)                       # grob: Tokens, die der Song braucht
-            if need > budget:                                               # passt nicht -> Song kürzen statt in langsamen Speicher auszulagern
-                duration = max(30, (budget - 4096) // 100)
-                req['duration'] = duration
-                with open(rq, 'w', encoding='utf-8') as f:
-                    json.dump(req, f, ensure_ascii=False)
-                lg.write(('Song auf %d s gekürzt, damit er in %.1f GB passt\n' % (duration, gb)).encode())
-                gjob(5, 'Song auf %d Sekunden gekürzt (Speichergrenze %.0f GB) – für längere: Mini-PC oder mehr GB wählen' % (duration, gb))
-            seq = need if need <= budget else budget
+            seq = max(need, min(budget, 24576))                            # Länge wird nie gekürzt
             seq = max(4096, min(24576, seq)) // 1024 * 1024
             lg.write(('YuE2 Speichergrenze %.1f GB -> --max-seq %d\n' % (gb, seq)).encode())
             base = [str(yue_exe()), '--model', str(YUE_DIR / 'models' / YUE_FILES[0]), '--vae', str(YUE_DIR / 'models' / YUE_FILES[1]),
