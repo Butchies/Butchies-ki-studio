@@ -619,3 +619,10 @@ input[type=range]{width:100%}
 .ctxmenu button{text-align:left;background:none;border:0;padding:7px 12px;border-radius:7px;cursor:pointer;font:inherit;color:inherit}
 .ctxmenu button:hover:not(:disabled){background:rgba(40,120,220,.12)}
 .ctxmenu button:disabled{opacity:.4;cursor:default}
+
+.optcard{border:1px solid var(--line,#d6e0ee);border-radius:14px;padding:12px 14px;margin:12px 0;background:var(--card,#fff)}
+.optcard .oh{display:flex;gap:10px;align-items:center}.optcard .oh .muted{flex:1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orow{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line,#e3ebf5);cursor:pointer}.orow input{margin-top:4px}
+.orisk{background:rgba(31,157,87,.14);color:#1f9d57;border-radius:999px;padding:1px 8px;margin-left:6px}.orisk.mid{background:rgba(217,138,0,.16);color:#b87400}
+.oact{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.obrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;font-size:12.5px}
+.oact[hidden]{display:none!important}

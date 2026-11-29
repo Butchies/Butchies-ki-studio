@@ -350,6 +350,7 @@
    <button class="snav" data-s="pc"><svg class="ico"><use href="#i-moon"/></svg>Mini-PC &amp; Strom</button>
    <button class="snav" data-s="konto"><svg class="ico"><use href="#i-user"/></svg>Konto &amp; Geräte</button>
    <button class="snav" data-s="tools"><svg class="ico"><use href="#i-gear"/></svg>Werkzeuge verbinden</button>
+   <button class="snav" data-s="opt"><svg class="ico"><use href="#i-gear"/></svg>Optimierung</button>
    <button class="snav" data-s="upd"><svg class="ico"><use href="#i-dl"/></svg>Updates</button>
    <span style="flex:1"></span>
    <div class="muted" style="font-size:11.5px;padding:0 10px 8px" id="verInfo"></div>
@@ -399,6 +400,10 @@
    <div id="tkNewBox" hidden class="upd" style="margin:8px 0"></div>
    <div id="tkList"><span class="muted">lade …</span></div>
    <div id="tkCfg"></div>
+  </section>
+  <section id="s-opt"><h3>Optimierung</h3><p class="muted">Prüft die Hardware und stellt nur Dinge aus einer festen, sicheren Liste ein. <b>Vor jeder Änderung wird automatisch ein Backup angelegt.</b> Zurück geht es nur über „Zurückspielen“.</p>
+   <div class="optcard" data-t="mini"><div class="oh"><b>Mini-PC</b><span class="muted" id="optHwMini">–</span><button class="btn sm pri" data-optscan="mini">Prüfen</button></div><div class="olist" id="optListMini"></div><div class="oact" id="optActMini" hidden><button class="btn sm" data-optplan="mini">KI-Vorschlag</button><button class="btn sm pri" data-optapply="mini">Auswahl anwenden</button><button class="btn sm" data-optauto="mini">KI optimiert selbst</button></div><div class="muted" id="optWhyMini" style="font-size:12.5px"></div><div class="obk" id="optBkMini"></div></div>
+   <div class="optcard" data-t="pc"><div class="oh"><b>Dieser PC</b><span class="muted" id="optHwPc">–</span><button class="btn sm pri" data-optscan="pc">Prüfen</button></div><div class="olist" id="optListPc"></div><div class="oact" id="optActPc" hidden><button class="btn sm" data-optplan="pc">KI-Vorschlag</button><button class="btn sm pri" data-optapply="pc">Auswahl anwenden</button><button class="btn sm" data-optauto="pc">KI optimiert selbst</button></div><div class="muted" id="optWhyPc" style="font-size:12.5px"></div><div class="obk" id="optBkPc"></div></div>
   </section>
   <section id="s-upd"><h3>Updates</h3><p class="muted">Kommen von GitHub. Mini-PC: beim Start und nachts um 3 Uhr. Windows-Programm: bei jedem Start und alle 6 Stunden. Ältere Versionen werden nie installiert.</p>
    <div class="row2"><div>Automatisch aktualisieren<small>Windows-Programm und Mini-PC holen neue Versionen selbst</small></div><select class="r" data-cfg="auto_update" data-bool><option value="true">An</option><option value="false">Aus</option></select></div>

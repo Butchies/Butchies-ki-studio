@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.19'
+VERSION = '0.8.0'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -763,6 +763,122 @@ def gpu_image(prompt, width=512, height=512, steps=4):
     return name
 
 
+# ---------------------------------------------------------------- Optimierer für diesen PC (feste Aktionen, Backup vor jeder Änderung)
+OPT_DIR = HOME / 'backups'
+OPT_KEYS = ('gpu_images', 'gpu_music', 'gpu_q8', 'gpu_pause_games', 'auto_update', 'gpu_device')
+SCHEME_MAX = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+
+
+def opt_power_scheme():
+    if os.name != 'nt':
+        return '', ''
+    try:
+        import subprocess
+        out = subprocess.run(['powercfg', '/getactivescheme'], capture_output=True, text=True, timeout=10, creationflags=0x08000000).stdout
+        m = re.search(r'([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})\s*\(([^)]*)\)', out)
+        return (m.group(1).lower(), m.group(2)) if m else ('', '')
+    except Exception:  # noqa: BLE001
+        return '', ''
+
+
+def opt_ram_gb():
+    try:
+        class MS(ctypes.Structure):
+            _fields_ = [('l', ctypes.c_ulong), ('m', ctypes.c_ulong), ('t', ctypes.c_ulonglong), ('a', ctypes.c_ulonglong),
+                        ('pt', ctypes.c_ulonglong), ('pa', ctypes.c_ulonglong), ('vt', ctypes.c_ulonglong), ('va', ctypes.c_ulonglong), ('e', ctypes.c_ulonglong)]
+        ms = MS()
+        ms.l = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms))
+        return round(ms.t / 1e9, 1), round(ms.a / 1e9, 1)
+    except Exception:  # noqa: BLE001
+        return 0.0, 0.0
+
+
+def opt_scan():
+    import platform
+    guid, pname = opt_power_scheme()
+    total, free = opt_ram_gb()
+    gl = (GPUS[0] or [])
+    hw = {'cpu': platform.processor() or platform.machine(), 'cores': os.cpu_count() or 0, 'ram_gb': total, 'ram_free_gb': free,
+          'gpus': [g['name'] for g in gl], 'power_plan': pname or 'unbekannt', 'gpu_ready': gpu_ready()}
+    f = []
+
+    def add(fid, title, detail, cur, tgt, kind, key, value, rec=True, risk='niedrig'):
+        f.append({'id': fid, 'title': title, 'detail': detail, 'current': str(cur), 'target': str(tgt), 'kind': kind, 'key': key, 'value': value,
+                  'recommended': rec, 'risk': risk})
+    if os.name == 'nt' and guid and guid != SCHEME_MAX and not re.search(r'h[oö]chst|high|ultimate|hochleistung', pname, re.I):
+        add('power', 'Energiesparplan „Höchstleistung“', 'Im Energiesparmodus takten Prozessor und Grafikkarte herunter – Bilder, Songs und Schnell-KI werden langsamer.', pname, 'Höchstleistung', 'power', 'power', SCHEME_MAX)
+    if gpu_ready() and not CFG.get('gpu_images', True):
+        add('gpu_images', 'Bilder auf der Grafikkarte', 'Die Grafikkarte ist eingerichtet, wird für Bilder aber nicht genutzt.', 'aus', 'an', 'config', 'gpu_images', True)
+    if os.name == 'nt' and not CFG.get('gpu_pause_games', True):
+        add('gpu_pause_games', 'Bei Spielen pausieren', 'Sonst können KI-Aufgaben und ein Vollbild-Spiel um die Grafikkarte streiten.', 'aus', 'an', 'config', 'gpu_pause_games', True)
+    if not CFG.get('auto_update', True):
+        add('auto_update', 'Automatisch nach Updates suchen', 'Damit Fehlerbehebungen von selbst ankommen.', 'aus', 'an', 'config', 'auto_update', True)
+    if any(g.get('dedicated') for g in gl) and not CFG.get('gpu_q8') and total and total <= 16:
+        add('gpu_q8', 'Bildmodell sparsam (Q8)', 'Spart Grafikspeicher, falls Bilder wegen zu wenig Speicher abbrechen. Die Größe deiner Karte kann ich unter Windows nicht sicher auslesen, deshalb nur als Vorschlag.', 'aus', 'an', 'config', 'gpu_q8', True, rec=False, risk='mittel')
+    if total and total < 12:
+        add('ram', 'Wenig Arbeitsspeicher', 'Unter 12 GB: bitte andere Programme schließen, wenn die Grafikkarte rechnet. (Nur Hinweis.)', '%.0f GB' % total, '-', 'info', '', '', rec=False, risk='Hinweis')
+    return hw, f
+
+
+def opt_backup(label):
+    OPT_DIR.mkdir(parents=True, exist_ok=True)
+    bid = time.strftime('%Y%m%d-%H%M%S-') + secrets.token_hex(2)
+    guid, _ = opt_power_scheme()
+    m = {'id': bid, 'time': time.time(), 'label': label, 'version': VERSION, 'config': {k: CFG.get(k) for k in OPT_KEYS}, 'power': guid}
+    path = OPT_DIR / (bid + '.json')
+    path.write_text(json.dumps(m, indent=2, ensure_ascii=False), encoding='utf-8')
+    if json.loads(path.read_text(encoding='utf-8')).get('id') != bid:
+        raise RuntimeError('Backup nicht lesbar')
+    return bid
+
+
+def opt_set_power(guid):
+    import subprocess
+    r = subprocess.run(['powercfg', '/setactive', guid], capture_output=True, text=True, timeout=15, creationflags=0x08000000)
+    return r.returncode == 0
+
+
+def opt_apply(ids, label='Optimierung'):
+    _hw, findings = opt_scan()
+    todo = [x for x in findings if x['id'] in set(ids) and x['kind'] != 'info']   # Werte kommen aus dem frischen Scan, nie vom Client
+    if not todo:
+        raise RuntimeError('Nichts anzuwenden.')
+    bid = opt_backup(label)                                                         # ohne Backup keine Änderung
+    done = []
+    for x in todo:
+        if x['kind'] == 'config':
+            update_config(**{x['key']: x['value']})
+        elif x['kind'] == 'power':
+            if not opt_set_power(x['value']):
+                raise RuntimeError('Energiesparplan ließ sich nicht umstellen (Backup %s ist angelegt, nichts verloren).' % bid)
+        done.append(x['title'])
+    event('Optimierer: %s (Backup %s)' % (', '.join(done), bid), 'ok')
+    return bid, done
+
+
+def opt_restore(bid):
+    if not re.fullmatch(r'[0-9]{8}-[0-9]{6}-[0-9a-f]{4}', str(bid)):
+        raise RuntimeError('Unbekanntes Backup')
+    m = json.loads((OPT_DIR / (bid + '.json')).read_text(encoding='utf-8'))
+    opt_backup('vor Zurückspielen von ' + bid)                                      # Sicherheitsnetz
+    update_config(**{k: v for k, v in (m.get('config') or {}).items() if k in OPT_KEYS and v is not None})
+    if m.get('power') and os.name == 'nt':
+        opt_set_power(m['power'])
+    event('Optimierer: Backup %s zurückgespielt' % bid, 'ok')
+
+
+def opt_backups():
+    rows = []
+    for fn in sorted(OPT_DIR.glob('*.json'), reverse=True)[:30] if OPT_DIR.exists() else []:
+        try:
+            m = json.loads(fn.read_text(encoding='utf-8'))
+            rows.append({'id': m['id'], 'time': m['time'], 'label': m.get('label', ''), 'version': m.get('version', '')})
+        except Exception:  # noqa: BLE001
+            pass
+    return rows
+
+
 def run_gjob(name, fn, *args):
     if GJOB['running']:
         return False
@@ -884,6 +1000,35 @@ class Handler(BaseHTTPRequestHandler):
             if 'autostart' in data and ACTIONS.get('autostart'):
                 ACTIONS['autostart'](bool(data['autostart']))
             return self._send(200, {'ok': True, 'config': {k: CFG.get(k) for k in PUBLIC_KEYS}})
+        if path == '/local/opt/scan':
+            hw, fl = opt_scan()
+            return self._send(200, {'ok': True, 'hw': hw, 'findings': fl, 'backups': opt_backups()})
+        if path == '/local/opt/plan' and method == 'POST':
+            hw, fl = opt_scan()
+            rule = [x['id'] for x in fl if x['recommended'] and x['kind'] != 'info']
+            try:
+                conn, resp = mini_request('POST', '/api/opt/plan', json.dumps({'findings': [{k: x[k] for k in ('id', 'title', 'detail', 'current', 'target', 'risk', 'recommended', 'kind')} for x in fl], 'hw': hw}).encode(),
+                                          {'Content-Type': 'application/json'}, timeout=300)
+                try:
+                    r = json.loads(resp.read())
+                finally:
+                    conn.close()
+                valid = {x['id'] for x in fl if x['kind'] != 'info' and x['risk'] == 'niedrig'}
+                return self._send(200, {'ok': True, 'ids': [i for i in r.get('ids', []) if i in valid], 'reason': r.get('reason', ''), 'by': r.get('by', 'ki')})
+            except Exception:  # noqa: BLE001
+                return self._send(200, {'ok': True, 'ids': rule, 'reason': 'Regelbasierter Vorschlag (die KI auf dem Mini-PC war nicht erreichbar).', 'by': 'regeln'})
+        if path == '/local/opt/apply' and method == 'POST':
+            try:
+                bid, done = opt_apply([str(i) for i in (data.get('ids') or [])], str(data.get('label') or 'Optimierung')[:60])
+            except Exception as e:  # noqa: BLE001
+                return self._send(200, {'ok': False, 'error': 'Nicht angewendet, nichts geändert: %s' % e})
+            return self._send(200, {'ok': True, 'backup': bid, 'done': done})
+        if path == '/local/opt/restore' and method == 'POST':
+            try:
+                opt_restore(str(data.get('id', '')))
+            except Exception as e:  # noqa: BLE001
+                return self._send(200, {'ok': False, 'error': 'Zurückspielen fehlgeschlagen: %s' % e})
+            return self._send(200, {'ok': True})
         if path == '/local/app_check' and method == 'POST':
             try:
                 best = app_update_check()

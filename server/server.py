@@ -28,6 +28,7 @@ import http.client
 import json, math
 import os
 import re
+import glob
 import secrets
 import shutil
 import signal
@@ -46,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.16"
+VERSION = "0.7.0"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1937,6 +1938,203 @@ def clean_text(t):
     return re.sub(r"```\w*", "", str(t or "")).strip()
 
 
+# ---------------------------------------------------------------------------
+# Optimierer: Hardware prüfen, feste (whitelist) Einstellungen vorschlagen/anwenden,
+# VOR jeder Änderung ein Backup, Zurückspielen als einziger Weg zurück.
+# ---------------------------------------------------------------------------
+
+OPT_DIR = os.path.join(DATA_DIR, "backups")
+OPT_CONFIG_KEYS = ("ctx", "gpu_layers", "threads", "backend", "opt_governor")
+OPT_SYSCTL_FILE = "/etc/sysctl.d/99-butchies-ki.conf"
+OPT_LOCK = threading.Lock()
+
+
+def opt_governor_now():
+    return read_file("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").strip()
+
+
+def opt_governor_apply(name):
+    ok = False
+    for cpu in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor"):
+        try:
+            with open(cpu, "w") as f:
+                f.write(name)
+            ok = True
+        except OSError:
+            pass
+    return ok
+
+
+def opt_sysctl_now(key):
+    code, out = run(["sysctl", "-n", key], timeout=5)
+    return out.strip() if code == 0 else ""
+
+
+def opt_scan():
+    """Messen und Befunde ableiten. Jeder Befund ist eine Aktion aus einer festen Liste – nie ein freier Befehl."""
+    total, avail = meminfo()
+    swap_total = 0
+    for line in read_file("/proc/meminfo").splitlines():
+        if line.startswith("SwapTotal:"):
+            swap_total = int(line.split()[1]) * 1024
+    model_file = os.path.join(MODEL_DIR, CONFIG.get("active_model") or "")
+    model_gb = os.path.getsize(model_file) / 1e9 if os.path.isfile(model_file) else 0
+    du = shutil.disk_usage(DATA_DIR if os.path.isdir(DATA_DIR) else "/")
+    gov = opt_governor_now()
+    swp = opt_sysctl_now("vm.swappiness")
+    has_gpu = bool(glob.glob("/dev/dri/renderD*"))
+    hw = {"cpu": cpu_name(), "cores": os.cpu_count() or 0, "ram_gb": round(total / 1e9, 1), "ram_free_gb": round(avail / 1e9, 1),
+          "swap_gb": round(swap_total / 1e9, 1), "disk_free_gb": round(du.free / 1e9, 1), "model_gb": round(model_gb, 1),
+          "governor": gov or "unbekannt", "swappiness": swp or "?", "gpu_device": has_gpu, "backend": CONFIG.get("backend"), "ctx": CONFIG.get("ctx")}
+    f = []
+
+    def add(fid, title, detail, cur, tgt, kind, key, value, rec=True, risk="niedrig"):
+        f.append({"id": fid, "title": title, "detail": detail, "current": str(cur), "target": str(tgt), "kind": kind, "key": key,
+                  "value": value, "recommended": rec, "risk": risk})
+    if gov and gov != "performance" and os.path.exists("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"):
+        add("governor", "CPU-Takt auf Leistung", "Der Prozessor taktet sonst oft herunter; die KI antwortet dann langsamer.", gov, "performance", "governor", "opt_governor", "performance")
+    if swp.isdigit() and int(swp) > 20:
+        add("swappiness", "Weniger Auslagern auf die SSD", "Der Arbeitsspeicher soll für die KI-Modelle frei bleiben statt auf die SSD ausgelagert zu werden.", swp, "10", "sysctl", "vm.swappiness", "10")
+    if has_gpu and CONFIG.get("backend") == "cpu":
+        add("backend", "Grafikeinheit für die KI nutzen", "Eine Grafikeinheit ist da, die KI rechnet aber nur auf dem Prozessor.", "cpu", "vulkan", "config", "backend", "vulkan", rec=False, risk="mittel")
+    if not has_gpu and CONFIG.get("backend") == "vulkan":
+        add("backend", "Auf Prozessor-Modus wechseln", "Es wurde keine Grafikeinheit gefunden.", "vulkan", "cpu", "config", "backend", "cpu", rec=False, risk="mittel")
+    ctx = int(CONFIG.get("ctx") or 0)
+    free_after = total / 1e9 - model_gb
+    if model_gb and free_after < 14 and ctx > 16384:
+        add("ctx", "Gedächtnis (Kontext) verkleinern", "Nach dem Modell bleibt wenig Arbeitsspeicher; ein großer Kontext kann den Mini-PC ausbremsen.", ctx, 16384, "config", "ctx", 16384)
+    elif model_gb and free_after > 24 and ctx and ctx < 32768:
+        add("ctx", "Mehr Gedächtnis (Kontext) möglich", "Es ist genug Arbeitsspeicher frei für längere Gespräche und größere Dateien.", ctx, 32768, "config", "ctx", 32768, rec=False)
+    if total and swap_total == 0 and total < 24e9:
+        add("noswap", "Kein Auslagerungsspeicher", "Bei wenig Arbeitsspeicher kann das System bei Spitzen abstürzen. (Nur Hinweis – wird nicht automatisch geändert.)", "aus", "-", "info", "", "", rec=False, risk="Hinweis")
+    if du.free < 30e9:
+        add("disk", "SSD fast voll", "Unter 30 GB frei – neue Modelle und Songs passen kaum noch. (Nur Hinweis.)", "%.0f GB" % (du.free / 1e9), "-", "info", "", "", rec=False, risk="Hinweis")
+    return hw, f
+
+
+def opt_backup(label):
+    """Sicherung der vom Optimierer verwalteten Werte. Gibt die Backup-ID zurück; wirft bei Fehler (dann wird nichts geändert)."""
+    os.makedirs(OPT_DIR, mode=0o700, exist_ok=True)
+    bid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
+    manifest = {"id": bid, "time": time.time(), "label": label, "version": VERSION,
+                "config": {k: CONFIG.get(k) for k in OPT_CONFIG_KEYS},
+                "sysctl": {"vm.swappiness": opt_sysctl_now("vm.swappiness")},
+                "sysctl_file": read_file(OPT_SYSCTL_FILE) if os.path.exists(OPT_SYSCTL_FILE) else None,
+                "governor": opt_governor_now()}
+    path = os.path.join(OPT_DIR, bid + ".json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2, ensure_ascii=False)
+    os.chmod(path, 0o600)
+    with open(path, encoding="utf-8") as fh:        # Gegenprobe: lesbar und vollständig
+        if json.load(fh).get("id") != bid:
+            raise RuntimeError("Backup nicht lesbar")
+    return bid
+
+
+def opt_apply(ids, label="Optimierung"):
+    with OPT_LOCK:
+        _hw, findings = opt_scan()
+        todo = [x for x in findings if x["id"] in set(ids) and x["kind"] != "info"]   # Werte kommen aus dem frischen Scan, nie vom Client
+        if not todo:
+            raise RuntimeError("Nichts anzuwenden.")
+        bid = opt_backup(label)                    # ohne Backup keine Änderung
+        restart, done = False, []
+        for x in todo:
+            if x["kind"] == "config":
+                CONFIG[x["key"]] = x["value"]
+                restart = True
+            elif x["kind"] == "governor":
+                CONFIG["opt_governor"] = x["value"]
+                opt_governor_apply(x["value"])
+            elif x["kind"] == "sysctl":
+                run(["sysctl", "-w", "%s=%s" % (x["key"], x["value"])], timeout=10)
+                try:
+                    lines = [l for l in (read_file(OPT_SYSCTL_FILE).splitlines() if os.path.exists(OPT_SYSCTL_FILE) else []) if not l.startswith(x["key"])]
+                    with open(OPT_SYSCTL_FILE, "w") as fh:
+                        fh.write("\n".join(lines + ["%s = %s" % (x["key"], x["value"])]) + "\n")
+                except OSError:
+                    pass
+            done.append(x["title"])
+        save_config(CONFIG)
+        log("Optimierer: %s angewendet (Backup %s)" % (", ".join(done), bid))
+        if restart:
+            threading.Thread(target=LLAMA.restart, daemon=True).start()
+        return bid, done
+
+
+def opt_restore(bid):
+    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{4}", str(bid)):
+        raise RuntimeError("Unbekanntes Backup")
+    path = os.path.join(OPT_DIR, bid + ".json")
+    with open(path, encoding="utf-8") as fh:
+        m = json.load(fh)
+    with OPT_LOCK:
+        opt_backup("vor Zurückspielen von " + bid)     # Sicherheitsnetz, damit auch das Zurückspielen umkehrbar bleibt
+        for k, v in (m.get("config") or {}).items():
+            if k in OPT_CONFIG_KEYS:
+                if v is None:
+                    CONFIG.pop(k, None)
+                else:
+                    CONFIG[k] = v
+        save_config(CONFIG)
+        for k, v in (m.get("sysctl") or {}).items():
+            if v:
+                run(["sysctl", "-w", "%s=%s" % (k, v)], timeout=10)
+        try:
+            if m.get("sysctl_file") is None:
+                if os.path.exists(OPT_SYSCTL_FILE):
+                    os.remove(OPT_SYSCTL_FILE)
+            else:
+                with open(OPT_SYSCTL_FILE, "w") as fh:
+                    fh.write(m["sysctl_file"])
+        except OSError:
+            pass
+        if m.get("governor"):
+            opt_governor_apply(m["governor"])
+        log("Optimierer: Backup %s zurückgespielt" % bid)
+    threading.Thread(target=LLAMA.restart, daemon=True).start()
+    return True
+
+
+def opt_backups():
+    rows = []
+    for fn in sorted(glob.glob(os.path.join(OPT_DIR, "*.json")), reverse=True)[:30]:
+        try:
+            with open(fn, encoding="utf-8") as fh:
+                m = json.load(fh)
+            rows.append({"id": m["id"], "time": m["time"], "label": m.get("label", ""), "version": m.get("version", "")})
+        except (OSError, ValueError, KeyError):
+            pass
+    return rows
+
+
+def opt_plan(findings, hw):
+    """Die KI wählt aus den Befunden aus. Sie darf nur IDs aus der Liste nennen – ausgeführt wird nur über opt_apply."""
+    rule = [x["id"] for x in findings if x.get("recommended") and x.get("kind") != "info"]
+    if DRYRUN or not LLAMA.healthy():
+        return rule, "Regelbasierter Vorschlag (die KI ist gerade nicht bereit).", "regeln"
+    prompt = ("Du bist Optimierer für einen Mini-PC, auf dem lokale KI-Modelle laufen. Hardware: " + json.dumps(hw, ensure_ascii=False) +
+              ". Mögliche Änderungen (nur diese IDs erlaubt): " + json.dumps([{k: x[k] for k in ("id", "title", "detail", "current", "target", "risk")} for x in findings if x.get("kind") != "info"], ensure_ascii=False) +
+              ". Wähle nur Änderungen, die sicher nützen. Antworte ausschließlich mit JSON: {\"apply\": [\"id\", ...], \"reason\": \"ein bis zwei deutsche Sätze\"}")
+    try:
+        with ACTIVITY:
+            conn = http.client.HTTPConnection("127.0.0.1", LLAMA.port, timeout=300)
+            try:
+                conn.request("POST", "/v1/chat/completions", body=json.dumps({"messages": [{"role": "user", "content": prompt}], "temperature": 0.2, "max_tokens": 600, "stream": False}),
+                             headers={"Content-Type": "application/json"})
+                raw = conn.getresponse().read()
+            finally:
+                conn.close()
+        text = (json.loads(raw).get("choices") or [{}])[0].get("message", {}).get("content", "")
+        m = re.search(r"\{.*\}", text, re.S)
+        data = json.loads(m.group(0)) if m else {}
+        valid = {x["id"] for x in findings if x.get("kind") != "info" and x.get("risk") == "niedrig"}   # Eingriffe mit Risiko "mittel" macht nur der Mensch
+        ids = [i for i in data.get("apply", []) if i in valid]
+        return ids, str(data.get("reason", ""))[:400] or "Von der KI ausgewählt.", "ki"
+    except Exception:  # noqa: BLE001
+        return rule, "Regelbasierter Vorschlag (die KI-Antwort war nicht lesbar).", "regeln"
+
+
 def song_title(caption, lyrics=""):
     """Automatischer Liedname: erste echte Textzeile, sonst die ersten Wörter der Stilbeschreibung."""
     for line in clean_text(lyrics).splitlines():
@@ -3208,6 +3406,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.session():
             return self.error("Bitte anmelden", 401)
 
+        if path == "/api/opt/scan":
+            hw, fl = opt_scan()
+            return self.send_json({"ok": True, "hw": hw, "findings": fl, "backups": opt_backups()})
+        if path == "/api/opt/backups":
+            return self.send_json({"ok": True, "backups": opt_backups()})
         if path == "/api/net/ping":
             return self.send_json({"ok": True, "t": time.time()})
         if path == "/api/net/down":
@@ -3373,6 +3576,26 @@ class Handler(BaseHTTPRequestHandler):
                 left -= len(b)
             return self.send_json({"ok": True, "n": n})
         data = self.body()
+        if path.startswith("/api/opt/") and not self.session():
+            return self.error("Bitte anmelden", 401)
+        if path == "/api/opt/plan":
+            hw, fl = opt_scan()
+            if isinstance(data.get("findings"), list):       # Windows-PC lässt seine Befunde bewerten (nur Auswahl, keine Ausführung hier)
+                fl, hw = [x for x in data["findings"] if isinstance(x, dict) and x.get("id")], data.get("hw") or {}
+            ids, why, by = opt_plan(fl, hw)
+            return self.send_json({"ok": True, "ids": ids, "reason": why, "by": by})
+        if path == "/api/opt/apply":
+            try:
+                bid, done = opt_apply([str(i) for i in (data.get("ids") or [])], str(data.get("label") or "Optimierung")[:60])
+            except Exception as e:  # noqa: BLE001
+                return self.error("Nicht angewendet, nichts geändert: %s" % e)
+            return self.send_json({"ok": True, "backup": bid, "done": done})
+        if path == "/api/opt/restore":
+            try:
+                opt_restore(str(data.get("id", "")))
+            except Exception as e:  # noqa: BLE001
+                return self.error("Zurückspielen fehlgeschlagen: %s" % e)
+            return self.send_json({"ok": True})
         if path.startswith("/v1/"):
             return gateway_post(self, path, data)
 
@@ -4095,6 +4318,8 @@ def main():
     if ext_installed("vision"):
         VISION.start()
     threading.Thread(target=sleep_thread, daemon=True).start()
+    if CONFIG.get("opt_governor") and not DRYRUN:
+        opt_governor_apply(CONFIG["opt_governor"])
     if llama_binary() and installed_models():
         if not CONFIG.get("active_model"):
             CONFIG["active_model"] = installed_models()[0]["file"]

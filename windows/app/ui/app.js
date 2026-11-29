@@ -156,11 +156,12 @@ function ask(text, ok = "OK", danger = false) {
       d.innerHTML = '<div class="ask-box"><div class="ask-ic">?</div><div class="ask-t"></div><div class="ask-b"><button class="btn ask-no">Abbrechen</button><button class="btn pri ask-ok"></button></div></div>';
       const st = document.createElement("style");
       st.textContent = '#askDlg{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(15,30,60,.28);backdrop-filter:blur(3px);animation:askIn .15s}#askDlg[hidden]{display:none}@keyframes askIn{from{opacity:0}}#askDlg .ask-box{background:var(--card,#fff);color:var(--ink,#0f1e3c);border-radius:16px;padding:20px 20px 16px;width:min(340px,88vw);box-shadow:0 20px 50px rgba(15,35,70,.25);text-align:center}#askDlg .ask-ic{width:42px;height:42px;margin:0 auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;color:#fff;background:linear-gradient(135deg,var(--a,#0067c0),var(--b,#38a5f5))}#askDlg.danger .ask-ic{background:linear-gradient(135deg,#c42b1c,#ef4444)}#askDlg .ask-t{font-size:15px;line-height:1.45;margin-bottom:16px}#askDlg .ask-b{display:flex;gap:8px}#askDlg .ask-b .btn{flex:1;justify-content:center}#askDlg.danger .ask-ok{background:#c42b1c;border-color:#c42b1c;color:#fff}';
-      document.head.appendChild(st); document.body.appendChild(d);
+      st.textContent += '#askDlg{border:0;padding:0;margin:0;width:100vw;height:100vh;max-width:none;max-height:none;overflow:visible;color:inherit}';
+      d.setAttribute('popover', 'manual'); document.head.appendChild(st); document.body.appendChild(d);
     }
     d.querySelector(".ask-t").textContent = text; d.querySelector(".ask-ok").textContent = ok;
-    d.classList.toggle("danger", danger); d.hidden = false;
-    const done = (v) => { d.hidden = true; document.removeEventListener("keydown", key); res(v); };
+    d.classList.toggle("danger", danger); d.hidden = false; (document.querySelector("dialog[open]") || document.body).appendChild(d); try { d.showPopover(); } catch (e) { /* ältere Engine */ }
+    const done = (v) => { try { d.hidePopover(); } catch (e) { /* */ } d.hidden = true; document.removeEventListener("keydown", key); res(v); };
     const key = (e) => { if (e.key === "Escape") done(false); if (e.key === "Enter") done(true); };
     document.addEventListener("keydown", key);
     d.querySelector(".ask-ok").onclick = () => done(true); d.querySelector(".ask-no").onclick = () => done(false);
@@ -764,7 +765,7 @@ $("#tokLast").onclick = () => { if (S.lastAnswer) { $("#cOut").textContent = Mat
 
 // ---------------------------------------------------------------- Einstellungen
 function openSet(sec) { $("#setDlg").showModal(); showSec(sec || "allg"); fillSettings(); }
-function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(true); if (sec === "tools") loadTools(); }
+function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(true); if (sec === "tools") loadTools(); if (sec === "opt") { optScan("mini"); optScan("pc"); } }
 $$(".set nav .snav").forEach((b) => b.onclick = () => showSec(b.dataset.s));
 $("#openSettings").onclick = () => openSet("allg"); $("#designBtn").onclick = () => openSet("design"); $("#setDone").onclick = () => $("#setDlg").close();
 $("#quitBtn").onclick = () => playBye();
@@ -993,4 +994,42 @@ document.addEventListener("contextmenu", (e) => {
   document.body.appendChild(m);
   m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 6) + "px"; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 6) + "px";
   setTimeout(() => document.addEventListener("mousedown", function h(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("mousedown", h); } }), 0);
+});
+
+// ---- Optimierung (Mini-PC und dieser PC): prüfen, KI-Vorschlag, anwenden mit Backup, zurückspielen
+const OPT = { mini: null, pc: null };
+const optCall = (t, p, b) => (t === "mini" ? mini("/api/opt" + p, b) : local("/opt" + p, b));
+const optId = (t) => (t === "mini" ? "Mini" : "Pc");
+function optRender(t) {
+  const d = OPT[t], I = optId(t); if (!d) return;
+  const hw = d.hw || {};
+  $("#optHw" + I).textContent = t === "mini" ? `${hw.cpu || ""} · ${hw.ram_gb || "?"} GB RAM · Kontext ${hw.ctx || "?"} · ${hw.governor || ""}` : `${(hw.gpus || []).join(", ") || "keine Grafikkarte"} · ${hw.ram_gb || "?"} GB RAM · Plan: ${hw.power_plan || "?"}`;
+  const fl = d.findings || [];
+  $("#optList" + I).innerHTML = fl.length ? fl.map((x) => `<label class="orow"><input type="checkbox" data-oid="${esc(x.id)}" ${x.kind === "info" ? "disabled" : (d.sel ? d.sel.includes(x.id) : x.recommended) ? "checked" : ""}><span><b>${esc(x.title)}</b> <small class="orisk ${x.risk === "mittel" ? "mid" : ""}">${esc(x.risk)}</small><br><span class="muted" style="font-size:12.5px">${esc(x.detail)}</span><br><span style="font-size:12px">${esc(x.current)} → ${esc(x.target)}</span></span></label>`).join("") : '<div class="muted" style="padding:8px 0">Alles gut eingestellt – nichts zu tun. ✓</div>';
+  $("#optAct" + I).hidden = !fl.some((x) => x.kind !== "info");
+  $("#optBk" + I).innerHTML = (d.backups || []).length ? '<div class="muted" style="font-size:12px;margin:10px 0 4px">Backups (zurückspielen stellt den damaligen Stand wieder her)</div>' + d.backups.slice(0, 6).map((b) => `<div class="obrow"><span>${new Date(b.time * 1000).toLocaleString("de-DE")} · ${esc(b.label)}</span><button class="btn sm" data-optrest="${t}" data-id="${esc(b.id)}">Zurückspielen</button></div>`).join("") : "";
+  $$(`#optList${I} input[data-oid]`).forEach((c) => c.onchange = () => { d.sel = $$(`#optList${I} input[data-oid]:checked`).map((e) => e.dataset.oid); });
+  $$(`#optBk${I} [data-optrest]`).forEach((b) => b.onclick = async () => { if (!(await ask("Backup vom " + b.closest(".obrow").firstChild.textContent + " zurückspielen? Die Einstellungen gehen auf diesen Stand zurück.", "Zurückspielen", true))) return; try { const r = await optCall(t, "/restore", { id: b.dataset.id }); if (r && r.ok === false) throw new Error(r.error); toast("Zurückgespielt"); optScan(t); } catch (e) { toast(e.message); } });
+}
+async function optScan(t) {
+  const I = optId(t); $("#optHw" + I).textContent = "prüft …";
+  try { const d = await optCall(t, "/scan"); d.sel = null; OPT[t] = d; $("#optWhy" + I).textContent = ""; optRender(t); } catch (e) { $("#optHw" + I).textContent = t === "mini" ? "Mini-PC nicht erreichbar" : "Prüfung fehlgeschlagen"; }
+}
+async function optPlan(t) {
+  const I = optId(t); $("#optWhy" + I).textContent = "KI überlegt …";
+  const r = await optCall(t, "/plan", {}); OPT[t].sel = r.ids; optRender(t); $("#optWhy" + I).textContent = (r.by === "ki" ? "KI: " : "") + (r.reason || ""); return r.ids;
+}
+async function optApply(t, ids, label) {
+  const r = await optCall(t, "/apply", { ids, label }); if (r && r.ok === false) throw new Error(r.error || "Nicht angewendet");
+  toast("Angewendet – Backup angelegt: " + (r.done || []).join(", ")); await optScan(t);
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-optscan],[data-optplan],[data-optapply],[data-optauto]"); if (!b) return;
+  const t = b.dataset.optscan || b.dataset.optplan || b.dataset.optapply || b.dataset.optauto; b.disabled = true;
+  try {
+    if (b.dataset.optscan) await optScan(t);
+    else if (b.dataset.optplan) await optPlan(t);
+    else if (b.dataset.optapply) { const ids = $$(`#optList${optId(t)} input[data-oid]:checked`).map((c) => c.dataset.oid); if (!ids.length) toast("Nichts ausgewählt"); else if (await ask("Auswahl anwenden? Vorher wird automatisch ein Backup angelegt.", "Anwenden")) await optApply(t, ids, "Manuell ausgewählt"); }
+    else { if (!(await ask("Die KI sucht aus der festen Liste aus und wendet es an. Vorher wird automatisch ein Backup angelegt; zurückspielen geht jederzeit.", "KI optimiert"))) return; const ids = await optPlan(t); if (!ids.length) toast("Die KI sieht nichts zu ändern"); else await optApply(t, ids, "KI-Optimierung"); }
+  } catch (x) { toast(x.message); } finally { b.disabled = false; }
 });
