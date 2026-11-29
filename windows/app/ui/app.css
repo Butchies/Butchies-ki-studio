@@ -596,3 +596,4 @@ input[type=range]{width:100%}
 .songmenu button{text-align:left;background:none;border:0;padding:7px 12px;border-radius:8px;cursor:pointer;font:inherit;color:inherit}
 .songmenu button:hover{background:rgba(40,120,220,.12)}
 .songmenu .sh{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.55;padding:8px 12px 2px}
+.stat{background:var(--inset,#eef4fb);border-radius:10px;padding:8px 10px}.stat small{display:block;opacity:.6;font-size:11px}.stat b{font-size:16px}

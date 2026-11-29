@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.13"
+VERSION = "0.6.14"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -3207,6 +3207,24 @@ class Handler(BaseHTTPRequestHandler):
         if not self.session():
             return self.error("Bitte anmelden", 401)
 
+        if path == "/api/net/ping":
+            return self.send_json({"ok": True, "t": time.time()})
+        if path == "/api/net/down":
+            mb = 1
+            try:
+                mb = max(1, min(64, int(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("mb", ["8"])[0])))
+            except (ValueError, TypeError):
+                mb = 8
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(mb * 1048576))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            chunk = b"\x5a" * 65536
+            for _ in range(mb * 16):
+                self.wfile.write(chunk)
+            return
+
         if path == "/api/status":
             total, avail = meminfo()
             du = shutil.disk_usage("/")
@@ -3342,6 +3360,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.stt()
         if path == "/api/music/import":
             return self.music_import()
+        if path == "/api/net/up":
+            if not self.session():
+                return self.error("Bitte anmelden", 401)
+            n, left = 0, int(self.headers.get("Content-Length") or 0)
+            while left > 0:
+                b = self.rfile.read(min(65536, left))
+                if not b:
+                    break
+                n += len(b)
+                left -= len(b)
+            return self.send_json({"ok": True, "n": n})
         data = self.body()
         if path.startswith("/v1/"):
             return gateway_post(self, path, data)

@@ -892,3 +892,43 @@ function songMenu(btn, x) {
   const r = btn.getBoundingClientRect(); m.style.top = Math.min(innerHeight - m.offsetHeight - 8, r.bottom + 4) + "px"; m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth)) + "px";
   setTimeout(() => document.addEventListener("click", function h() { m.remove(); document.removeEventListener("click", h); }), 0);
 }
+
+// ---- Verbindung PC <-> Mini-PC
+const NET = { rtt: [], lost: 0, total: 0 };
+async function netPing() {
+  const t0 = performance.now();
+  try { const r = await fetch("/mini/api/net/ping", { headers: { "X-Token": TOKEN }, cache: "no-store" }); if (!r.ok) throw 0; await r.json(); return performance.now() - t0; } catch (e) { return null; }
+}
+function netDraw() {
+  const c = $("#netCv"); if (!c) return; const g = c.getContext("2d"), w = c.width, h = c.height; g.clearRect(0, 0, w, h);
+  const v = NET.rtt.filter((x) => x !== null); if (!NET.rtt.length) return;
+  const mx = Math.max(20, ...v) * 1.15, cs = getComputedStyle(document.body).getPropertyValue("--a") || "#1c7be0";
+  g.strokeStyle = cs.trim() || "#1c7be0"; g.lineWidth = 2; g.beginPath();
+  NET.rtt.forEach((x, i) => { const px = (i / Math.max(1, NET.rtt.length - 1)) * w, py = h - ((x === null ? mx : x) / mx) * (h - 6) - 3; i ? g.lineTo(px, py) : g.moveTo(px, py); }); g.stroke();
+  g.fillStyle = "#e0533d"; NET.rtt.forEach((x, i) => { if (x === null) g.fillRect((i / Math.max(1, NET.rtt.length - 1)) * w - 2, 0, 4, h); });
+}
+function netStats(list) {
+  const ok = list.filter((x) => x !== null), n = ok.length;
+  if (!n) return { avg: null, jit: null, loss: 100 };
+  const avg = ok.reduce((a, b) => a + b, 0) / n; let j = 0; for (let i = 1; i < n; i++) j += Math.abs(ok[i] - ok[i - 1]);
+  return { avg, jit: n > 1 ? j / (n - 1) : 0, loss: 100 * (1 - n / list.length) };
+}
+function netShow(s) {
+  $("#netPing").textContent = s.avg === null ? "–" : s.avg.toFixed(0) + " ms"; $("#netJit").textContent = s.jit === null ? "–" : s.jit.toFixed(1) + " ms"; $("#netLoss").textContent = s.loss.toFixed(0) + " %";
+  const r = s.avg === null ? "Keine Verbindung" : s.loss > 5 || s.jit > 40 || s.avg > 150 ? "Schlecht" : s.loss > 0 || s.jit > 15 || s.avg > 50 ? "Schwankend" : s.jit > 5 || s.avg > 15 ? "Gut" : "Sehr stabil";
+  $("#netRate").textContent = r; $("#netRate").style.color = r === "Sehr stabil" || r === "Gut" ? "#1f9d57" : r === "Schwankend" ? "#d98a00" : "#d33";
+}
+setInterval(async () => { if (!S.online || document.hidden) return; const v = await netPing(); NET.rtt.push(v); if (NET.rtt.length > 60) NET.rtt.shift(); netShow(netStats(NET.rtt)); netDraw(); }, 3000);
+$("#netGo").onclick = async () => {
+  const b = $("#netGo"), m = $("#netMsg"); b.disabled = true;
+  try {
+    const list = []; for (let i = 0; i < 20; i++) { m.textContent = "Antwortzeit " + (i + 1) + "/20 …"; list.push(await netPing()); await new Promise((r) => setTimeout(r, 120)); }
+    NET.rtt = list.slice(); netShow(netStats(list)); netDraw();
+    m.textContent = "Download wird gemessen …"; let t0 = performance.now(); let r = await fetch("/mini/api/net/down?mb=16", { headers: { "X-Token": TOKEN }, cache: "no-store" }); const buf = await r.arrayBuffer();
+    const dn = (buf.byteLength * 8) / ((performance.now() - t0) / 1000) / 1e6; $("#netDown").textContent = dn.toFixed(0) + " Mbit/s";
+    m.textContent = "Upload wird gemessen …"; const blob = new Blob([new Uint8Array(8 * 1048576)]); t0 = performance.now(); r = await fetch("/mini/api/net/up", { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/octet-stream" }, body: blob }); await r.json();
+    const up = (blob.size * 8) / ((performance.now() - t0) / 1000) / 1e6; $("#netUp").textContent = up.toFixed(0) + " Mbit/s";
+    m.textContent = "Fertig – " + (dn < 100 || up < 100 ? "unter 100 Mbit/s: Kabel/WLAN prüfen" : "Verbindung ist schnell genug für alles");
+  } catch (e) { m.textContent = "Test fehlgeschlagen – Mini-PC erreichbar?"; }
+  b.disabled = false;
+};
