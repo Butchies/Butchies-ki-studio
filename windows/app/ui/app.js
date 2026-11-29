@@ -554,6 +554,48 @@ let SONGS_ALL = [], SONGTAG = "";
 const TAG_EN = { "Deutscher Pop": "German pop", "Schlager": "German schlager", "Pop": "pop", "Synthpop": "synthpop", "Indie Pop": "indie pop", "Rock": "rock", "Hard Rock": "hard rock", "Punk": "punk", "Grunge": "grunge", "Heavy Metal": "heavy metal", "Thrash Metal": "thrash metal", "Death Metal": "death metal", "Black Metal": "black metal", "Power Metal": "power metal", "Metalcore": "metalcore", "Hip-Hop": "hip hop", "Trap": "trap", "Drill": "drill", "Deutschrap": "German rap", "Soul": "soul", "Funk": "funk", "Disco": "disco", "House": "house", "Deep House": "deep house", "Techno": "techno", "Trance": "trance", "Eurodance": "eurodance", "Lo-Fi": "lo-fi", "Chillout": "chillout", "Ambient": "ambient", "Jazz": "jazz", "Swing": "swing", "Blues": "blues", "Country": "country", "Folk": "folk", "Reggae": "reggae", "Reggaeton": "reggaeton", "Klassik": "classical", "Filmmusik": "cinematic", "Orchester": "orchestral", "Volksmusik": "folk music", "Ballade am Klavier": "piano ballad", "Rock mit E-Gitarre": "rock with electric guitar", "Chill Lo-Fi": "chill lo-fi", "E-Gitarre": "electric guitar", "Akustikgitarre": "acoustic guitar", "Klavier": "piano", "Streicher": "strings", "Bass": "bass", "Synthesizer": "synthesizer", "Schlagzeug": "drums", "Orgel": "organ", "Violine": "violin", "Saxofon": "saxophone", "Trompete": "trumpet", "Akkordeon": "accordion", "Flöte": "flute", "Chor": "choir", "Blechbläser": "brass", "808-Bass": "808 bass", "Doublebass-Drums": "double bass drums", "fröhlich": "cheerful", "traurig": "sad", "melancholisch": "melancholic", "energiegeladen": "energetic", "episch": "epic", "düster": "dark", "romantisch": "romantic", "entspannt": "relaxed", "aggressiv": "aggressive", "träumerisch": "dreamy", "hymnisch": "anthemic", "nostalgisch": "nostalgic", "Sommer": "summer", "Party": "party", "Mitsing-Refrain": "singalong chorus", "Frauenstimme": "female vocals", "Männerstimme": "male vocals", "warme Stimme": "warm vocals", "raue Stimme": "raspy vocals", "Falsett": "falsetto", "Duett": "duet", "Sprechgesang": "rap vocals", "Screaming": "screaming vocals", "Growl": "growl vocals", "Kinderchor": "children choir", "langsam": "slow tempo", "mittleres Tempo": "mid tempo", "schnell": "fast tempo", "warme Frauenstimme": "warm female vocals" };
 const TAG_DE = Object.assign(Object.fromEntries(Object.entries(TAG_EN).map(([d, e]) => [e.toLowerCase(), d])), { "female singer": "Sängerin", "male singer": "Sänger" });
 const MALE = /\b(male|man|men|männer\w*|männlich\w*|mann)\b/i, FEMALE = /\b(female|woman|women|frauen\w*|weiblich\w*|frau)\b/i;
+
+// ---- Suno-Prompts für ACE-Step aufbereiten (Stil-Text, Struktur-Tags im Text, BPM/Tonart/Länge, Sprache)
+const SEC = [[/pre[- ]?chorus|prechorus|build[- ]?up|riser|lift/i, "[verse]"], [/chorus|hook|refrain|drop/i, "[chorus]"], [/verse|strophe/i, "[verse]"], [/bridge|break(down)?|middle 8/i, "[bridge]"], [/intro|opening/i, "[intro]"], [/outro|ending|fade|end\b/i, "[outro]"], [/instrumental|solo|interlude|inst\b|guitar|synth|beat/i, "[instrumental]"]];
+function sunoLyrics(raw) {
+  const extra = []; const out = [];
+  String(raw || "").replace(/\r/g, "").split("\n").forEach((ln) => {
+    const m = ln.trim().match(/^\[(.+?)\]$/);
+    if (m) {
+      const inner = m[1]; const hit = SEC.find((s) => s[0].test(inner));
+      const rest = inner.split(/\s[-–—]\s|:|\|/).slice(1).join(",").trim();              // z. B. "Verse 1 - female vocals, soft"
+      if (rest) extra.push(rest);
+      out.push(hit ? hit[1] : "[verse]"); return;
+    }
+    if (/^\(.*\)$/.test(ln.trim()) && /(guitar|synth|drum|beat|solo|pad|bass|fx)/i.test(ln)) return;   // Regieanweisungen wie "(guitar solo)"
+    out.push(ln.replace(/\s+$/, ""));
+  });
+  return { lyrics: out.join("\n").replace(/\n{3,}/g, "\n\n").trim(), extra };
+}
+function sunoLang(lyrics, caption) {
+  const en = (String(lyrics).toLowerCase().match(/\b(the|you|and|i|my|your|we|love|in|of|to|me|it|is|with|this)\b/g) || []).length;
+  const de = (String(lyrics).toLowerCase().match(/\b(und|ich|du|der|die|das|nicht|mit|ein|ist|wir|mein|dein|zu|auf|es)\b/g) || []).length + (/[äöüß]/i.test(lyrics) ? 3 : 0);
+  if (en + de < 4) return /german|deutsch/i.test(caption) ? "de" : /english|englisch/i.test(caption) ? "en" : "";
+  return en > de * 1.3 ? "en" : "de";
+}
+function sunoPrepare(caption, lyrics) {
+  let c = String(caption || ""); const r = { bpm: null, key: "", duration: 0, instrumental: false };
+  let m = c.match(/(\d{2,3})\s*bpm/i); if (m) r.bpm = +m[1];
+  m = c.match(/\b([A-G][#b♯♭]?)\s*(major|minor|maj|min|dur|moll)\b/i); if (m) r.key = m[1].toUpperCase().replace("♯", "#") + " " + (/min|moll/i.test(m[2]) ? "minor" : "major");
+  m = c.match(/\b(\d{1,2}):([0-5]\d)\b/); if (m) r.duration = +m[1] * 60 + +m[2];
+  else { m = c.match(/(\d+(?:[.,]\d+)?)\s*(?:min(?:ute)?s?|minuten)\b/i); if (m) r.duration = Math.round(parseFloat(m[1].replace(",", ".")) * 60); }
+  r.duration = r.duration >= 10 && r.duration <= 600 ? r.duration : 0;
+  if (/\b(instrumental|no vocals|without vocals|ohne gesang)\b/i.test(c) && !String(lyrics || "").trim()) r.instrumental = true;
+  const L = sunoLyrics(lyrics);
+  // Stil-Text: in Stichworte zerlegen, Zahlen/Anweisungen entfernen, deutsche Chips übersetzen, kurz halten
+  const parts = c.replace(/\b\d{2,3}\s*bpm\b/gi, ",").replace(/\b[A-G][#b♯♭]?\s*(major|minor|maj|min|dur|moll)\b/gi, ",").replace(/\b\d{1,2}:[0-5]\d\b/g, ",")
+    .split(/[,;\n]|\.\s+|\s[–—-]\s/).map((s) => s.trim().replace(/^(and|with|plus|und|mit)\s+/i, "").replace(/\.$/, "")).filter((s) => s && s.length > 2 && !/^(strict|target|length|duration|dauer|länge|make sure|keep|ensure|no more than|exactly)\b/i.test(s));
+  const tags = [];
+  [...parts, ...L.extra].forEach((s) => { const k = Object.keys(TAG_EN).find((q) => q.toLowerCase() === s.toLowerCase()); let v = k ? TAG_EN[k] : s; if (v.length > 70) v = v.split(/\s+/).slice(0, 9).join(" "); if (!tags.some((x) => x.toLowerCase() === v.toLowerCase())) tags.push(v); });
+  let out = []; let n = 0; for (const s of tags) { if (n + s.length > 330) break; out.push(s); n += s.length + 2; }
+  r.caption = out.join(", "); r.lyrics = L.lyrics; r.language = sunoLang(L.lyrics, c);
+  return r;
+}
 function modelCaption(caption, gender) {
   let tags = String(caption || "").split(",").map((s) => s.trim()).filter(Boolean).map((s) => TAG_EN[Object.keys(TAG_EN).find((k) => k.toLowerCase() === s.toLowerCase())] || s);
   if (gender === "f") tags = tags.filter((s) => !(MALE.test(s) && !FEMALE.test(s))).filter((s) => !/\bmale vocals?\b/i.test(s) || /female/i.test(s)).filter((s) => !/\bfemale vocals?\b/i.test(s));
@@ -584,6 +626,10 @@ document.addEventListener("play", (e) => { document.querySelectorAll("audio").fo
 const clean = (t) => String(t || "").replace(/```\w*/g, "").trim();
 async function loadMusic() {
   let d; try { d = await mini("/api/music"); } catch (e) { $("#muMsg").textContent = e.message; return; }
+  { const sp = sunoPrepare(body.caption, body.lyrics); body.caption = sp.caption || body.caption; body.lyrics = sp.lyrics; if (sp.language) body.language = sp.language;
+    if (sp.instrumental) body.instrumental = true;
+    if (sp.bpm && !body.bpm) body.bpm = sp.bpm; if (sp.key && !body.key) body.key = sp.key;
+    if (sp.duration) { body.duration = sp.duration; $("#muMsg").textContent = "Aus dem Prompt übernommen: " + (sp.bpm ? sp.bpm + " BPM · " : "") + (sp.key ? sp.key + " · " : "") + Math.floor(sp.duration / 60) + ":" + String(sp.duration % 60).padStart(2, "0") + " Länge" + " · Sprache " + (body.language || "de"); } }
   body.caption = modelCaption(body.caption, body.gender);
   const pcMusic = NATIVE() && S.cfg.gpu_music !== false && S.music_ready;
   $("#muGo").disabled = !d.installed && !pcMusic;
