@@ -139,63 +139,91 @@
 
 <!-- ============ COCKPIT ============ -->
 <section class="view" id="v-cockpit">
- <div class="grid3">
-  <div class="stack">
+ <div class="g3">
+  <div class="col cl">
    <div class="card">
-    <h2>Mini-PC<span class="sub" id="cpuName">–</span></h2>
+    <h2>Mini-PC<span class="sub" id="kvHost2">butchies-ki</span></h2>
     <div class="pc-hero"><div class="orb" id="orb"><b id="orbTxt">–</b></div>
-     <div><div style="font:800 22px var(--fh)" id="pcState">–</div><div class="muted" style="font-size:13px" id="pcSub">–</div></div></div>
-    <dl class="kv"><dt>Name</dt><dd id="kvHost">–</dd><dt>IP</dt><dd id="kvIp">–</dd><dt>MAC</dt><dd id="kvMac">–</dd><dt>Läuft seit</dt><dd id="kvUp">–</dd><dt>SSD frei</dt><dd id="kvDisk">–</dd></dl>
-    <div class="pw">
+     <div><div style="font:800 22px var(--fh)" id="pcState">–</div><div class="muted" style="font-size:13px" id="cpuName">–</div><div class="muted" style="font-size:12.5px" id="pcSub">–</div></div></div>
+    <div class="kv2"><div><small>Name</small><b id="kvHost">–</b></div><div><small>IP (fest)</small><b id="kvIp">–</b></div>
+     <div><small>MAC</small><b id="kvMac">–</b></div><div><small>Läuft seit</small><b id="kvUp">–</b></div>
+     <div><small>SSD frei</small><b id="kvDisk">–</b></div><div><small>Version</small><b id="kvVer">–</b></div></div>
+    <div class="pw4">
      <button class="btn" data-sys="sleep"><svg class="ico"><use href="#i-moon"/></svg>Schlafen</button>
      <button class="btn" data-sys="wake"><svg class="ico"><use href="#i-sun"/></svg>Aufwecken</button>
-     <button class="btn" data-sys="reboot"><svg class="ico"><use href="#i-restart"/></svg>Neu starten</button>
-     <button class="btn danger" data-sys="shutdown"><svg class="ico"><use href="#i-power"/></svg>Herunterfahren</button>
+     <button class="btn" data-sys="reboot"><svg class="ico"><use href="#i-restart"/></svg>Neustart</button>
+     <button class="btn danger" data-sys="shutdown"><svg class="ico"><use href="#i-power"/></svg>Aus</button>
+     <button class="btn" id="conBtn" style="grid-column:1/-1"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17l6-5-6-5M12 19h8"/></svg>Konsole öffnen</button>
+    </div>
+    <div class="netbox">
+     <div class="nh"><b>Netzwerk</b><span class="muted" id="netIf">–</span></div>
+     <div class="nv"><div><small>↓ Empfangen</small><b id="nRx">–</b></div><div><small>↑ Senden</small><b id="nTx">–</b></div><div><small>Heute</small><b id="nDay">–</b></div></div>
+     <canvas id="cNet"></canvas>
+     <div class="legend" style="margin-top:6px"><label><i style="background:#7c3aed"></i>Empfangen</label><label><i style="background:#38a5f5"></i>Senden</label></div>
     </div>
    </div>
-   <div class="card">
-    <h2>Verlauf<span class="sub">seit Programmstart</span></h2>
-    <ul class="tl" id="events"></ul>
-   </div>
   </div>
-  <div class="stack">
+  <div class="col cm">
    <div class="card">
-    <h2>Live-Werte<span class="sub" style="display:flex;gap:8px;align-items:center"><span>Verlauf:</span><span class="seg" style="width:300px" id="range"><button class="on" data-r="60">1 Min.</button><button data-r="600">10 Min.</button><button data-r="3600">1 Std.</button><button data-r="86400">24 Std.</button></span></span></h2>
-    <div class="tiles">
+    <h2>Live-Werte<span class="sub" style="display:flex;gap:8px;align-items:center"><span>Verlauf:</span><span class="seg" style="width:280px" id="range"><button class="on" data-r="60">1 Min.</button><button data-r="600">10 Min.</button><button data-r="3600">1 Std.</button><button data-r="86400">24 Std.</button></span></span></h2>
+    <div class="tiles5">
      <div class="tile"><span><i style="background:var(--a)"></i>Prozessor</span><b id="tCpu">–</b><small id="tCpuSub">&nbsp;</small></div>
      <div class="tile"><span><i style="background:var(--b)"></i>Arbeitsspeicher</span><b id="tRam">–</b><small id="tRamSub">&nbsp;</small></div>
-     <div class="tile"><span><i style="background:var(--warn)"></i>Temperatur</span><b id="tTmp">–</b><small id="tTmpSub">&nbsp;</small></div>
+     <div class="tile"><span><i id="tdTmp" style="background:#0f8a55"></i>Temperatur</span><b id="tTmp">–</b><small id="tTmpSub">&nbsp;</small></div>
+     <div class="tile"><span><i style="background:#7c3aed"></i>Netzwerk</span><b id="tNet">–</b><small id="tNetSub">&nbsp;</small></div>
      <div class="tile"><span><i style="background:var(--ok)"></i>KI-Tempo</span><b id="tTps">–</b><small>Wörter / Sekunde</small></div>
     </div>
     <div class="chart"><canvas id="chart"></canvas><div class="chart-empty" id="chartEmpty">Noch keine Werte – der Verlauf füllt sich, solange das Programm läuft.</div></div>
     <div class="legend" id="legend">
      <label><input type="checkbox" checked data-s="0"><i style="background:var(--a)"></i>Prozessor %</label>
      <label><input type="checkbox" checked data-s="1"><i style="background:var(--b)"></i>Arbeitsspeicher %</label>
-     <label><input type="checkbox" checked data-s="2"><i style="background:var(--warn)"></i>Temperatur °C</label>
+     <label><input type="checkbox" checked data-s="2"><i style="background:#e0533f"></i>Temperatur °C</label>
      <label><input type="checkbox" checked data-s="3"><i style="background:var(--ok)"></i>KI-Tempo</label>
+     <label><input type="checkbox" checked data-s="4"><i style="background:#7c3aed"></i>Netzwerk</label>
      <span style="margin-left:auto">Strom geschätzt: <b style="color:var(--text)" id="watt">–</b></span>
     </div>
    </div>
-   <div class="card">
-    <h2>Aktive KI<span class="sub">Wechsel startet die KI-Laufzeit neu (ca. 20 s)</span></h2>
-    <div class="model-row" id="activeModels"></div>
-   </div>
   </div>
-  <div class="stack">
-   <div class="card">
-    <h2>Aufgabe<span class="sub" id="jobSub">–</span></h2>
+  <div class="card vl">
+   <h2>Verlauf<span class="sub">seit Programmstart</span></h2>
+   <ul class="tl tlrow" id="events"></ul>
+  </div>
+  <div class="col cr">
+   <div class="card click" id="taskCard" title="Klicken für die ganze Warteschlange">
+    <h2>Aufgaben<span class="sub" id="jobSub">–</span></h2>
     <div class="job"><div class="h"><b id="jobName">Gerade läuft nichts</b><span id="jobPct"></span></div><div class="blocks" id="jobBlocks"></div><div class="muted" style="font-size:12px;margin-top:4px" id="jobText"></div></div>
+    <div class="more" id="jobMore"></div>
    </div>
    <div class="card">
-    <h2>Updates<span class="sub">automatisch 3 Uhr</span></h2>
+    <h2>Updates<span class="sub">automatisch</span></h2>
     <div class="upd" id="updBox"><span class="muted">prüfe …</span></div>
    </div>
    <div class="card">
-    <h2>Ruhezustand</h2>
-    <div class="muted" style="font-size:13px" id="sleepInfo">–</div>
+    <h2>Aktive KI<span class="sub">Wechsel ca. 20 s</span></h2>
+    <div class="mrow1" id="activeModels"></div>
+    <div class="sensor">Temperatur-Sensor: <select id="sensorSel"><option>–</option></select></div>
+    <div hidden id="sleepInfo"></div>
    </div>
   </div>
  </div>
+ <dialog id="qDlg" class="bdlg"><div class="dlg-h"><h2>Warteschlange</h2><span class="muted" style="font-size:12px" id="qSum"></span><span style="flex:1"></span><button class="btn sm" data-close>✕</button></div>
+  <div class="seg" style="width:300px;margin:4px 0 12px" id="qFilter"><button class="on" data-f="all">Alle</button><button data-f="run">Laufend</button><button data-f="wait">Wartend</button><button data-f="done">Fertig</button></div>
+  <div class="q" id="qList"></div>
+  <div class="dlg-f"><button class="btn" id="qClear">Alle wartenden abbrechen</button><span style="flex:1"></span><button class="btn pri" data-close>Schließen</button></div>
+ </dialog>
+ <dialog id="cDlg" class="bdlg con"><div class="dlg-h"><h2>Konsole</h2><span class="muted" style="font-size:12px" id="conHost">Mini-PC</span><span style="flex:1"></span><button class="btn sm" data-close>✕</button></div>
+  <div class="quick" id="conQuick">
+   <button class="btn sm" data-c="systemctl status butchies-ki --no-pager -n 0">Status Studio</button>
+   <button class="btn sm" data-c="systemctl restart butchies-ki-llama 2>/dev/null || systemctl restart butchies-ki">KI-Laufzeit neu starten</button>
+   <button class="btn sm" data-c="journalctl -u butchies-ki -n 40 --no-pager">Protokoll ansehen</button>
+   <button class="btn sm" data-c="df -h / && free -h">Speicher prüfen</button>
+   <button class="btn sm" data-c="sensors 2>/dev/null || cat /sys/class/hwmon/*/name">Sensoren</button>
+   <button class="btn sm" data-c="ip -br addr">Netzwerk</button>
+  </div>
+  <div class="term" id="term"><div class="dim">Konsole auf dem Mini-PC. Befehle laufen als Administrator – bitte mit Bedacht. Jeder Befehl wird protokolliert.</div></div>
+  <form class="tin" id="conForm"><span class="pr">$</span><input id="conIn" autocomplete="off" spellcheck="false" placeholder="Befehl eingeben … (↑ letzte Befehle)"><button class="btn sm pri">Ausführen</button></form>
+  <div class="muted" style="font-size:11.5px;margin-top:8px">🔒 Beim ersten Befehl fragt die Konsole nach deinem Passwort · Befehle mit mehr als 2 Minuten Laufzeit werden abgebrochen</div>
+ </dialog>
 </section>
 
 <!-- ============ MODELLE ============ -->

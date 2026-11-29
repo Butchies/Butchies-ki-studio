@@ -78,7 +78,17 @@ function renderStatus() {
   $("#orb").classList.toggle("sleep", !on); $("#orbTxt").textContent = on ? cpu + "%" : "Zz";
   $("#pcState").textContent = on ? "Wach" : (S.waking ? "Wird geweckt" : "Schläft");
   $("#pcSub").textContent = on ? (st.sleep_enabled ? "Schläft nach " + st.sleep_minutes + " Min. ohne Nutzung" : "Ruhezustand ist aus") : "Aufwecken per Wake-on-LAN";
-  $("#cpuName").textContent = (st.cpu_name || "").replace(/\s+/g, " ").replace(/with Radeon.*$/i, "").slice(0, 40) + (st.mem_total ? " · " + Math.round(st.mem_total / 1e9) + " GB" : "");
+  $("#cpuName").textContent = (st.cpu_name || "–") + (st.cpu_cores ? " · " + (st.cpu_cores / 2) + " Kerne" : "") + (st.mem_total ? " · " + Math.round(st.mem_total / 1.073741824e9) + " GB" : "");
+  $("#kvHost2").textContent = st.host || S.cfg.host || ""; $("#kvVer").textContent = (st.version || "–") + (S.updLatest ? " → " + S.updLatest : " · aktuell");
+  const net = st.net || {}; const mb = (v) => de(Math.round((v || 0) / 1e5) / 10) + " MB/s";
+  $("#nRx").textContent = mb(net.rx); $("#nTx").textContent = mb(net.tx); $("#nDay").textContent = fmtGB(net.today || 0);
+  $("#netIf").textContent = (net.iface || "LAN") + (net.speed && +net.speed > 0 ? " · " + (+net.speed >= 1000 ? +net.speed / 1000 + " Gbit/s" : net.speed + " Mbit/s") : "");
+  $("#tNet").textContent = mb((net.rx || 0) + (net.tx || 0)); $("#tNetSub").textContent = "↓ " + mb(net.rx).replace(" MB/s", "") + " · ↑ " + mb(net.tx);
+  const tc = st.temp || 0; $("#tdTmp").style.background = tc >= 85 ? "#c42b1c" : tc >= 70 ? "#ea6a0c" : tc >= 55 ? "#d4a106" : "#0f8a55";
+  const sens = st.sensors || []; const sel = $("#sensorSel");
+  if (sens.length && document.activeElement !== sel) { const cur = st.temp_sensor || ""; sel.innerHTML = `<option value="">Automatisch (Prozessor-Kerne)</option>` + sens.map((x) => `<option value="${esc(x.id)}" ${x.id === cur ? "selected" : ""}>${esc(x.name)} – ${x.value} °C</option>`).join(""); }
+  $("#tTmpSub").textContent = (sens.find((x) => x.id === st.temp_sensor) || {}).name || "Sensor: Prozessor";
+  if (!S.models && on && !S.modelsLoading) { S.modelsLoading = true; loadModels(true).finally(() => { S.modelsLoading = false; }); }
   $("#kvHost").textContent = st.host || S.cfg.host || "–"; $("#kvIp").textContent = st.ip || S.cfg.ip || "–"; $("#kvMac").textContent = (st.mac || S.cfg.mac || "–").toUpperCase();
   $("#kvUp").textContent = st.uptime ? Math.floor(st.uptime / 3600) + " Std. " + Math.floor(st.uptime % 3600 / 60) + " Min." : "–";
   $("#kvDisk").textContent = st.disk_total ? fmtGB(st.disk_total - st.disk_used) + " von " + fmtGB(st.disk_total) : "–";
@@ -90,7 +100,10 @@ function renderStatus() {
   const job = st.job || {};
   $("#jobName").textContent = job.running ? job.name : (job.error ? "Fehler: " + job.name : "Gerade läuft nichts");
   $("#jobPct").textContent = job.running ? job.percent + " %" : ""; $("#jobText").textContent = job.running ? job.text || "" : job.error || "";
-  $("#jobSub").textContent = job.running ? "läuft" : "–"; blocks($("#jobBlocks"), job.running ? job.percent : 0);
+  const qn = (job.queue || []).length; S.job = job;
+  $("#jobSub").textContent = (job.running ? "1 läuft" : "nichts läuft") + (qn ? " · " + qn + " warten" : "") + " ›"; blocks($("#jobBlocks"), job.running ? job.percent : 0);
+  $("#jobMore").innerHTML = qn ? `+ ${qn} wartende Aufgabe${qn > 1 ? "n" : ""} – <u>Warteschlange öffnen</u>` : (job.history && job.history.length ? "<u>Erledigte Aufgaben ansehen</u>" : "");
+  if ($("#qDlg").open) renderQueue();
   $("#sleepInfo").textContent = !on ? "Der Mini-PC schläft. Er wacht auf, sobald du etwas schreibst oder auf „Aufwecken“ klickst." : (st.sleep_blockers && st.sleep_blockers.length ? "Schläft gerade nicht, weil: " + st.sleep_blockers.join(", ") : (st.sleep_enabled ? "Schläft nach " + st.sleep_minutes + " Min. ohne Nutzung (" + Math.floor((st.idle_seconds || 0) / 60) + " Min. Leerlauf)." : "Ruhezustand ist ausgeschaltet."));
   $("#events").innerHTML = (S.events || []).slice(0, 8).map((e) => `<li class="${e.kind === "ok" ? "ok" : e.kind === "sleep" ? "sl" : ""}"><time>${new Date(e.t * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</time>${esc(e.text)}</li>`).join("");
   renderActive(); renderPicker(false); drawSide();
@@ -108,7 +121,7 @@ function line(g, w, h, arr, col, max, fill) {
   g.strokeStyle = col; g.lineWidth = 2.2; g.lineJoin = "round"; g.stroke();
   if (fill) { g.lineTo(w, h); g.lineTo(0, h); g.closePath(); const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, col + "55"); gr.addColorStop(1, col + "00"); g.fillStyle = gr; g.fill(); }
 }
-let HIST = [], RANGE = 60; const show = [1, 1, 1, 1];
+let HIST = [], RANGE = 60; const show = [1, 1, 1, 1, 1];
 async function loadHistory() { try { HIST = (await local("/history?s=" + RANGE)).points || []; } catch (e) { HIST = []; } drawChart(); }
 $$("#range button").forEach((b) => b.onclick = () => { $$("#range button").forEach((x) => x.classList.toggle("on", x === b)); RANGE = +b.dataset.r; loadHistory(); });
 $$("#legend input").forEach((i) => i.onchange = () => { show[i.dataset.s] = i.checked ? 1 : 0; drawChart(); });
@@ -117,7 +130,15 @@ function drawChart() {
   $("#chartEmpty").hidden = HIST.length > 1;
   g.strokeStyle = css("--line"); g.lineWidth = 1; g.setLineDash([4, 6]); for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, h * i / 4); g.lineTo(w, h * i / 4); g.stroke(); } g.setLineDash([]);
   const cols = [hex(css("--a")), hex(css("--b")), hex(css("--warn")), hex(css("--ok"))];
-  [0, 1, 2, 3].forEach((k) => show[k] && line(g, w, h, HIST.map((p) => k === 3 ? p[4] * 4 : p[k + 1]), cols[k], 100, k === 0));
+  [0, 1, 2, 3].forEach((k) => show[k] && line(g, w, h, HIST.map((p) => k === 3 ? p[4] * 4 : p[k + 1]), k === 2 ? "#e0533f" : cols[k], 100, k === 0));
+  if (show[4]) { const nm = Math.max(1, ...HIST.map((p) => (p[5] || 0) + (p[6] || 0))); line(g, w, h, HIST.map((p) => ((p[5] || 0) + (p[6] || 0)) / nm * 60), "#7c3aed", 100, false); }
+  drawNet();
+}
+function drawNet() {
+  const c = $("#cNet"); if (!c) return; const f = fit(c); if (!f) return; const [g, w, h] = f; g.clearRect(0, 0, w, h);
+  const pts = HIST.slice(-200); const m = Math.max(0.5, ...pts.map((p) => Math.max(p[5] || 0, p[6] || 0)));
+  g.strokeStyle = css("--line"); g.setLineDash([4, 6]); for (let i = 1; i < 3; i++) { g.beginPath(); g.moveTo(0, h * i / 3); g.lineTo(w, h * i / 3); g.stroke(); } g.setLineDash([]);
+  line(g, w, h, pts.map((p) => (p[5] || 0) / m * 100), "#7c3aed", 100, true); line(g, w, h, pts.map((p) => (p[6] || 0) / m * 100), "#38a5f5", 100, false);
 }
 function drawSide() { const c = $("#sdSpark"); const f = fit(c); if (!f) return; const [g, w, h] = f; g.clearRect(0, 0, w, h); line(g, w, h, HIST.slice(-60).map((p) => p[1]), hex(css("--a")), 100, true); }
 setInterval(async () => { if (!$("#v-cockpit").classList.contains("on")) { try { HIST = (await local("/history?s=180")).points || []; } catch (e) { /* */ } drawSide(); } }, 6000);
@@ -523,7 +544,7 @@ function vNewer(a, b) { const x = vt(a), y = vt(b); for (let i = 0; i < 3; i++) 
 async function loadUpdates() {
   const au = S.appUpd || {}, wu = { cur: S.appVer || S.ver || "", latest: au.latest || "", state: au.state || "" };
   try {
-    const d = await mini("/api/updates"); const newer = d.app_latest && vNewer(d.app_latest, d.app), ll = d.llama_latest && d.llama && d.llama_latest !== d.llama;
+    const d = await mini("/api/updates"); const newer = d.app_latest && vNewer(d.app_latest, d.app); S.updLatest = newer ? d.app_latest : ""; const ll = d.llama_latest && d.llama && d.llama_latest !== d.llama;
     const html = `<span>Mini-PC (Studio)<br><span class="v">${esc(d.app)}${newer ? " → " + esc(d.app_latest) : ""}</span></span>${newer ? '<button class="btn sm pri" data-up="app">Aktualisieren</button>' : '<span class="tag ok">aktuell</span>'}
       <span>KI-Laufzeit (llama.cpp)<br><span class="v">${esc(d.llama || "–")}${ll ? " → " + esc(d.llama_latest) : ""}</span></span>${ll ? '<button class="btn sm pri" data-up="all">Aktualisieren</button>' : '<span class="tag ok">aktuell</span>'}
       <span>Ubuntu-Pakete<br><span class="v">${d.apt == null ? "unbekannt" : d.apt === 0 ? "keine offen" : d.apt + " verfügbar"}</span></span>${d.apt ? '<button class="btn sm" data-up="all">Installieren</button>' : '<span class="tag ok">aktuell</span>'}
@@ -644,3 +665,49 @@ window.playHide = () => {
   await poll(); loadModels(true); setInterval(poll, 2500);
   $("#input").focus();
 })();
+
+// ---------------------------------------------------------------- Cockpit: Warteschlange, Sensor, Konsole
+$$("dialog.bdlg [data-close]").forEach((b) => b.onclick = () => b.closest("dialog").close());
+let qF = "all";
+function hm(t) { return t ? new Date(t * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : ""; }
+function renderQueue() {
+  const j = S.job || {}, q = j.queue || [], h = (j.history || []).slice().reverse();
+  $("#qSum").textContent = (j.running ? "1 läuft" : "nichts läuft") + " · " + q.length + " warten";
+  let html = "";
+  if (j.running && (qF === "all" || qF === "run")) html += `<div class="qi"><span class="st">läuft</span><div><b>${esc(j.name)}</b><small>${esc(j.text || "")} · ${j.percent} %</small><div class="blocks" id="qRunBlocks"></div></div><div class="acts"><button class="btn sm danger" data-q="cancel_running">Abbrechen</button></div></div>`;
+  if (qF === "all" || qF === "wait") html += q.map((x, i) => `<div class="qi"><span class="st">Platz ${i + 1}</span><div><b>${esc(x.name)}</b><small>wartet seit ${hm(x.added)}</small></div><div class="acts">${i ? `<button class="btn sm" data-q="up" data-id="${x.id}" title="nach vorne">↑</button>` : ""}<button class="btn sm" data-q="now" data-id="${x.id}">Jetzt</button><button class="btn sm" data-q="cancel" data-id="${x.id}" title="abbrechen">✕</button></div></div>`).join("");
+  if (qF === "all" || qF === "done") html += h.map((x) => `<div class="qi done"><span class="st ${x.ok ? "ok" : "err"}">${x.ok ? "fertig" : x.error === "abgebrochen" ? "abgebrochen" : "Fehler"}</span><div><b>${esc(x.name)}</b><small>${hm(x.start)} – ${hm(x.end)}${x.ok || x.error === "abgebrochen" ? "" : " · " + esc(x.error)}</small></div><span></span></div>`).join("");
+  $("#qList").innerHTML = html || '<span class="muted">Hier ist gerade nichts.</span>';
+  const rb = $("#qRunBlocks"); if (rb) blocks(rb, j.percent);
+  $$("#qList [data-q]").forEach((b) => b.onclick = async () => {
+    if (b.dataset.q === "cancel_running" && !(await ask("Laufende Aufgabe abbrechen?", "Abbrechen", true))) return;
+    try { const r = await mini("/api/jobs/queue", { action: b.dataset.q, id: b.dataset.id ? +b.dataset.id : null }); S.job = r.job; renderQueue(); } catch (e) { toast(e.message); }
+  });
+}
+$("#taskCard").onclick = () => { renderQueue(); $("#qDlg").showModal(); };
+$$("#qFilter button").forEach((b) => b.onclick = () => { $$("#qFilter button").forEach((x) => x.classList.toggle("on", x === b)); qF = b.dataset.f; renderQueue(); });
+$("#qClear").onclick = async () => { if (!(await ask("Alle wartenden Aufgaben abbrechen?", "Alle abbrechen", true))) return; try { const r = await mini("/api/jobs/queue", { action: "clear" }); S.job = r.job; renderQueue(); } catch (e) { toast(e.message); } };
+$("#sensorSel").onchange = async (e) => { try { await mini("/api/sensor", { id: e.target.value }); toast("Temperatur-Sensor gewechselt."); } catch (er) { toast(er.message); } };
+
+let conPw = "", conHist = [], conIdx = 0;
+function conOut(html) { const t = $("#term"); t.insertAdjacentHTML("beforeend", html); t.scrollTop = t.scrollHeight; }
+async function conRun(cmd) {
+  if (!cmd) return;
+  if (!conPw) { conPw = await askPw(); if (!conPw) return; }
+  conHist.push(cmd); conIdx = conHist.length;
+  conOut(`<div><span class="pr">${esc((S.st && S.st.host) || "butchies-ki")}:~#</span> ${esc(cmd)}</div>`);
+  try { const r = await mini("/api/console/exec", { cmd, password: conPw }); conOut(`<div class="${r.code ? "er" : ""}">${esc(r.out || (r.code ? "(Fehlercode " + r.code + ")" : "✓ erledigt"))}</div>`); }
+  catch (e) { if (/Passwort/.test(e.message)) conPw = ""; conOut(`<div class="er">${esc(e.message)}</div>`); }
+}
+function askPw() {
+  return new Promise((res) => {
+    const d = document.createElement("dialog"); d.className = "bdlg"; d.style.width = "min(360px,90vw)";
+    d.innerHTML = '<div class="dlg-h"><h2>Passwort</h2></div><p class="muted" style="font-size:13px">Die Konsole kann alles auf dem Mini-PC ändern. Bitte bestätige mit deinem Passwort.</p><form method="dialog"><input type="password" class="inp" style="width:100%" autofocus><div class="dlg-f"><span style="flex:1"></span><button type="button" class="btn" data-no>Abbrechen</button><button class="btn pri" value="ok">Öffnen</button></div></form>';
+    document.body.appendChild(d); d.querySelector("[data-no]").onclick = () => d.close("no"); d.showModal();
+    d.onclose = () => { const v = d.returnValue === "ok" ? d.querySelector("input").value : ""; d.remove(); res(v); };
+  });
+}
+$("#conBtn").onclick = () => { $("#conHost").textContent = ((S.st && S.st.host) || "butchies-ki") + " · " + ((S.st && S.st.ip) || S.cfg.ip || ""); $("#cDlg").showModal(); $("#conIn").focus(); };
+$("#conForm").onsubmit = (e) => { e.preventDefault(); const v = $("#conIn").value.trim(); $("#conIn").value = ""; conRun(v); };
+$("#conIn").onkeydown = (e) => { if (e.key === "ArrowUp" && conIdx > 0) { conIdx--; e.target.value = conHist[conIdx]; e.preventDefault(); } if (e.key === "ArrowDown") { conIdx = Math.min(conHist.length, conIdx + 1); e.target.value = conHist[conIdx] || ""; e.preventDefault(); } };
+$$("#conQuick [data-c]").forEach((b) => b.onclick = () => conRun(b.dataset.c));

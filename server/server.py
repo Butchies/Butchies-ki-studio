@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -618,18 +618,90 @@ def cpu_percent():
     return round(100 * (1 - (idle - prev[0]) / (total - prev[1])))
 
 
-def cpu_temp():
+SENSOR_NAMES = {"k10temp": "Prozessor", "zenpower": "Prozessor", "coretemp": "Prozessor", "nvme": "SSD (NVMe)",
+                "amdgpu": "Grafik (iGPU)", "acpitz": "Mainboard (ACPI)", "iwlwifi_1": "WLAN"}
+
+
+def temp_sensors():
+    """Alle Temperatur-Fühler: [{id, name, value}] – id z. B. 'k10temp/Tctl'."""
+    out = []
     base = "/sys/class/hwmon"
     try:
-        for h in os.listdir(base):
-            name = read_file(os.path.join(base, h, "name"))
-            if name in ("k10temp", "zenpower", "coretemp"):
-                t = read_file(os.path.join(base, h, "temp1_input"))
-                if t:
-                    return round(int(t) / 1000)
+        for h in sorted(os.listdir(base)):
+            hn = read_file(os.path.join(base, h, "name"))
+            for f in sorted(os.listdir(os.path.join(base, h))):
+                m = re.fullmatch(r"temp(\d+)_input", f)
+                if not m:
+                    continue
+                raw = read_file(os.path.join(base, h, f))
+                try:
+                    val = round(int(raw) / 1000)
+                except ValueError:
+                    continue
+                if val <= 0 or val > 125:
+                    continue
+                label = read_file(os.path.join(base, h, "temp%s_label" % m.group(1))) or ("temp" + m.group(1))
+                out.append({"id": "%s/%s" % (hn, label), "name": "%s (%s %s)" % (SENSOR_NAMES.get(hn, hn), hn, label),
+                            "value": val})
     except OSError:
         pass
-    return None
+    return out
+
+
+def cpu_temp():
+    """Gewählter Fühler; sonst Prozessor-Kerne (Tccd1), dann Tctl – nie mehr das falsche acpitz."""
+    sensors = temp_sensors()
+    want = CONFIG.get("temp_sensor")
+    for pick in ([want] if want else []) + ["k10temp/Tccd1", "zenpower/Tccd1", "k10temp/Tctl", "zenpower/Tdie",
+                                              "coretemp/Package id 0"]:
+        for s_ in sensors:
+            if s_["id"] == pick:
+                return s_["value"]
+    cpu = [s_ for s_ in sensors if s_["id"].split("/")[0] in ("k10temp", "zenpower", "coretemp")]
+    return cpu[0]["value"] if cpu else None
+
+
+def cpu_label():
+    """Lesbarer Prozessorname – auch für Vorserien-Chips (\"AMD Eng Sample: 100-000000…\")."""
+    if CONFIG.get("cpu_label"):
+        return CONFIG["cpu_label"]
+    raw = cpu_name()
+    if "Eng Sample" not in raw:
+        return re.sub(r"\s+with Radeon Graphics|\s+\d+-Core Processor", "", raw).strip()
+    info = read_file("/proc/cpuinfo")
+    fam = re.search(r"^cpu family\s*:\s*(\d+)", info, re.M)
+    mod = re.search(r"^model\s*:\s*(\d+)", info, re.M)
+    cores = len(set(re.findall(r"^core id\s*:\s*(\d+)", info, re.M)))
+    if fam and mod and fam.group(1) == "25" and mod.group(1) == "80" and cores == 8:
+        return "AMD Ryzen 9 5900HX (ES)"     # Cezanne, 8 Kerne – Vorserie
+    return "AMD Ryzen (Vorserie, %d Kerne)" % cores if cores else "AMD Ryzen (Vorserie)"
+
+
+_NET_LAST = {}
+
+
+def net_rate():
+    """Empfangen/Senden in Bytes pro Sekunde und heute gesamt für die Hauptschnittstelle."""
+    iface = main_interface()
+    if not iface:
+        return {}
+    for line in read_file("/proc/net/dev").splitlines():
+        if line.strip().startswith(iface + ":"):
+            v = line.split(":", 1)[1].split()
+            rx, tx, now = int(v[0]), int(v[8]), time.time()
+            last = _NET_LAST.get(iface)
+            _NET_LAST[iface] = (rx, tx, now)
+            day = time.strftime("%Y-%m-%d")
+            base = _NET_LAST.get("day")
+            if not base or base[0] != day or base[1] > rx:
+                _NET_LAST["day"] = base = (day, rx, tx)
+            if not last or now - last[2] < 0.5:
+                return {"rx": 0, "tx": 0, "today": rx - base[1] + tx - base[2], "iface": iface}
+            dt = now - last[2]
+            return {"rx": max(0, (rx - last[0]) / dt), "tx": max(0, (tx - last[1]) / dt),
+                    "today": rx - base[1] + tx - base[2], "iface": iface,
+                    "speed": read_file("/sys/class/net/%s/speed" % iface)}
+    return {}
 
 
 def meminfo():
@@ -744,7 +816,13 @@ def enable_wol():
 # Hintergrund-Aufgaben (Downloads, Updates) mit Fortschritt in Prozent
 # ---------------------------------------------------------------------------
 
+class JobCancelled(Exception):
+    pass
+
+
 class Job:
+    """Eine Aufgabe läuft, weitere warten in der Warteschlange (abbrechen, vorziehen, „Jetzt“)."""
+
     def __init__(self):
         self.lock = threading.Lock()
         self.running = False
@@ -753,15 +831,24 @@ class Job:
         self.text = ""
         self.error = ""
         self.done_at = 0
+        self.started = 0
+        self.cancel = False
+        self.queue = []      # [{"id", "name", "fn", "args", "added"}]
+        self.history = []    # zuletzt fertige Aufgaben
+        self._seq = 0
         self._last_logged = -5
 
     def snapshot(self):
         return {
             "running": self.running, "name": self.name, "percent": self.percent,
             "text": self.text, "error": self.error, "done_at": self.done_at,
+            "queue": [{"id": q["id"], "name": q["name"], "added": q["added"]} for q in self.queue],
+            "history": self.history[-15:],
         }
 
     def progress(self, percent, text=None):
+        if self.cancel:
+            raise JobCancelled("abgebrochen")
         self.percent = max(0, min(100, int(percent)))
         if text is not None:
             self.text = text
@@ -773,25 +860,64 @@ class Job:
             log("[%s] %3d %%  %s  %s" % (bar, step, self.name, self.text))
 
     def start(self, name, fn, *args):
+        """Startet sofort oder reiht in die Warteschlange ein. False nur, wenn dieselbe Aufgabe schon ansteht."""
         with self.lock:
             if self.running:
-                return False
-            self.running, self.name, self.percent = True, name, 0
-            self.text, self.error, self._last_logged = "Startet …", "", -5
-        threading.Thread(target=self._run, args=(fn, args), daemon=True).start()
+                if name == self.name or any(q["name"] == name for q in self.queue):
+                    return False
+                self._seq += 1
+                self.queue.append({"id": self._seq, "name": name, "fn": fn, "args": args, "added": time.time()})
+                log("Aufgabe wartet: %s (Platz %d)" % (name, len(self.queue)))
+                return True
+            self._begin(name, fn, args)
         return True
+
+    def _begin(self, name, fn, args):
+        self.running, self.name, self.percent, self.cancel = True, name, 0, False
+        self.text, self.error, self._last_logged, self.started = "Startet …", "", -5, time.time()
+        threading.Thread(target=self._run, args=(fn, args), daemon=True).start()
+
+    def queue_action(self, action, qid=None):
+        with self.lock:
+            if action == "cancel_running":
+                if self.running:
+                    self.cancel = True
+                return True
+            if action == "clear":
+                self.queue.clear()
+                return True
+            idx = next((i for i, q in enumerate(self.queue) if q["id"] == qid), None)
+            if idx is None:
+                return False
+            if action == "cancel":
+                self.queue.pop(idx)
+            elif action == "up" and idx > 0:
+                self.queue[idx - 1], self.queue[idx] = self.queue[idx], self.queue[idx - 1]
+            elif action == "now":
+                self.queue.insert(0, self.queue.pop(idx))
+            return True
 
     def _run(self, fn, args):
         try:
             fn(*args)
             self.progress(100, "Fertig")
+        except JobCancelled:
+            self.error = "abgebrochen"
+            log("Aufgabe abgebrochen: %s" % self.name)
         except Exception as e:  # noqa: BLE001 – alles anzeigen
             self.error = str(e)
             log("FEHLER bei %s: %s" % (self.name, e))
         finally:
-            self.running = False
             self.done_at = time.time()
+            self.history.append({"name": self.name, "ok": not self.error, "error": self.error,
+                                 "start": self.started, "end": self.done_at})
+            del self.history[:-30]
             ACTIVITY.touch()
+            with self.lock:
+                self.running = False
+                if self.queue:
+                    q = self.queue.pop(0)
+                    self._begin(q["name"], q["fn"], q["args"])
 
 
 JOB = Job()
@@ -2616,9 +2742,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({
                 "ok": True,
                 "host": socket.gethostname(),
-                "cpu_name": cpu_name(),
+                "cpu_name": cpu_label(),
+                "cpu_cores": os.cpu_count(),
                 "cpu": cpu_percent(),
                 "temp": cpu_temp(),
+                "temp_sensor": CONFIG.get("temp_sensor") or "",
+                "sensors": temp_sensors(),
+                "net": net_rate(),
                 "mem_total": total, "mem_used": total - avail,
                 "disk_total": du.total, "disk_used": du.used,
                 "uptime": float(read_file("/proc/uptime", "0").split()[0] or 0),
@@ -2816,7 +2946,7 @@ class Handler(BaseHTTPRequestHandler):
             m = catalog_entry(mid)
             ok = JOB.start("Modell laden: " + m["name"], download_model, mid, 0, 100, bool(data.get("activate")),
                            data.get("variant"))
-            return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+            return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
         if path == "/api/models/activate":
             fn = os.path.basename(str(data.get("file", "")))
             if not os.path.exists(os.path.join(MODEL_DIR, fn)):
@@ -2881,7 +3011,7 @@ class Handler(BaseHTTPRequestHandler):
             if backend not in ("cpu", "vulkan"):
                 return self.error("CPU oder Vulkan auswählen.")
             ok = JOB.start("Bildlaufzeit installieren", install_images, backend)
-            return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+            return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
         if path == "/api/settings/web-search":
             key = data.get("key", "")
             if not isinstance(key, str) or len(key) > 255 or any(ord(c) < 33 or ord(c) > 126 for c in key.strip()):
@@ -2961,34 +3091,58 @@ class Handler(BaseHTTPRequestHandler):
                                   200 if ok else 409)
         if path == "/api/updates/run":
             ok = JOB.start("Updates", update_all, bool(data.get("llama", True)))
-            return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+            return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
         if path == "/api/updates/check":
             threading.Thread(target=check_updates, daemon=True).start()
             return self.send_json({"ok": True})
         if path == "/api/app/update":
             ok = JOB.start("Butchies KI Studio aktualisieren", update_app)
-            return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+            return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
         if path == "/api/updates/auto":
             CONFIG["auto_update"] = bool(data.get("on", True))
             save_config(CONFIG)
             return self.send_json({"ok": True, "auto_update": CONFIG["auto_update"]})
+        if path == "/api/jobs/queue":
+            ok = JOB.queue_action(str(data.get("action", "")), data.get("id"))
+            return self.send_json({"ok": ok, "job": JOB.snapshot()})
+        if path == "/api/sensor":
+            CONFIG["temp_sensor"] = str(data.get("id", ""))[:80]
+            save_config(CONFIG)
+            return self.send_json({"ok": True, "temp": cpu_temp()})
+        if path == "/api/console/exec":
+            # Konsole im Cockpit: nur mit Passwort, jeder Befehl landet im Protokoll
+            if not check_password(str(data.get("password", ""))):
+                return self.error("Passwort falsch", 403)
+            cmd = str(data.get("cmd", "")).strip()
+            if not cmd:
+                return self.send_json({"ok": True, "code": 0, "out": ""})
+            log("Konsole: %s" % cmd[:200])
+            if DRYRUN:
+                return self.send_json({"ok": True, "code": 0, "out": "[Testmodus] " + cmd})
+            try:
+                p = subprocess.run(["/bin/bash", "-lc", cmd], capture_output=True, text=True, timeout=120,
+                                   cwd=str(data.get("cwd") or "/root"), env=dict(os.environ, TERM="dumb", LANG="C.UTF-8"))
+                out = (p.stdout + p.stderr)[-60000:]
+                return self.send_json({"ok": True, "code": p.returncode, "out": out})
+            except subprocess.TimeoutExpired:
+                return self.send_json({"ok": True, "code": 124, "out": "Abgebrochen: länger als 2 Minuten."})
         if path == "/api/app/rollback":
             ok = JOB.start("Vorherige Version wiederherstellen", rollback_app)
-            return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+            return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
         if path == "/api/models/custom":
             url = str(data.get("url", ""))
             if not parse_hf_url(url):
                 return self.error("Bitte einen Hugging-Face-Link zu einer .gguf-Datei einfügen "
                                   "(…huggingface.co/<name>/<repo>/resolve/main/<datei>.gguf)")
             ok = JOB.start("Eigenes Modell laden", download_custom, url)
-            return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+            return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
         if path == "/api/ext/install":
             eid = str(data.get("id", ""))
             if eid not in INSTALLERS:
                 return self.error("Diese Erweiterung gibt es (noch) nicht")
             name = next(e["name"] for e in EXTENSIONS if e["id"] == eid)
             ok = JOB.start("Erweiterung installieren: " + name, INSTALLERS[eid])
-            return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+            return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
         if path == "/api/ext/remove":
             eid = str(data.get("id", ""))
             if eid not in INSTALLERS:
@@ -2996,7 +3150,7 @@ class Handler(BaseHTTPRequestHandler):
             if eid in ("rea", "music"):
                 with JOB.lock:
                     if JOB.running:
-                        return self.error("Es läuft schon eine Aufgabe", 409)
+                        return self.error("Diese Aufgabe läuft schon oder wartet bereits", 409)
                     uninstall_ext(eid)
             else:
                 uninstall_ext(eid)
@@ -3014,7 +3168,7 @@ class Handler(BaseHTTPRequestHandler):
                 duration = 120
             lang = str(data.get("language", "de"))[:5]
             ok = JOB.start("Song: " + caption[:40], render_song, secrets.token_hex(12), caption, lyrics, duration, lang)
-            return self.send_json({"ok": ok, "error": "" if ok else "Es läuft schon eine Aufgabe"})
+            return self.send_json({"ok": ok, "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
         if path == "/api/music/delete":
             sid = str(data.get("id", ""))
             if not re.fullmatch(r"[a-f0-9]{24}", sid):
@@ -3059,7 +3213,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.error("Bild-Engine in den Einstellungen einrichten.")
             ok = JOB.start("Bild erzeugen", *job_args)
-            return self.send_json({"ok": ok, "file": name if ok else "", "error": "" if ok else "Es läuft schon eine Aufgabe"})
+            return self.send_json({"ok": ok, "file": name if ok else "", "error": "" if ok else "Diese Aufgabe läuft schon oder wartet bereits"})
         if path == "/api/images/delete":
             fn = os.path.basename(str(data.get("file", "")))
             fp = os.path.join(IMAGE_DIR, fn)

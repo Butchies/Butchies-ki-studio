@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.6.3'
+VERSION = '0.6.4'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -165,8 +165,9 @@ def sample_from(st):
     mem = (st.get('mem_used') or 0) / max(1, st.get('mem_total') or 1) * 100
     llama = st.get('llama') or {}
     busy = (st.get('idle_seconds') or 99) < 10 and llama.get('state') == 'bereit'
+    net = st.get('net') or {}
     return [round(time.time()), round(st.get('cpu') or 0, 1), round(mem, 1), st.get('temp') or 0,
-            (llama.get('tps') or 0) if busy else 0]
+            (llama.get('tps') or 0) if busy else 0, round((net.get('rx') or 0) / 1e6, 2), round((net.get('tx') or 0) / 1e6, 2)]
 
 
 def poll_loop(on_change=None):
