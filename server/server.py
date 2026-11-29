@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.12"
+VERSION = "0.7.13"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2985,7 +2985,11 @@ def update_app():
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
     arch = os.path.join(tmp, "app.zip")
-    req = urllib.request.Request("https://api.github.com/repos/%s/zipball/%s" % (repo, ref), headers=github_headers())
+    if CONFIG.get("github_token"):
+        url = "https://api.github.com/repos/%s/zipball/%s" % (repo, ref)
+    else:      # öffentliches Repo: direkter Download ohne GitHub-API (die liefert ohne Anmeldung schnell „rate limit exceeded“)
+        url = "https://codeload.github.com/%s/zip/refs/heads/%s" % (repo, ref)
+    req = urllib.request.Request(url, headers=github_headers())
     with urllib.request.urlopen(req, timeout=120) as r, open(arch, "wb") as f:
         shutil.copyfileobj(r, f)
     JOB.progress(40, "Entpacke …")
