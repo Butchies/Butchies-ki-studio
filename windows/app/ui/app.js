@@ -722,18 +722,18 @@ $("#muGo").onclick = async () => {
   }
   body.caption = modelCaption(body.caption, body.gender);
   const eng = $("#muEngine") ? $("#muEngine").value : "ace";
-  if (eng === "yue") {   // YuE kennt keine eigenen Felder für Tempo/Tonart/Takt: als Stil-Tags mitgeben
-    const tg = []; if (body.bpm) tg.push(body.bpm + " BPM"); if (body.key) tg.push(body.key); if (body.timesig) tg.push(body.timesig + "/4 time");
-    if (tg.length) body.caption = (body.caption + ", " + tg.join(", ")).slice(0, 1000);
-    // YuE2 kennt keinen Ausschluss-Prompt: ausgeschlossene Stile werden stattdessen aus den Stil-Tags entfernt
+  if (eng === "yue") {   // Suno-Style 1:1 ins YuE2-Format: Sprache zuerst, Tempo/Takt zuletzt, Ausschluss als „no …“-Tags
+    const LN = { de: "German", en: "English", es: "Spanish", fr: "French", ja: "Japanese", ko: "Korean", zh: "Mandarin", it: "Italian", pt: "Portuguese", ru: "Russian" };
+    let tags = body.caption.split(",").map((x) => x.trim()).filter(Boolean);
     const ex = String(body.exclude || "").toLowerCase().split(/[,;]+/).map((x) => x.trim()).filter((x) => x.length > 1);
-    if (ex.length) {
-      const keep = body.caption.split(",").map((t) => t.trim()).filter((t) => t && !ex.some((x) => t.toLowerCase().includes(x)));
-      if (keep.length) body.caption = keep.join(", ");
-      $("#muMsg").textContent = "Ausgeschlossen (aus den Stil-Tags entfernt): " + ex.join(", ");
-    }
+    if (ex.length) tags = tags.filter((t) => !ex.some((x) => t.toLowerCase().includes(x)));     // zuerst ausgeschlossene Stile entfernen …
+    const ln = LN[body.language || "de"]; if (ln && !tags.some((t) => t.toLowerCase() === ln.toLowerCase())) tags.unshift(ln);
+    if (!body.instrumental && !tags.some((t) => /vocal|voice|singer/i.test(t))) tags.push(body.gender === "m" ? "male vocal" : "female vocal");
+    ex.forEach((x) => tags.push("no " + x));                                                     // … und zusätzlich als Verbot mitgeben
+    if (body.timesig) tags.push(body.timesig + "/4"); if (body.bpm) tags.push(body.bpm + " BPM");
+    body.caption = tags.join(", ").slice(0, 1000);
+    if (ex.length) $("#muMsg").textContent = "Ausgeschlossen: " + ex.join(", ");
   }
-  if (eng === "yue" && !(NATIVE() && S.yue_ready)) { $("#muMsg").textContent = "YuE2 ist noch nicht eingerichtet: Einstellungen → Grafikkarte-Helfer → „Musik mit Gesang (YuE2)“ → Einrichten."; return; }
   const pcMusic = eng === "yue" || NATIVE() && S.cfg.gpu_music !== false && S.music_ready && !body.ref && !body.exclude && (body.weird === undefined || body.weird === 50) && (body.influence === undefined || body.influence === 50);
   if (pcMusic) {
     $("#muGo").disabled = true;
@@ -1161,7 +1161,7 @@ $$("[data-lc]").forEach((b) => b.onclick = async () => { try { await navigator.c
 
 function muOpen(e) {
   try { localStorage.setItem("bks-mu-eng", e); } catch (er) { /* */ }
-  $("#muEngine").value = e; $("#muLanding").hidden = true; $("#muStudio").hidden = false; muRestore(e);
+  $("#muEngine").value = e; $("#muLanding").hidden = true; $("#muStudio").hidden = false; $("#muLen").max = e === "yue" ? 360 : 600; if (+$("#muLen").value > +$("#muLen").max) { $("#muLen").value = $("#muLen").max; $("#muLen").dispatchEvent(new Event("input")); } muRestore(e);
   $("#engName").textContent = e === "yue" ? "YuE2 – Studio" : "ACE-Step 1.5 – Studio";
   document.body.dataset.mu = e;
   $$("[data-aceonly]").forEach((x) => x.hidden = e === "yue");

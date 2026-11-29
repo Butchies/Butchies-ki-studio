@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.13"
+VERSION = "0.7.14"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2222,8 +2222,10 @@ def master_mp3(wav, out_mp3):
 
 
 YUE_RULES = ("Du bereitest Prompts für das Musikmodell YuE2 vor. Eingabe ist ein Prompt im Suno-Stil (Stilbeschreibung, oft mit BPM, Tonart, Länge). "
-             "YuE erwartet kommagetrennte englische Stil-Tags in dieser Reihenfolge: Genre, Stimmung, Instrumente, Geschlecht der Stimme (female vocal oder male vocal), Klangfarbe der Stimme (z. B. airy vocal, bright vocal, powerful vocal). "
-             "Höchstens 12 Tags, jeder Tag 1 bis 3 Wörter, keine ganzen Sätze, keine Widersprüche, keine Anweisungen. BPM, Tonart, Taktart und Länge gehören NICHT in die Tags, sondern in eigene Felder. "
+             "YuE2 erwartet englische, kommagetrennte Stil-Tags in dieser Reihenfolge: Genre, Stimme (female vocal oder male vocal, dazu Klangfarbe wie airy vocal, bright vocal, warm lead vocal, powerful vocal), "
+             "Instrumente (konkret und hörbar, z. B. fingerpicked acoustic guitar, analog bass, brushed drums), Stimmung, Produktion. "
+             "Wichtigstes zuerst. Konkrete hörbare Begriffe, keine Geschichte, keine Künstlernamen, keine widersprüchlichen Genres, keine ganzen Sätze, höchstens 14 Tags, jeder Tag 1 bis 4 Wörter. "
+             "Einen Ausschluss schreibst du als Tag, z. B. no guitar. Sprache, BPM, Tonart, Taktart und Länge gehören NICHT in die Tags, sondern in eigene Felder. "
              "Antworte ausschließlich mit JSON: {\"caption\": \"tag1, tag2, ...\", \"bpm\": Zahl oder null, \"key\": \"z. B. D Minor\" oder \"\", \"timesig\": 2|3|4|6 oder null, \"duration\": Sekunden oder null, "
              "\"language\": \"de|en|…\" oder null, \"instrumental\": true|false}. Erfinde nichts, was nicht im Prompt steht.")
 

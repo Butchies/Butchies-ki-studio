@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.32'
+VERSION = '0.8.33'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -638,11 +638,16 @@ def yue_setup():
 
 
 def yue_lyrics(text):
-    """Suno-Abschnitts-Tags in das Format von YuE2 bringen. YuE2 kennt [intro] [verse] [chorus] [bridge] [outro]; ein rein instrumentaler Teil
-    (Break, Solo, Drop, Interlude …) wird dort als Abschnitt ohne Textzeilen geschrieben. Ohne Outro findet YuE2 oft kein Ende, deshalb wird eines ergänzt."""
-    mp = {'intro': 'intro', 'verse': 'verse', 'prechorus': 'verse', 'pre': 'verse', 'chorus': 'chorus', 'hook': 'chorus', 'postchorus': 'chorus',
-          'bridge': 'bridge', 'outro': 'outro', 'end': 'outro', 'ending': 'outro'}
-    inst = ('instrumental', 'interlude', 'break', 'solo', 'drop', 'build', 'buildup', 'breakdown', 'inst', 'instrument', 'guitar', 'piano', 'synth', 'theme')
+    """Suno-Liedtext 1:1 in das YuE2-Format umwandeln (nach den YuE2-Anleitungen):
+    - Abschnitts-Tags: [intro] [verse] [chorus] [bridge] [interlude] [outro]; Suno-Zusätze wie „- anthemic“ oder „1“ fallen weg
+    - ein Abschnitt OHNE Textzeilen ist ein instrumentaler Teil (Break, Solo, Drop … werden zu einem leeren [interlude])
+    - kein Text im Intro (sonst [verse]); Wiederholungen wie „(x2)“ oder ein leeres [Chorus] werden ausgeschrieben
+    - Regieanweisungen wie „(pause)“ werden entfernt (sonst würden sie gesungen); Abschnitte mit mehr als 8 Zeilen werden geteilt (ca. 30 s je Abschnitt)
+    - am Ende steht immer ein [outro], sonst findet YuE2 oft kein Ende"""
+    mp = {'intro': 'intro', 'verse': 'verse', 'prechorus': 'verse', 'pre': 'verse', 'chorus': 'chorus', 'hook': 'chorus', 'postchorus': 'chorus', 'final': 'chorus',
+          'refrain': 'chorus', 'strophe': 'verse', 'bridge': 'bridge', 'outro': 'outro', 'end': 'outro', 'ending': 'outro', 'interlude': 'interlude'}
+    inst = ('instrumental', 'break', 'solo', 'drop', 'build', 'buildup', 'breakdown', 'inst', 'instrument', 'guitar', 'piano', 'synth', 'theme', 'riser', 'transition')
+    direction = re.compile(r'\b(pause|key change|fade|beat|instrumental|whisper|spoken|silence|applause|sfx|drop|build|solo|riser|music|synth|guitar|piano|drums?)\b', re.I)
     secs = []                       # [Tag, Zeilen, instrumental?]
     for line in str(text or '').replace('\r', '').split('\n'):
         m = re.match(r'^\s*\[([^\]]*)\]\s*$', line)
@@ -651,7 +656,7 @@ def yue_lyrics(text):
             if word in mp:
                 secs.append([mp[word], [], False])
             elif word in inst:
-                secs.append(['bridge', [], True])
+                secs.append(['interlude', [], True])
             else:
                 secs.append(['verse', [], False])
             continue
@@ -659,18 +664,57 @@ def yue_lyrics(text):
             if not line.strip():
                 continue
             secs.append(['verse', [], False])
-        if not secs[-1][2] and line.strip():
-            secs[-1][1].append(line.strip())
+        ln = line.strip()
+        if not ln or secs[-1][2]:
+            continue
+        pm = re.match(r'^\((.*)\)$', ln)
+        if pm and direction.search(pm.group(1)):          # Regieanweisung in Klammern
+            continue
+        mult = re.search(r'\s*[\(\[]?\s*(?:x|×)\s*(\d)\s*[\)\]]?\s*$', ln, re.I)
+        if mult:
+            ln, k = ln[:mult.start()].rstrip(), max(1, min(4, int(mult.group(1))))
+        else:
+            k = 1
+        secs[-1][1].extend([ln] * k)
     if not secs:
         return ''
+    # Intro mit Text ist instabil: als verse schreiben
+    for sec in secs:
+        if sec[0] == 'intro' and sec[1]:
+            sec[0] = 'verse'
+    # leere Wiederholungen ([Chorus] ohne Zeilen) ausschreiben – nur für verse/chorus/bridge, die schon einmal mit Text da waren
+    seen = {}
+    for sec in secs:
+        if sec[0] in ('verse', 'chorus', 'bridge'):
+            if sec[1]:
+                seen[sec[0]] = list(sec[1])
+            elif sec[0] in seen:
+                sec[1] = list(seen[sec[0]])
     for i, sec in enumerate(secs):
-        if sec[2]:                  # wortloser Teil: am Anfang als intro, am Ende als outro, sonst als leere bridge
-            sec[0] = 'intro' if i == 0 else 'outro' if i == len(secs) - 1 else 'bridge'
-    if not any(x[0] == 'outro' for x in secs):
-        chorus = next((x[1] for x in reversed(secs) if x[0] == 'chorus' and x[1]), None)
-        if chorus:
-            secs.append(['outro', chorus[-2:], False])
-    return '\n\n'.join('[%s]\n%s' % (t, '\n'.join(l)) if l else '[%s]' % t for t, l, _ in secs)
+        if sec[2]:                  # wortloser Teil: am Anfang intro, am Ende outro, sonst interlude
+            sec[0] = 'intro' if i == 0 else 'outro' if i == len(secs) - 1 else 'interlude'
+    # lange Abschnitte teilen (ca. 30 s Gesang je Abschnitt)
+    out = []
+    for t, l, ins in secs:
+        if len(l) > 8:
+            n = -(-len(l) // 6)
+            size = -(-len(l) // n)
+            for k in range(0, len(l), size):
+                out.append([t, l[k:k + size], ins])
+        else:
+            out.append([t, l, ins])
+    if not any(x[0] == 'outro' for x in out):
+        chorus = next((x[1] for x in reversed(out) if x[0] == 'chorus' and x[1]), None)
+        out.append(['outro', chorus[-2:] if chorus else [], False])
+    return '\n\n'.join('[%s]\n%s' % (t, '\n'.join(l)) if l else '[%s]' % t for t, l, _ in out)
+
+
+def yue_need_seconds(lyrics):
+    """Grobe Länge, die YuE2 für diese Abschnitte braucht (ca. 30 s je Abschnitt mit Text, 15 s je wortlosem Abschnitt)."""
+    total = 0
+    for block in re.split(r'\n\s*\n', str(lyrics or '').strip()):
+        total += 30 if len([x for x in block.split('\n')[1:] if x.strip()]) else 15
+    return total
 
 
 def yue_song(caption, lyrics, duration, language, opts):
@@ -683,7 +727,11 @@ def yue_song(caption, lyrics, duration, language, opts):
     t0 = time.time()
     try:
         with tempfile.TemporaryDirectory(prefix='yue-', dir=str(YUE_DIR)) as work:
-            req = {'style': caption, 'lyrics': '[Instrumental]' if opts.get('instrumental') else yue_lyrics(lyrics), 'duration': float(duration),
+            ylyr = '[Instrumental]' if opts.get('instrumental') else yue_lyrics(lyrics)
+            dur = float(duration)
+            if not opts.get('instrumental'):         # reicht die Länge nicht für alle Abschnitte, wird das Ende abgeschnitten – deshalb mindestens so lang wie nötig
+                dur = float(min(360, max(dur, yue_need_seconds(ylyr))))
+            req = {'style': caption, 'lyrics': ylyr, 'duration': dur,
                    'cot': 'full', 'output_format': 'wav24', 'peak_clip': 10}
             if opts.get('seed') not in (None, '', 0):
                 req['seed'] = int(opts['seed'])
@@ -1289,7 +1337,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {'ok': False, 'error': 'YuE2 ist noch nicht eingerichtet (Einstellungen → Grafikkarte-Helfer)'})
             o = data.get('opts') or {}
             return self._send(200, {'ok': run_gjob('Song (YuE2)', yue_song, str(data.get('caption', ''))[:1000], str(data.get('lyrics', ''))[:5000],
-                                                   max(10, min(600, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
+                                                   max(10, min(360, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
         if path == '/local/music_song':
             if not music_ready():
                 return self._send(400, {'ok': False, 'error': 'Musik auf der Grafikkarte ist nicht eingerichtet'})
