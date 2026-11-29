@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.41'
+VERSION = '0.8.42'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -33,7 +33,7 @@ DEFAULTS = {
     'theme': 'himmel', 'anim_start': True, 'anim_end': True, 'seasons': True, 'fontsize': 'normal',
     'start_page': 'chat', 'close_to_tray': True, 'sidebar': 'open', 'notify': True,
     'levels': {}, 'tools': {'web': False, 'images': True, 'rea': False},
-    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_gb': 6, 'yue_where': 'pc', 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
+    'power_ct': 32, 'gpu_images': True, 'gpu_music': True, 'gpu_q8': False, 'gpu_code': False, 'gpu_pause_games': True, 'gpu_device': 'auto', 'yue_gb': 6, 'yue_where': 'pc', 'img_model': 'sd', 'screen': -1, 'fast_on': False, 'use_fast': False, 'fast_key': '',
     'auto_update': True,
 }
 PUBLIC_KEYS = [k for k in DEFAULTS if k != 'cookie']
@@ -259,7 +259,7 @@ def local_state():
             'needs_password': STATE.get('needs_password', False), 'error': STATE['error'],
             'waking': time.time() - STATE['waking'] < 120, 'status': st,
             'config': {k: CFG.get(k) for k in PUBLIC_KEYS}, 'events': list(EVENTS)[:20],
-            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'fast': fast_state(), 'music_ready': music_ready(), 'yue_ready': yue_ready(), 'gjob': dict(GJOB),
+            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'flux_ready': flux_ready(), 'fast': fast_state(), 'music_ready': music_ready(), 'yue_ready': yue_ready(), 'gjob': dict(GJOB),
         }
 
 
@@ -335,12 +335,42 @@ def sd_exe():
 
 
 def sd_model():
-    hits = list(GPU_DIR.glob('*.safetensors')) if GPU_DIR.exists() else []
+    hits = [h for h in GPU_DIR.glob('*.safetensors') if 'taesd' not in h.name.lower()] if GPU_DIR.exists() else []
     return hits[0] if hits else None
 
 
+FLUX_DIR = GPU_DIR / 'flux'
+FLUX_FILES = [
+    ('flux-2-klein-4b-Q4_K.gguf', 'https://huggingface.co/adithya-balaji/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q4_K.gguf'),
+    ('flux2-vae.safetensors', 'https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors'),
+    ('Qwen3-4B-Q4_K_M.gguf', 'https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf'),
+]
+
+
+def flux_ready():
+    return bool(sd_exe() and all((FLUX_DIR / n).exists() for n, _ in FLUX_FILES))
+
+
+def use_flux():
+    return CFG.get('img_model') == 'flux' and flux_ready()
+
+
+def img_model_args():
+    """Modell-Parameter für sd-cli / sd-server: FLUX.2 klein (Diffusion + VAE + Qwen3) oder SD Turbo."""
+    if use_flux():
+        return ['--diffusion-model', str(FLUX_DIR / FLUX_FILES[0][0]), '--vae', str(FLUX_DIR / FLUX_FILES[1][0]), '--llm', str(FLUX_DIR / FLUX_FILES[2][0]),
+                '--offload-to-cpu', '--vae-tiling', '--sampling-method', 'euler', '--diffusion-fa']
+    a = ['-m', str(sd_model()), '--diffusion-fa']
+    if CFG.get('gpu_q8'):
+        a += ['--type', 'q8_0']
+    taesd = GPU_DIR / 'taesd.safetensors'
+    if taesd.exists():
+        a += ['--taesd', str(taesd)]
+    return a
+
+
 def gpu_ready():
-    return bool(sd_exe() and sd_model())
+    return bool(sd_exe() and (sd_model() or flux_ready()))
 
 
 def http_get_text(url):
@@ -376,7 +406,7 @@ def find_asset(repo, ok):
     return None
 
 
-def gpu_setup():
+def gpu_setup(with_model=True):
     """stable-diffusion.cpp (Vulkan, läuft auf AMD/NVIDIA/Intel) + SD-Turbo-Modell auf diesen PC holen."""
     import zipfile
     GPU_DIR.mkdir(parents=True, exist_ok=True)
@@ -396,6 +426,8 @@ def gpu_setup():
     z.unlink()
     if not sd_exe():
         raise RuntimeError('sd-cli.exe nicht im Paket gefunden')
+    if not with_model:
+        return
     gjob(13, 'Suche Bildmodell (SD Turbo) …')
     info = http_get_json('https://huggingface.co/api/models/stabilityai/sd-turbo')
     names = [x.get('rfilename', '') for x in info.get('siblings', [])]
@@ -412,6 +444,19 @@ def gpu_setup():
     except Exception:  # noqa: BLE001  – optional, ohne ihn geht es nur etwas langsamer
         pass
     gjob(100, 'Fertig – Bilder entstehen jetzt auf deiner Grafikkarte')
+
+
+def flux_setup():
+    """FLUX.2 klein 4B (Q4_K) + VAE + Qwen3-4B holen; stable-diffusion.cpp wird dafür auf die neueste Version gebracht."""
+    FLUX_DIR.mkdir(parents=True, exist_ok=True)
+    gpu_setup(with_model=False)
+    n = len(FLUX_FILES)
+    for i, (fn, url) in enumerate(FLUX_FILES):
+        dest = FLUX_DIR / fn
+        if not dest.exists():
+            fetch(url, dest, 14 + 85 * i / n, 14 + 85 * (i + 1) / n, 'FLUX.2 klein: ' + fn)
+    update_config(img_model='flux')
+    gjob(100, 'Fertig – FLUX.2 klein ist jetzt das Bildmodell')
 
 
 # ---------------------------------------------------------------- Schnell-KI (gpt-oss-20b auf dieser Grafikkarte, für den ganzen Haushalt)
@@ -997,16 +1042,13 @@ def sd_server_image(prompt, width, height, steps, out, idx):
         return False
     try:
         p = SDSRV.get('proc')
-        key = (idx, bool(CFG.get('gpu_q8')))
+        key = (idx, bool(CFG.get('gpu_q8')), use_flux())
         if not p or p.poll() is not None or SDSRV['dev'] != key:
             sd_server_stop()
             env = dict(os.environ)
             if idx is not None:
                 env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
-            cmd = [str(exe), '-m', str(sd_model()), '--diffusion-fa'] + (['--type', 'q8_0'] if CFG.get('gpu_q8') else []) + [ '--listen-port', str(SDSRV['port']), '--listen-ip', '127.0.0.1']
-            taesd = GPU_DIR / 'taesd.safetensors'
-            if taesd.exists():
-                cmd += ['--taesd', str(taesd)]
+            cmd = [str(exe)] + img_model_args() + ['--listen-port', str(SDSRV['port']), '--listen-ip', '127.0.0.1']
             SDSRV['proc'] = subprocess.Popen(cmd, cwd=str(exe.parent), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                              creationflags=0x08000000 if os.name == 'nt' else 0)
             SDSRV['dev'] = key
@@ -1040,6 +1082,8 @@ def gpu_image(prompt, width=512, height=512, steps=4):
     exe = sd_exe()
     if game_running():
         raise RuntimeError('Ein Spiel läuft im Vollbild – die Grafikkarte pausiert. Das Bild kann der Mini-PC malen.')
+    if use_flux() and width <= 512 and height <= 512:
+        width, height = width * 3 // 2 // 64 * 64, height * 3 // 2 // 64 * 64      # FLUX kann mehr als SD Turbo: 768 statt 512
     gjob(5, 'Grafikkarte malt …')
     env = dict(os.environ)
     idx = gpu_device_index()
@@ -1049,12 +1093,11 @@ def gpu_image(prompt, width=512, height=512, steps=4):
     if sd_server_image(prompt, width, height, steps, out, idx):
         gjob(100, 'Fertig in %.1f s (Bild-Server)' % (time.time() - t0))
         return name
-    taesd = GPU_DIR / 'taesd.safetensors'
-    attempts = [['--taesd', str(taesd)] if taesd.exists() else [], []] if taesd.exists() else [[]]
+    attempts = [[]]
     tail = []
     for extra in attempts:
-        p = subprocess.Popen([str(exe), '-m', str(sd_model()), '-p', prompt, '-W', str(width), '-H', str(height),
-                              '--steps', str(steps), '--cfg-scale', '1.0', '--diffusion-fa'] + (['--type', 'q8_0'] if CFG.get('gpu_q8') else []) + extra + ['-o', str(out)], cwd=str(exe.parent), env=env,
+        p = subprocess.Popen([str(exe)] + img_model_args() + ['-p', prompt, '-W', str(width), '-H', str(height),
+                              '--steps', str(steps), '--cfg-scale', '1.0'] + extra + ['-o', str(out)], cwd=str(exe.parent), env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=0x08000000 if os.name == 'nt' else 0)
         tail = []
         for line in p.stdout:
@@ -1385,6 +1428,8 @@ class Handler(BaseHTTPRequestHandler):
                 save_chats(data.get('chats') or [])
                 return self._send(200, {'ok': True})
             return self._send(200, {'ok': True, 'chats': load_chats()})
+        if path == '/local/flux_setup':
+            return self._send(200, {'ok': run_gjob('FLUX.2 klein einrichten', flux_setup)})
         if path == '/local/gpu_setup':
             return self._send(200, {'ok': run_gjob('Grafikkarte einrichten', gpu_setup)})
         if path == '/local/fast_setup':

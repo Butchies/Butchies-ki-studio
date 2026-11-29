@@ -57,7 +57,7 @@ let lastSt = 0;
 async function poll() {
   try {
     const d = await local("/state");
-    S.gpuReady = d.gpu_ready; S.gjob = d.gjob; renderGpu();
+    S.gpuReady = d.gpu_ready; S.fluxReady = d.flux_ready; S.gjob = d.gjob; renderGpu();
     S.appUpd = d.app_update || S.appUpd; updBanner();
     S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.fast = d.fast; S.music_ready = d.music_ready; S.yue_ready = d.yue_ready; S.ver = d.version; S.appVer = d.app_version; S.appUpd = d.app_update || {};
     if (d.online && d.logged_in === false) showGate(d.needs_password ? "setup" : "login");
@@ -518,6 +518,7 @@ function renderGpu() {
   const g0 = (S.gpus || []).find((x) => x.dedicated);
   $("#gpuTag").textContent = S.gpuReady ? "bereit" : g0 ? "nicht eingerichtet" : "keine Grafikkarte";
   $("#gpuTag").className = "tag " + (S.gpuReady ? "ok" : "warn");
+  { const fb = $("#fluxSetup"); if (fb) { fb.hidden = !!S.fluxReady || !!g.running; const im = $("#imgModel"); if (im && im.value === "flux" && !S.fluxReady) $("#imgSub").textContent = "FLUX.2 ist noch nicht geladen – erst „FLUX.2 einrichten“ drücken, bis dahin malt SD Turbo."; } }
   $("#gpuSetup").hidden = !!S.gpuReady || !!g.running; $("#gpuSetup").textContent = "Einrichten (ca. 3 GB)";
   box.hidden = !(g.running || g.error) || g.name === "Bild";
   $("#gpuJobName").textContent = g.error ? "Fehler: " + g.error : g.name; $("#gpuJobPct").textContent = g.running ? g.percent + " %" : ""; $("#gpuJobText").textContent = g.text || ""; blocks($("#gpuJobBlocks"), g.percent || 0);
@@ -525,13 +526,14 @@ function renderGpu() {
 $("#fastSetup").onclick = async () => { try { await local("/fast_setup", {}); toast("Schnell-KI wird geladen (ca. 12 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 $("#yueSetup").onclick = async () => { try { await local("/yue_setup", {}); toast("YuE2 wird geladen (ca. 4,5 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 $("#musSetup").onclick = async () => { try { await local("/music_setup", {}); toast("Musik wird geladen (ca. 6 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
+$("#fluxSetup").onclick = async () => { try { await local("/flux_setup", {}); toast("FLUX.2 klein wird geladen (ca. 6 GB) – Fortschritt in den Einstellungen."); poll(); } catch (e) { toast(e.message); } };
 $("#gpuSetup").onclick = async () => { try { await local("/gpu_setup", {}); toast("Grafikkarte wird eingerichtet – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 async function makeImage(prompt) {
   let c = curChat();
   if (!c) { c = { id: uid(), title: "Bild: " + prompt.slice(0, 40), created: Date.now(), messages: [] }; S.chats.unshift(c); S.cur = c.id; }
   c.messages.push({ role: "user", content: "Bild: " + prompt, display: "🖼 " + prompt });
   const useGpu = S.gpuReady && S.cfg.gpu_images !== false;
-  const m = { role: "assistant", content: "", steps: [{ k: "img", t: useGpu ? "Deine Grafikkarte malt …" : "Der Mini-PC malt …" }], streaming: true, model: useGpu ? "SD Turbo · Grafikkarte" : "SD Turbo · Mini-PC" };
+  const m = { role: "assistant", content: "", steps: [{ k: "img", t: useGpu ? "Deine Grafikkarte malt …" : "Der Mini-PC malt …" }], streaming: true, model: useGpu ? ((S.cfg.img_model === "flux" && S.fluxReady ? "FLUX.2 klein" : "SD Turbo") + " · Grafikkarte") : "SD Turbo · Mini-PC" };
   c.messages.push(m); renderRecent(); renderChat(); setBusy(true);
   const t0 = Date.now();
   try {
