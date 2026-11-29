@@ -350,6 +350,8 @@ Remove-Item (Join-Path $env:APPDATA "ButchiesKI") -Recurse -Force
   # laufende alte Version sauber beenden (neue Programme kennen --quit), sonst hart
   if (Test-Path $appExe) { try { Start-Process -FilePath $appExe -ArgumentList "--quit" -Wait -WindowStyle Hidden -ErrorAction Stop } catch {} }
   Get-Process -Name "Butchies-KI-Studio" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  # alle Hilfsprogramme aus dem Programmordner (KI, Musik, Bilder) mit beenden
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -like ($sync.Home + "\*") -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -match 'Butchies-KI\.ps1' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

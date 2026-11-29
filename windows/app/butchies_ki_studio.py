@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.39'
+VERSION = '0.8.40'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -547,7 +547,54 @@ def fast_loop():
             pass
 
 
+JOB_H = [None]
+
+
+def kill_children_with_me():
+    """Windows-Job: alle Hilfsprogramme (KI, Musik, Bilder) enden automatisch mit dem Programm – auch bei Absturz/Update."""
+    if os.name != 'nt':
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.windll.kernel32
+        k.CreateJobObjectW.restype = wintypes.HANDLE
+        h = k.CreateJobObjectW(None, None)
+
+        class BASIC(ctypes.Structure):
+            _fields_ = [('a', ctypes.c_int64), ('b', ctypes.c_int64), ('LimitFlags', wintypes.DWORD), ('c', ctypes.c_size_t), ('d', ctypes.c_size_t),
+                        ('e', wintypes.DWORD), ('f', ctypes.c_size_t), ('g', wintypes.DWORD), ('h', wintypes.DWORD)]
+
+        class IOC(ctypes.Structure):
+            _fields_ = [('x%d' % i, ctypes.c_uint64) for i in range(6)]
+
+        class EXT(ctypes.Structure):
+            _fields_ = [('Basic', BASIC), ('Io', IOC), ('p', ctypes.c_size_t), ('j', ctypes.c_size_t), ('pm', ctypes.c_size_t), ('jm', ctypes.c_size_t)]
+
+        info = EXT()
+        info.Basic.LimitFlags = 0x2000          # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        k.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info))
+        k.AssignProcessToJobObject(h, k.GetCurrentProcess())
+        JOB_H[0] = h
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def kill_helpers():
+    """Alle Programme aus dem Programmordner (KI-Server, yue/ace/sd) hart beenden."""
+    if os.name != 'nt':
+        return
+    import subprocess
+    try:
+        ps = ("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -like '%s*' -and $_.ProcessId -ne %d } "
+              "| ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" % (str(HOME).replace("'", "''"), os.getpid()))
+        subprocess.run(['powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], timeout=15, creationflags=0x08000000)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def hard_exit():
+    kill_helpers()
     sd_server_stop()
     try:
         p = FAST['proc']
@@ -2179,6 +2226,7 @@ def main():
     if '--quit' in args:
         sys.exit(quit_running())
     show = '--show' in args
+    kill_children_with_me()
     if '--no-window' not in args and other_instance('show' if show else 'flyout'):
         return
     port = start_server(port)
