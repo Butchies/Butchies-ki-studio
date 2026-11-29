@@ -668,3 +668,7 @@ img.gen{cursor:zoom-in}
 dialog.lib{width:min(980px,96vw)}.libbar{height:8px;border-radius:6px;background:var(--soft,#0001);overflow:hidden;margin:6px 0 10px}.libfill{height:100%;background:var(--a,#2b7cff);width:0}
 .libgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-height:64vh;overflow:auto}.libgrid .it{position:relative;cursor:pointer;border-radius:10px;overflow:hidden;background:var(--soft,#0001);aspect-ratio:1}.libgrid img{width:100%;height:100%;object-fit:cover;display:block}
 .libgrid .it b{position:absolute;right:6px;top:4px;color:#fc3;text-shadow:0 1px 2px #000}.libgrid .it span{position:absolute;left:0;right:0;bottom:0;padding:3px 6px;font-size:11px;color:#fff;background:linear-gradient(transparent,#000a);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+h4.sub{margin:18px 0 4px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--a,#2b7cff)}
+
+.imgbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 4px;font-size:13px}.imgbar select{padding:4px 8px;border-radius:10px;border:1px solid var(--line,#0002);background:var(--card,#fff);color:var(--text)}

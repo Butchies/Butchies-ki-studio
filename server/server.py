@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.17"
+VERSION = "0.7.18"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2497,7 +2497,7 @@ def render_song(sid, caption, lyrics, duration, language, opts=None):
         if ref:
             extra_args += ["--ref-audio", ref]
         env = dict(os.environ, OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))
-        if CONFIG.get("backend", "vulkan") == "cpu":      # Einstellung "Prozessor" gilt auch für die Musik
+        if CONFIG.get("backend", "vulkan") == "cpu" or o.get("cpu"):      # Einstellung "Prozessor" (oder Test nur mit dem Prozessor)
             env["GGML_VK_VISIBLE_DEVICES"] = "-1"
         logf = os.path.join(DATA_DIR, "musik.log")
         steps = [(5, 45, "Plane Melodie und Text …", ace_bin("ace-lm"), req),
@@ -4389,7 +4389,7 @@ class Handler(BaseHTTPRequestHandler):
                     "influence": data.get("influence"), "exclude": str(data.get("exclude", ""))[:300],
                     "title": (str(data.get("title", "")).strip() or song_title(caption, lyrics))[:80], "instrumental": bool(data.get("instrumental")),
                     "bpm": data.get("bpm"), "key": str(data.get("key", ""))[:12], "timesig": data.get("timesig"),
-                    "seed": data.get("seed")}
+                    "seed": data.get("seed"), "cpu": bool(data.get("cpu"))}
             ok = True
             if use_yue:
                 duration = min(360, duration)

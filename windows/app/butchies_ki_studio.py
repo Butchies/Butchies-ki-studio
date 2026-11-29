@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.45'
+VERSION = '0.8.46'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -259,7 +259,7 @@ def local_state():
             'needs_password': STATE.get('needs_password', False), 'error': STATE['error'],
             'waking': time.time() - STATE['waking'] < 120, 'status': st,
             'config': {k: CFG.get(k) for k in PUBLIC_KEYS}, 'events': list(EVENTS)[:20],
-            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'flux_ready': flux_ready(), 'zimage_ready': zimage_ready(), 'fast': fast_state(), 'music_ready': music_ready(), 'yue_ready': yue_ready(), 'gjob': dict(GJOB),
+            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'flux_ready': flux_ready(), 'zimage_ready': zimage_ready(), 'img_files': {'flux': [bool((FLUX_DIR / n).exists()) for n, _ in FLUX_FILES], 'zimage': [bool((ZIMG_DIR / n).exists()) for n, _ in ZIMG_FILES], 'exe': bool(sd_exe())}, 'fast': fast_state(), 'music_ready': music_ready(), 'yue_ready': yue_ready(), 'gjob': dict(GJOB),
         }
 
 
@@ -963,6 +963,8 @@ def music_song(caption, lyrics, duration, language, opts):
             idx = int(opts['device']) if str(opts.get('device', '')).isdigit() else gpu_device_index()
             if idx is not None:
                 env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
+            if str(opts.get('device', '')) == 'cpu':          # Test nur mit dem Prozessor
+                env['GGML_VK_VISIBLE_DEVICES'] = '-1'
             steps = [(5, 40, 'Plane Melodie und Text …', 'ace-lm', r0), (40, 90, 'Singe und spiele den Song ein …', 'ace-synth', os.path.join(work, 'request0.json'))]
             for a, b, label, exe, rq in steps:
                 gjob(a, label)

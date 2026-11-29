@@ -57,7 +57,7 @@ let lastSt = 0;
 async function poll() {
   try {
     const d = await local("/state");
-    S.gpuReady = d.gpu_ready; S.fluxReady = d.flux_ready; S.zimgReady = d.zimage_ready; S.gjob = d.gjob; renderGpu();
+    S.gpuReady = d.gpu_ready; S.imgFiles = d.img_files; S.fluxReady = d.flux_ready; S.zimgReady = d.zimage_ready; S.gjob = d.gjob; renderGpu();
     S.appUpd = d.app_update || S.appUpd; updBanner();
     S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.fast = d.fast; S.music_ready = d.music_ready; S.yue_ready = d.yue_ready; S.ver = d.version; S.appVer = d.app_version; S.appUpd = d.app_update || {};
     if (d.online && d.logged_in === false) showGate(d.needs_password ? "setup" : "login");
@@ -512,7 +512,7 @@ async function loadExt() {
 
 // ---------------------------------------------------------------- Bilder (Grafikkarte oder Mini-PC)
 let imgMode = false;
-$("#imgMode").onclick = () => { imgMode = !imgMode; $("#imgMode").classList.toggle("on", imgMode); $("#input").placeholder = imgMode ? "Beschreibe das Bild – auf Deutsch, ich übersetze für das Bildmodell. Enter malt es …" : "Wie kann ich helfen? Bilder und Textdateien einfach hineinziehen …"; $("#input").focus(); };
+$("#imgMode").onclick = () => { imgMode = !imgMode; $("#imgMode").classList.toggle("on", imgMode); $("#imgBar").hidden = !imgMode; syncImgBar(); $("#input").placeholder = imgMode ? "Beschreibe das Bild – auf Deutsch, ich übersetze für das Bildmodell. Enter malt es …" : "Wie kann ich helfen? Bilder und Textdateien einfach hineinziehen …"; $("#input").focus(); };
 function renderGpu() {
   const g = S.gjob || {}; const box = $("#gpuJob"); if (!box) return;
   const g0 = (S.gpus || []).find((x) => x.dedicated);
@@ -535,14 +535,14 @@ async function makeImage(prompt0) {
   let c = curChat();
   if (!c) { c = { id: uid(), title: "Bild: " + prompt0.slice(0, 40), created: Date.now(), messages: [] }; S.chats.unshift(c); S.cur = c.id; }
   c.messages.push({ role: "user", content: "Bild: " + prompt0, display: "🖼 " + prompt0 });
-  const useGpu = S.gpuReady && S.cfg.gpu_images !== false;
+  const useGpu = S.gpuReady && S.cfg.gpu_images !== false && S.cfg.img_where !== "mini";
   const m = { role: "assistant", content: "", steps: [{ k: "img", t: useGpu ? "Deine Grafikkarte malt …" : "Der Mini-PC malt …" }], streaming: true, model: useGpu ? ((S.cfg.img_model === "flux" && S.fluxReady ? "FLUX.2 klein" : S.cfg.img_model === "zimage" && S.zimgReady ? "Z-Image Turbo" : "SD Turbo") + " · Grafikkarte") : "SD Turbo · Mini-PC" };
   c.messages.push(m); renderRecent(); renderChat(); setBusy(true);
   const t0 = Date.now();
   try {
     let url, gpuErr = "";
     if (useGpu) {
-      try { await local("/gpu_image", { prompt }); } catch (e) { gpuErr = e.message; }
+      try { const sz = +S.cfg.img_size || 0; await local("/gpu_image", Object.assign({ prompt }, sz ? { width: sz, height: sz } : {})); } catch (e) { gpuErr = e.message; }
       if (!gpuErr) for (;;) { await new Promise((r) => setTimeout(r, 700)); const d = await local("/state"); const g = d.gjob; m.steps[0].t = "Deine Grafikkarte malt … " + (g.percent || 0) + " %"; renderChat(true); if (!g.running) { if (g.error) { gpuErr = g.error; break; } m.gpuInfo = g.text; url = "/local/bild/" + g.result + "?t=" + TOKEN; break; } }
       if (gpuErr && !/Spiel/.test(gpuErr)) throw new Error(gpuErr);
       if (gpuErr) { m.model = "SD Turbo · Mini-PC (Spiel läuft)"; m.steps[0].t = "Spiel läuft – der Mini-PC malt …"; }
@@ -867,7 +867,7 @@ $("#tokText").oninput = tokCount; $("#perMonth").oninput = renderCmp; $("#ct").o
 $("#tokLast").onclick = () => { if (S.lastAnswer) { $("#cOut").textContent = Math.max(1, Math.round(S.lastAnswer.length / 4.2)); renderCmp(); } else toast("Noch keine Antwort in diesem Programmstart."); };
 
 // ---------------------------------------------------------------- Einstellungen
-function openSet(sec) { $("#setDlg").showModal(); showSec(sec || "allg"); fillSettings(); }
+function openSet(sec) { $("#setDlg").showModal(); showSec(sec || "allg"); fillSettings(); try { loadMiniBackend(); syncImgBar(); renderImgStatus(); } catch (e) { /* */ } }
 function showSec(sec) { $$(".set nav .snav").forEach((b) => b.classList.toggle("on", b.dataset.s === sec)); $$(".set section").forEach((x) => x.classList.toggle("on", x.id === "s-" + sec)); if (sec === "konto") loadDevices(); if (sec === "upd") loadUpdates(true); if (sec === "tools") loadTools(); if (sec === "opt") { optScan("mini"); optScan("pc"); } if (sec === "log") loadLogs(); if (sec === "mem") loadMem(); }
 $$(".set nav .snav").forEach((b) => b.onclick = () => showSec(b.dataset.s));
 $("#openSettings").onclick = () => openSet("allg"); $("#designBtn").onclick = () => openSet("design"); $("#setDone").onclick = () => $("#setDlg").close();
@@ -1230,43 +1230,6 @@ function renderMuRun() {
 }
 setInterval(renderMuRun, 1000);
 
-// Geschwindigkeitstest: kurzer 15-s-Song auf der eigenen Grafikkarte und auf dem Mini-PC, danach werden die Test-Songs gelöscht
-$("#spdGo").onclick = async () => {
-  const btn = $("#spdGo"), out = $("#spdRes"), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  if (!NATIVE() || !S.music_ready) { toast("Erst Musik auf der Grafikkarte einrichten."); return; }
-  btn.disabled = true; out.hidden = false; const res = { pcs: [] };
-  const body = { caption: "instrumental electronic beat, 120 BPM", lyrics: "[Instrumental]", duration: 15, language: "de" };
-  let devs = []; try { devs = (await local("/vk_list")).devs || []; } catch (e) { /* */ }
-  if (!devs.length) devs = [{ index: null, name: "Standard-Grafikkarte" }];
-  const total = devs.length + 1;
-  for (let k = 0; k < devs.length; k++) {
-    const d = devs[k], label = d.name + (d.uma ? " (Prozessor-Grafik)" : ""); const r = { name: label };
-    try {
-      out.textContent = `Test ${k + 1}/${total}: ${label} rechnet 15 Sekunden Musik …`; const t0 = Date.now();
-      await local("/music_song", Object.assign({}, body, { opts: { instrumental: true, title: "__Speedtest", device: d.index } }));
-      for (;;) { await sleep(1000); const g = (await local("/state")).gjob; out.textContent = `Test ${k + 1}/${total} (${label}): ` + Math.round((Date.now() - t0) / 1000) + " s · " + (g.percent || 0) + " %"; if (!g.running) { if (g.error) throw new Error(g.error); break; } }
-      r.t = (Date.now() - t0) / 1000;
-    } catch (e) { r.err = e.message; }
-    res.pcs.push(r);
-  }
-  try {
-    out.textContent = `Test ${total}/${total}: der Mini-PC rechnet 15 Sekunden Musik …`; const t1 = Date.now();
-    await mini("/api/music/generate", Object.assign({}, body, { instrumental: true, title: "__Speedtest" }));
-    let seen = false;
-    for (let i = 0; i < 900; i++) { await sleep(2000); const j = (S.st && S.st.job) || {}; if (j.running) seen = true; out.textContent = `Test ${total}/${total} (Mini-PC): ` + Math.round((Date.now() - t1) / 1000) + " s · " + (j.running ? j.percent + " %" : "…"); if ((seen && !j.running) || (!seen && i > 20)) break; }
-    res.mini = (Date.now() - t1) / 1000;
-  } catch (e) { res.miniErr = e.message; }
-  try { const d = await mini("/api/music"); for (const x of (d.songs || [])) if (x.title === "__Speedtest") await mini("/api/music/delete", { id: x.id }); loadMusic(); } catch (e) { /* */ }
-  const f = (v) => v ? Math.round(v) + " s" : "–";
-  const rows = res.pcs.map((r) => `${esc(r.name)}: ${r.err ? "Fehler: " + esc(r.err) : f(r.t)}`);
-  rows.push(`Mini-PC: ${res.miniErr ? "Fehler: " + esc(res.miniErr) : f(res.mini)}`);
-  const ok = res.pcs.filter((r) => r.t).map((r) => ({ n: r.name, t: r.t })); if (res.mini) ok.push({ n: "Mini-PC", t: res.mini });
-  ok.sort((x, y) => x.t - y.t);
-  const verdict = ok.length > 1 ? `Am schnellsten: <b>${esc(ok[0].n)}</b>${ok[1].t / ok[0].t > 1.1 ? " (" + (ok[1].t / ok[0].t).toFixed(1).replace(".", ",") + "× schneller als " + esc(ok[1].n) + ")" : ""}.` : "";
-  out.innerHTML = `<b>Ergebnis (15 s Musik):</b><br>${rows.join("<br>")}<br>${verdict}<br><span style="font-size:12px">Hinweis: Die erste Messung enthält das Laden der Modelle; ein zweiter Lauf zeigt den Normalwert.</span>`;
-  btn.disabled = false;
-};
-
 // Musik-Studio: letzte Eingaben je Programm merken und beim nächsten Öffnen wiederherstellen
 const MU_F = ["muCaption", "muLyrics", "muTitle", "muBpm", "muKey", "muSig", "muSeed", "muWeird", "muInfl", "muGender", "muLen", "muExcl"];
 const muDone = {};
@@ -1371,3 +1334,76 @@ $("#libOpen").onclick = () => { loadLib(); $("#libDlg").showModal(); };
 $("#libFolder").onclick = async () => { try { const r = await local("/img_folder", {}); if (!r.ok) toast(r.error || "Ordner konnte nicht geöffnet werden"); } catch (e) { toast(e.message); } };
 document.addEventListener("click", (e) => { const im = e.target.closest && e.target.closest("img.gen"); if (im) openImage(im.src); });
 $$("dialog.lbx [data-close], dialog.lib [data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
+
+
+// ---------------------------------------------------------------- Bild-Leiste im Chat, Mini-PC-Grafik, Status der Bildmodelle, Leistungstest
+function syncImgBar() {
+  const set = (id, v) => { const el = $("#" + id); if (el) el.value = v; };
+  set("ibModel", S.cfg.img_model || "sd"); set("ibSize", String(S.cfg.img_size || "auto")); set("ibWhere", S.cfg.img_where || "auto");
+}
+[["ibModel", "img_model"], ["ibSize", "img_size"], ["ibWhere", "img_where"]].forEach(([id, k]) => { $("#" + id).onchange = () => { saveCfg({ [k]: $("#" + id).value }); const m = { img_model: "imgModel", img_size: "imgSize", img_where: "imgWhere" }[k]; if ($("#" + m)) $("#" + m).value = $("#" + id).value; renderImgStatus(); }; });
+$("#ibLib").onclick = () => { loadLib(); $("#libDlg").showModal(); };
+function renderImgStatus() {
+  const f = (S.imgFiles || {}), ok = (a) => (a || []).every(Boolean), part = (a) => (a || []).filter(Boolean).length + " von " + (a || []).length + " Dateien";
+  const sel = $("#imgModel"); if (!sel) return;
+  const g = S.gjob || {}; const busy = g.running && /einrichten/i.test(g.name || "");
+  const names = ["Bildmodell", "Bildfilter (VAE)", "Textverstehen"];
+  const lines = [];
+  const state = (key, label, ready, setupBtn) => {
+    const a = f[key] || []; const sub = a.length ? names.map((n, i) => n + (a[i] ? " ✓" : " ✗")).join(" · ") : "";
+    lines.push(`${label}: ${ready ? "bereit ✓" : busy && g.name.includes(key === "flux" ? "FLUX" : "Z-Image") ? "wird geladen … " + (g.percent || 0) + " %" : a.some(Boolean) ? "unvollständig (" + part(a) + ") – " + sub : "noch nicht geladen"}`);
+    const b = $("#" + setupBtn); if (b) { b.hidden = ready; b.textContent = a.some(Boolean) ? "Fertig laden" : (key === "flux" ? "FLUX.2 einrichten" : "Z-Image einrichten"); b.disabled = !!busy; }
+  };
+  state("flux", "FLUX.2 klein", !!S.fluxReady, "fluxSetup"); state("zimage", "Z-Image Turbo", !!S.zimgReady, "zimgSetup");
+  let warn = ""; const m = S.cfg.img_model || "sd";
+  if ((m === "flux" && !S.fluxReady) || (m === "zimage" && !S.zimgReady)) warn = " ⚠ Das gewählte Modell ist noch nicht fertig – bis dahin malt SD Turbo.";
+  if (g.error && /einrichten/i.test(g.name || "")) warn += " ⚠ Fehler beim Laden: " + g.error;
+  $("#imgSub").textContent = "Neue Modelle laden einmalig ca. 6 GB. " + lines.join(" · ") + warn;
+  Array.from(sel.options).forEach((o) => { const ready = o.value === "sd" || (o.value === "flux" && S.fluxReady) || (o.value === "zimage" && S.zimgReady); o.textContent = o.textContent.replace(/ \(nicht geladen\)$/, "") + (ready ? "" : " (nicht geladen)"); });
+}
+const _rg = renderGpu; renderGpu = function () { _rg(); try { S.imgFiles = S.imgFiles || {}; renderImgStatus(); } catch (e) { /* */ } };
+// Mini-PC: Grafik oder Prozessor
+async function loadMiniBackend() { try { const d = await mini("/api/settings"); const v = d && d.settings && d.settings.backend; if (v) $("#miniBackend").value = v; } catch (e) { /* */ } }
+$("#miniBackend").onchange = async () => {
+  const v = $("#miniBackend").value;
+  if (!confirm("Der Mini-PC wechselt auf " + (v === "cpu" ? "„nur Prozessor“" : "seine Grafik") + ". Dabei lädt er die KI-Laufzeit neu und ist einige Minuten beschäftigt. Weiter?")) { loadMiniBackend(); return; }
+  try { await mini("/api/settings", { backend: v }); toast("Mini-PC wechselt – Fortschritt im Cockpit unter „Aufgaben“."); } catch (e) { toast(e.message); loadMiniBackend(); }
+};
+document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest('[data-s="gpu"], a[href="#s-gpu"]')) loadMiniBackend(); });
+setTimeout(loadMiniBackend, 3000);
+
+// Leistungstest: 15 Sekunden Musik auf jedem Gerät (alle Grafikeinheiten + Prozessor des PCs, Grafik + Prozessor des Mini-PCs)
+$("#perfGo").onclick = async () => {
+  const btn = $("#perfGo"), out = $("#perfRes"), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (!NATIVE() || !S.music_ready) { toast("Erst Musik auf der Grafikkarte einrichten (Abschnitt 3 · Musik)."); return; }
+  btn.disabled = true; out.hidden = false;
+  const body = { caption: "instrumental electronic beat, 120 BPM", lyrics: "[Instrumental]", duration: 15, language: "de" };
+  let devs = []; try { devs = (await local("/vk_list")).devs || []; } catch (e) { /* */ }
+  const items = devs.map((d) => ({ label: "PC · " + d.name + (d.uma ? " (Prozessor-Grafik)" : ""), run: "pc", device: d.index }));
+  items.push({ label: "PC · Prozessor", run: "pc", device: "cpu" });
+  let mb = "vulkan"; try { mb = ((await mini("/api/settings")).settings || {}).backend || "vulkan"; } catch (e) { /* */ }
+  if (mb !== "cpu") items.push({ label: "Mini-PC · Grafik", run: "mini", cpu: false });
+  items.push({ label: "Mini-PC · Prozessor", run: "mini", cpu: true });
+  const res = [];
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k], t0 = Date.now(); const r = { label: it.label };
+    const show = (t) => (out.innerHTML = `<b>Test ${k + 1} von ${items.length}: ${esc(it.label)}</b> – ${t}<br>` + res.map((x) => `${esc(x.label)}: ${x.err ? "Fehler" : Math.round(x.t) + " s"}`).join("<br>"));
+    try {
+      if (it.run === "pc") {
+        await local("/music_song", Object.assign({}, body, { opts: { instrumental: true, title: "__Speedtest", device: it.device } }));
+        for (let i = 0; i < 1500; i++) { await sleep(1000); const g = (await local("/state")).gjob; show(Math.round((Date.now() - t0) / 1000) + " s · " + (g.percent || 0) + " %"); if (!g.running) { if (g.error) throw new Error(g.error); break; } }
+      } else {
+        await mini("/api/music/generate", Object.assign({}, body, { instrumental: true, title: "__Speedtest", cpu: it.cpu }));
+        let seen = false;
+        for (let i = 0; i < 1500; i++) { await sleep(2000); await poll(); const j = (S.st && S.st.job) || {}; if (j.running) seen = true; show(Math.round((Date.now() - t0) / 1000) + " s · " + (j.running ? j.percent + " %" : "…")); if ((seen && !j.running) || (!seen && i > 20)) break; }
+      }
+      r.t = (Date.now() - t0) / 1000;
+    } catch (e) { r.err = e.message; r.t = 1e9; }
+    res.push(r);
+  }
+  try { const d = await mini("/api/music"); for (const x of (d.songs || [])) if (x.title === "__Speedtest") await mini("/api/music/delete", { id: x.id }); loadMusic(); } catch (e) { /* */ }
+  const ok = res.filter((r) => !r.err).sort((a, b) => a.t - b.t); const f = (v) => (v >= 90 ? Math.floor(v / 60) + " min " + Math.round(v % 60) + " s" : Math.round(v) + " s");
+  out.innerHTML = "<b>Ergebnis (15 Sekunden Musik, kürzer = besser):</b><br>" + ok.map((r, i) => `${i === 0 ? "🏆 " : ""}${esc(r.label)}: <b>${f(r.t)}</b>${i ? " (" + (r.t / ok[0].t).toFixed(1).replace(".", ",") + "× langsamer)" : ""}`).join("<br>") + res.filter((r) => r.err).map((r) => `<br>${esc(r.label)}: Fehler – ${esc(String(r.err).slice(0, 120))}`).join("") +
+    (ok[0] ? `<br><br>Am schnellsten ist: <b>${esc(ok[0].label)}</b>.` : "") + '<br><span style="font-size:12px">Die erste Messung jedes Geräts enthält das Laden der Modelle; für den Normalwert den Test nochmal laufen lassen.</span>';
+  btn.disabled = false;
+};
