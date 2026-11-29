@@ -327,7 +327,8 @@
     <h2>Was willst du berechnen?</h2>
     <textarea id="tokText">Schreibe mir ein PowerShell-Skript, das einen USB-Stick prüft, formatiert und danach die Geschwindigkeit misst. Erkläre jeden Schritt.</textarea>
     <div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm" id="tokLast">Letzte Antwort übernehmen</button></div>
-    <div class="bigcount"><div><b id="cIn">0</b><small>Eingabe-Tokens</small></div><div><b id="cOut">900</b><small>Antwort (geschätzt)</small></div></div>
+    <div class="bigcount"><div><b id="cIn">0</b><small>Eingabe-Tokens</small></div><div><b id="cOut">900</b><small id="cOutL">Antwort (geschätzt)</small></div></div>
+    <div class="muted" id="tokInfo" style="font-size:12px;margin-top:6px"></div><div class="muted" id="tokLive" style="font-size:12px;margin-top:2px"></div>
     <div class="field">Wie oft pro Monat?<input id="perMonth" type="number" value="300"></div>
     <div class="field">Dein Strompreis (ct/kWh)<input id="ct" type="number" value="32"></div>
    </div>

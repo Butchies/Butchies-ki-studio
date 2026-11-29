@@ -461,6 +461,7 @@ async function send(text, again) {
           if (ch.reasoning_content) { if (!thinkStart) thinkStart = Date.now(); m.think += ch.reasoning_content; }
           if (ch.content) { if (thinkStart && !thinkEnd) thinkEnd = Date.now(); m.content += ch.content; }
         }
+        if (ch && (ch.content || ch.reasoning_content)) { m.live = (m.live || 0) + 1; if ($("#tokLive")) $("#tokLive").textContent = "Läuft: " + m.live + " Tokens erzeugt" + (S.ctxMax ? " · noch " + Math.max(0, S.ctxMax - m.live) + " bis zur Gedächtnis-Grenze" : ""); }
         if (d.usage) m.tokens = d.usage.completion_tokens;
         if (d.timings) m.tps = d.timings.predicted_per_second;
       }
@@ -479,7 +480,8 @@ async function send(text, again) {
     delete m.streaming; setBusy(false); S.ctrl = null; renderChat(true); saveChats();
     const pages = codeBlocks(m.content).filter((x) => /^(html|svg)$/i.test(x.lang) || /^\s*<!doctype html|^\s*<html|^\s*<svg/i.test(x.code));
     if (pages.length) openPreview(pages);
-    S.lastAnswer = m.content;
+    S.lastAnswer = m.content; S.lastTokens = m.tokens || m.live || 0;
+    if ($("#tokLive")) $("#tokLive").textContent = "Letzte Antwort: " + S.lastTokens + " Tokens";
   }
 }
 
@@ -881,9 +883,18 @@ function drawPie(L, r) { const c = $("#pie"), g = c.getContext("2d"); g.clearRec
   r.forEach((x, i) => { const a1 = a0 + x.month / tot * Math.PI * 2; g.beginPath(); g.arc(100, 100, 90, a0, a1); g.arc(100, 100, 56, a1, a0, true); g.closePath(); g.fillStyle = cols[i % 5]; g.fill(); a0 = a1; });
   g.fillStyle = css("--text"); g.font = "800 18px " + css("--fh"); g.textAlign = "center"; g.fillText(eur(tot), 100, 104); g.font = "12px " + css("--fb"); g.fillStyle = css("--muted"); g.fillText("alle zusammen", 100, 122);
   $("#pieLeg").innerHTML = L.map((a, i) => `<div style="display:flex;gap:8px;align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:${cols[i % 5]}"></i>${esc(a.n)}<b style="margin-left:auto">${eur(r[i].month)}</b></div>`).join(""); }
-function tokCount() { $("#cIn").textContent = Math.max(1, Math.round($("#tokText").value.length / 4.2)); renderCmp(); }
+let tokT = 0;
+function tokInfo(txt) { const e = $("#tokInfo"); if (e) e.textContent = txt; }
+function tokCount() {
+  const t = $("#tokText").value; $("#cIn").textContent = Math.max(1, Math.round(t.length / 4.2)); renderCmp();
+  clearTimeout(tokT); tokT = setTimeout(async () => {
+    try { const r = await mini("/api/tokenize", { text: t }); if (t !== $("#tokText").value) return; $("#cIn").textContent = r.tokens; S.ctxMax = r.ctx || S.ctxMax;
+      tokInfo((r.real ? "Echt gezählt (Tokenizer des Modells)" : "Geschätzt (KI ist aus)") + (S.ctxMax ? " · Gedächtnis: " + r.tokens + " von " + S.ctxMax + " belegt, " + Math.max(0, S.ctxMax - r.tokens) + " frei" : "")); renderCmp(); }
+    catch (e) { tokInfo("Geschätzt (Mini-PC nicht erreichbar)"); }
+  }, 350);
+}
 $("#tokText").oninput = tokCount; $("#perMonth").oninput = renderCmp; $("#ct").oninput = () => { saveCfg({ power_ct: +$("#ct").value || 32 }); renderCmp(); };
-$("#tokLast").onclick = () => { if (S.lastAnswer) { $("#cOut").textContent = Math.max(1, Math.round(S.lastAnswer.length / 4.2)); renderCmp(); } else toast("Noch keine Antwort in diesem Programmstart."); };
+$("#tokLast").onclick = () => { if (S.lastTokens) { $("#cOut").textContent = S.lastTokens; $("#cOutL").textContent = "Antwort (echt gezählt)"; renderCmp(); } else if (S.lastAnswer) { $("#cOut").textContent = Math.max(1, Math.round(S.lastAnswer.length / 4.2)); renderCmp(); } else toast("Noch keine Antwort in diesem Programmstart."); };
 
 // ---------------------------------------------------------------- Einstellungen
 function openSet(sec) { $("#setDlg").showModal(); showSec(sec || "allg"); fillSettings(); try { loadMiniBackend(); syncImgBar(); renderImgStatus(); } catch (e) { /* */ } }

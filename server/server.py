@@ -48,7 +48,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.26"
+VERSION = "0.7.27"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -4726,6 +4726,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "results": res})
         if path == "/api/images/translate":
             return self.send_json({"ok": True, "text": translate_image_prompt(data.get("text", ""), bool(data.get("edit")))})
+        if path == "/api/tokenize":
+            txt = str(data.get("text") or "")[:200000]
+            ctx = int(CONFIG.get("ctx") or 0)
+            if not DRYRUN and LLAMA.healthy():
+                try:
+                    conn = http.client.HTTPConnection("127.0.0.1", LLAMA.port, timeout=15)
+                    try:
+                        conn.request("POST", "/tokenize", body=json.dumps({"content": txt}), headers={"Content-Type": "application/json"})
+                        tk = json.loads(conn.getresponse().read()).get("tokens")
+                    finally:
+                        conn.close()
+                    if isinstance(tk, list):
+                        return self.send_json({"ok": True, "tokens": len(tk), "real": True, "ctx": ctx})
+                except Exception:  # noqa: BLE001
+                    pass
+            return self.send_json({"ok": True, "tokens": max(1, round(len(txt) / 4.2)), "real": False, "ctx": ctx})
         if path == "/api/songdb/save":
             e, over = songdb_save(data.get("entry") or {}, str(data.get("id") or "") or None)
             return self.send_json({"ok": True, "entry": e, "overwritten": over})
