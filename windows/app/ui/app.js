@@ -1482,12 +1482,13 @@ function renderImgStatus() {
 }
 const _rg = renderGpu; renderGpu = function () { _rg(); try { S.imgFiles = S.imgFiles || {}; renderImgStatus(); } catch (e) { /* */ } };
 // Mini-PC: Grafik oder Prozessor
-async function loadMiniBackend() { try { const d = await mini("/api/settings"); const v = d && d.settings && d.settings.backend; if (v) $("#miniBackend").value = v; } catch (e) { /* */ } }
+async function loadMiniBackend() { try { const d = await mini("/api/settings"); const v = d && d.settings && d.settings.backend; if (v) $("#miniBackend").value = v; $("#yueOrig").classList.toggle("on", !!(d && d.settings && d.settings.yue_original)); } catch (e) { /* */ } }
 $("#miniBackend").onchange = async () => {
   const v = $("#miniBackend").value;
   if (!confirm("Der Mini-PC wechselt auf " + (v === "cpu" ? "„nur Prozessor“" : "seine Grafik") + ". Dabei lädt er die KI-Laufzeit neu und ist einige Minuten beschäftigt. Weiter?")) { loadMiniBackend(); return; }
   try { await mini("/api/settings", { backend: v }); toast("Mini-PC wechselt – Fortschritt im Cockpit unter „Aufgaben“."); } catch (e) { toast(e.message); loadMiniBackend(); }
 };
+$("#yueOrig").onclick = async () => { const on = !$("#yueOrig").classList.contains("on"); $("#yueOrig").classList.toggle("on", on); try { await mini("/api/settings", { yue_original: on }); toast(on ? "Mini-PC: YuE2 im Originalzustand. Für den unveränderten Aufbau noch „Auf dem Mini-PC neu einrichten“." : "Originalzustand aus."); } catch (e) { toast(e.message); loadMiniBackend(); } };
 document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest('[data-s="gpu"], a[href="#s-gpu"]')) loadMiniBackend(); });
 setTimeout(loadMiniBackend, 3000);
 

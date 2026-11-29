@@ -48,7 +48,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.27"
+VERSION = "0.7.28"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -161,6 +161,7 @@ DEFAULT_CONFIG = {
     "sleep_enabled": True,
     "sleep_minutes": 5,
     "ctx": 16384,
+    "yue_original": False,  # YuE2 auf dem Mini-PC: Originalzustand (ohne Speichergrenze, Standardwerte)
     "gpu_layers": 0,
     "threads": 0,           # 0 = automatisch (physische Kerne)
     "backend": "vulkan",    # "vulkan" oder "cpu"
@@ -2255,6 +2256,8 @@ def install_yue():
         raise RuntimeError("git clone yue2.cpp fehlgeschlagen")
     bdir = os.path.join(src, "build")
     try:                                                   # Speichergrenze für den Zwischenspeicher (YUE_KV_GB) einbauen
+        if CONFIG.get("yue_original"):
+            raise RuntimeError("Originalzustand gewählt – kein Patch")
         pr = urllib.request.urlopen("https://raw.githubusercontent.com/Butchies/Butchies-ki-studio/main/tools/yue_kv_patch.py", timeout=30).read()
         pf = os.path.join(ext_path("yue"), "yue_kv_patch.py")
         open(pf, "wb").write(pr)
@@ -2291,17 +2294,19 @@ def render_yue(sid, caption, lyrics, duration, opts):
                "cot": "full", "output_format": "wav24", "peak_clip": 10}
         if o.get("seed") not in (None, "", 0):
             req["seed"] = int(o["seed"])
-        if o.get("weird") not in (None, "") and int(o["weird"]) != 50:
+        orig = bool(CONFIG.get("yue_original"))     # Originalzustand: nur Standardwerte von yue2.cpp
+        if not orig and o.get("weird") not in (None, "") and int(o["weird"]) != 50:
             w = int(o["weird"]) / 100.0
             req["abc_sampling"] = {"temperature": round(0.4 + 0.6 * w, 2)}
             req["semantic_sampling"] = {"temperature": round(0.6 + 0.8 * w, 2)}
-        if o.get("influence") not in (None, "") and int(o["influence"]) != 50:
+        if not orig and o.get("influence") not in (None, "") and int(o["influence"]) != 50:
             req["cfg_scale"] = round(1.0 + 1.0 * int(o["influence"]) / 100.0, 2)
         rq = os.path.join(work, "request.json")
         with open(rq, "w", encoding="utf-8") as f:
             json.dump(req, f, ensure_ascii=False)
         out = os.path.join(work, "song.wav")
         env = dict(os.environ)
+        env.pop("YUE_KV_GB", None)                 # nie eine Speichergrenze setzen
         if CONFIG.get("backend", "vulkan") == "cpu":
             env["GGML_VK_VISIBLE_DEVICES"] = "-1"
         logf = os.path.join(DATA_DIR, "musik.log")
@@ -4582,6 +4587,8 @@ class Handler(BaseHTTPRequestHandler):
                     CONFIG[key] = v
             if "sleep_enabled" in data:
                 CONFIG["sleep_enabled"] = bool(data["sleep_enabled"])
+            if "yue_original" in data:
+                CONFIG["yue_original"] = bool(data["yue_original"])
             if "update_repo" in data:
                 repo = str(data["update_repo"]).strip()
                 if repo and not re.fullmatch(r"[\w.\-]+/[\w.\-]+", repo):
