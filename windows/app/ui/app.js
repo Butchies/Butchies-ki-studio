@@ -558,14 +558,37 @@ async function loadMusic() {
   const songs = d.songs || []; $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
   const favs = JSON.parse(localStorage.getItem("bks-fav") || "[]");
   songs.sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || b.created - a.created);
-  $("#muList").innerHTML = songs.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || clean(x.caption).split(/\s+/).slice(0, 4).join(" "))}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sren="${x.id}" title="Umbenennen">✎</button><button class="btn sm" data-sdel="${x.id}" title="Löschen">✕</button></div><div class="sact"><button class="btn sm" data-sact="cover" data-id="${x.id}">Cover / neuer Stil</button><button class="btn sm" data-sact="extend" data-id="${x.id}">Verlängern</button><button class="btn sm" data-sact="repaint" data-id="${x.id}">Abschnitt neu</button><button class="btn sm" data-sact="reuse" data-id="${x.id}">Stil &amp; Text übernehmen</button></div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
+  $("#muList").innerHTML = songs.map((x) => { const u = `${"/mini/api/music/" + x.id}`; return `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.title || clean(x.caption).split(/\s+/).slice(0, 4).join(" "))}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-fav="${x.id}" title="Favorit">${favs.includes(x.id) ? "★" : "☆"}</button><button class="btn sm" data-sren="${x.id}" hidden>✎</button><button class="btn sm" data-sdel="${x.id}" hidden>✕</button><button class="btn sm" data-smenu="${x.id}" title="Mehr">⋯</button></div><div class="sact" hidden><button class="btn sm" data-sact="cover" data-id="${x.id}">Cover / neuer Stil</button><button class="btn sm" data-sact="extend" data-id="${x.id}">Verlängern</button><button class="btn sm" data-sact="repaint" data-id="${x.id}">Abschnitt neu</button><button class="btn sm" data-sact="reuse" data-id="${x.id}">Stil &amp; Text übernehmen</button></div><audio controls preload="none" src="${u}.mp3?t=${TOKEN}"></audio><div class="muted" style="font-size:12px;display:flex;gap:12px;margin-top:4px"><a href="${u}.mp3?t=${TOKEN}" download="${esc((x.title || "Song") + ".mp3")}" style="color:var(--a)">MP3 (320 kbit/s)</a>${x.wav ? `<a href="${u}.wav?t=${TOKEN}" download="${esc((x.title || "Song") + ".wav")}" style="color:var(--a)">WAV (verlustfrei)</a>` : ""}</div></div>`; }).join("");
   $$("[data-fav]").forEach((b) => b.onclick = () => { const i = favs.indexOf(b.dataset.fav); i < 0 ? favs.push(b.dataset.fav) : favs.splice(i, 1); localStorage.setItem("bks-fav", JSON.stringify(favs)); loadMusic(); });
   SONGS = songs; const rs = $("#muRef"), cur = rs.value; rs.innerHTML = '<option value="">keine</option>' + songs.map((x) => `<option value="${x.id}">${esc(x.title || clean(x.caption).slice(0, 30))}</option>`).join(""); rs.value = cur;
   $$("[data-sren]").forEach((b) => b.onclick = async () => { const x = songs.find((y) => y.id === b.dataset.sren); const t = prompt("Neuer Name für den Song:", x.title || ""); if (t === null) return; await mini("/api/music/rename", { id: x.id, title: t }); loadMusic(); });
+  $$("[data-smenu]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); songMenu(b, songs.find((y) => y.id === b.dataset.smenu)); });
   $$("[data-sact]").forEach((b) => b.onclick = () => songAction(b.dataset.sact, songs.find((y) => y.id === b.dataset.id)));
   $$("[data-sdel]").forEach((b) => b.onclick = async () => { if (!(await ask("Song löschen?", "Löschen", true))) return; await mini("/api/music/delete", { id: b.dataset.sdel }); loadMusic(); });
 }
-$$("#muChips button").forEach((b) => b.onclick = () => { const c = $("#muCaption"); c.value = (c.value ? c.value + ", " : "") + b.textContent; });
+const STYLE_TAGS = {
+  Genre: ["Deutscher Pop","Schlager","Pop","Synthpop","Indie Pop","K-Pop","Rock","Hard Rock","Punk","Pop Punk","Grunge","Heavy Metal","Thrash Metal","Death Metal","Black Metal","Power Metal","Metalcore","Hip-Hop","Trap","Drill","Boom Bap","Deutschrap","R&B","Soul","Funk","Disco","House","Deep House","Techno","Trance","Drum and Bass","Dubstep","Hardstyle","Eurodance","Lo-Fi","Chillout","Ambient","Jazz","Swing","Bossa Nova","Blues","Country","Folk","Reggae","Reggaeton","Latin Pop","Salsa","Gospel","Klassik","Filmmusik","Orchester","Volksmusik","Oktoberfest","A-cappella","Ballade am Klavier"],
+  Instrument: ["E-Gitarre","Akustikgitarre","Klavier","Streicher","Bass","Synthesizer","Schlagzeug","Orgel","Violine","Saxofon","Trompete","Akkordeon","Flöte","Chor","Blechbläser","808-Bass","Doublebass-Drums"],
+  Stimmung: ["fröhlich","traurig","melancholisch","energiegeladen","episch","düster","romantisch","entspannt","aggressiv","träumerisch","hymnisch","nostalgisch","Sommer","Party","Mitsing-Refrain"],
+  Stimme: ["Frauenstimme","Männerstimme","warme Stimme","raue Stimme","Falsett","Duett","Sprechgesang","Screaming","Growl","Kinderchor"],
+  Tempo: ["langsam","mittleres Tempo","schnell","80 BPM","100 BPM","120 BPM","140 BPM","170 BPM"]
+};
+const ALL_TAGS = Object.values(STYLE_TAGS).flat();
+const tagList = () => $("#muCaption").value.split(",").map((s) => s.trim()).filter(Boolean);
+function setTags(l) { $("#muCaption").value = l.join(", "); drawChips(); }
+let chipPool = [];
+function shuffleChips() { chipPool = ALL_TAGS.slice().sort(() => Math.random() - 0.5); drawChips(); }
+function drawChips() {
+  const cur = tagList().map((s) => s.toLowerCase());
+  const shown = [...new Set([...tagList(), ...chipPool.slice(0, 14)])];
+  $("#muChips").innerHTML = shown.map((s) => `<button class="${cur.includes(s.toLowerCase()) ? "on" : ""}">${esc(s)}</button>`).join("");
+  $$("#muChips button").forEach((b) => b.onclick = () => { const l = tagList(), i = l.findIndex((s) => s.toLowerCase() === b.textContent.toLowerCase()); if (i >= 0) l.splice(i, 1); else l.push(b.textContent); setTags(l); });
+}
+$("#muShuffle").onclick = shuffleChips;
+$("#muClear").onclick = () => { setTags([]); };
+$("#muWand").onclick = () => { const p = (k, n) => STYLE_TAGS[k].slice().sort(() => Math.random() - 0.5).slice(0, n); setTags([...p("Genre", 1), ...p("Stimmung", 2), ...p("Instrument", 2), ...p("Stimme", 1), ...p("Tempo", 1)]); };
+$("#muCaption").addEventListener("input", drawChips);
+shuffleChips();
 $("#muGo").onclick = async () => {
   const custom = $("#muMode .on").dataset.m === "custom";
   const body = { caption: $("#muCaption").value, lyrics: $("#muLyrics").value, duration: +$("#muLen").value, language: "de", instrumental: $("#muInstr").classList.contains("on") };
@@ -594,7 +617,7 @@ $("#muVar").onclick = () => $("#muVar").classList.toggle("on");
 $("#muWeird").oninput = () => $("#muWeirdV").textContent = $("#muWeird").value; $("#muInfl").oninput = () => $("#muInflV").textContent = $("#muInfl").value;
 function songAction(kind, x) {
   const name = x.title || clean(x.caption).slice(0, 30);
-  if (kind === "reuse") { $("#muCaption").value = clean(x.caption); $("#muLyrics").value = clean(x.lyrics); $("#muTitle").value = ""; $("#muMsg").textContent = "Stil und Text von „" + name + "“ übernommen – ändere, was du willst, und erzeuge neu."; window.scrollTo(0, 0); return; }
+  if (kind === "reuse") { $("#muCaption").value = clean(x.caption); drawChips(); $("#muLyrics").value = clean(x.lyrics); $("#muTitle").value = ""; $("#muMsg").textContent = "Stil und Text von „" + name + "“ übernommen – ändere, was du willst, und erzeuge neu."; window.scrollTo(0, 0); return; }
   const d = $("#sgDlg"), body = $("#sgBody"); $("#sgSub").textContent = "Ausgangs-Song: " + name;
   const strength = '<label class="field">Wie stark soll sich der neue Song am Original orientieren? <small id="sgSV">60</small><input id="sgStr" type="range" min="0" max="100" value="60"></label>';
   if (kind === "cover") { $("#sgTitle").textContent = "Cover / neuer Stil"; body.innerHTML = `<label class="field">Neuer Stil<input id="sgCap" class="inp" value="${esc(clean(x.caption))}"></label>${strength}<label class="row2"><div>Nah am Original bleiben<small>behält Melodie und Aufbau</small></div><span class="sw" id="sgClose"></span></label>`; $("#sgClose").onclick = () => $("#sgClose").classList.toggle("on"); }
@@ -845,3 +868,27 @@ $("#conIn").onkeydown = (e) => { if (e.key === "ArrowUp" && conIdx > 0) { conIdx
 $$("#conQuick [data-c]").forEach((b) => b.onclick = () => conRun(b.dataset.c));
 
 { const f = () => { const v = +$("#muLen").value; $("#muLenV").textContent = Math.floor(v / 60) + ":" + String(v % 60).padStart(2, "0"); }; $("#muLen").addEventListener("input", f); f(); }
+
+// ---- Song-Menü wie bei Suno
+const QUEUE = [];
+document.addEventListener("ended", (e) => { if (e.target.tagName === "AUDIO" && QUEUE.length) { const a = document.querySelector(`audio[src*="${QUEUE.shift()}"]`); if (a) { a.scrollIntoView({ block: "center" }); a.play(); } } }, true);
+function songMenu(btn, x) {
+  document.querySelectorAll(".songmenu").forEach((m) => m.remove());
+  const card = btn.closest(".song"), u = "/mini/api/music/" + x.id, name = (x.title || "Song");
+  const click = (sel) => card.querySelector(sel).click();
+  const items = [
+    ["Remix", null], ["Cover / neuer Stil", () => click('[data-sact="cover"]')], ["Verlängern", () => click('[data-sact="extend"]')], ["Abschnitt neu", () => click('[data-sact="repaint"]')], ["Stil & Text übernehmen", () => click('[data-sact="reuse"]')],
+    ["Bearbeiten", null], ["Umbenennen", () => click("[data-sren]")],
+    ["Teilen / Speichern", null], ["Teilen …", async () => { try { const r = await fetch(u + ".mp3?t=" + TOKEN); const f = new File([await r.blob()], name + ".mp3", { type: "audio/mpeg" }); if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: name }); else { const a = document.createElement("a"); a.href = u + ".mp3?t=" + TOKEN; a.download = name + ".mp3"; a.click(); toast("Teilen geht hier nicht – MP3 wird gespeichert"); } } catch (e) { toast("Teilen abgebrochen"); } }],
+    ["Download MP3 (320 kbit/s)", () => { const a = document.createElement("a"); a.href = u + ".mp3?t=" + TOKEN; a.download = name + ".mp3"; a.click(); }],
+    ...(x.wav ? [["Download WAV (verlustfrei)", () => { const a = document.createElement("a"); a.href = u + ".wav?t=" + TOKEN; a.download = name + ".wav"; a.click(); }]] : []),
+    ["Organisieren", null], ["Als Nächstes abspielen", () => { QUEUE.push(x.id); toast("In der Warteschlange (" + QUEUE.length + ")"); }],
+    ["Zu Favoriten ★", () => click("[data-fav]")],
+    ["Löschen", null], ["In den Papierkorb", () => click("[data-sdel]")]
+  ];
+  const m = document.createElement("div"); m.className = "songmenu";
+  items.forEach(([l, f]) => { const e = document.createElement(f ? "button" : "div"); e.textContent = l; if (f) e.onclick = () => { m.remove(); f(); }; else e.className = "sh"; m.appendChild(e); });
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect(); m.style.top = Math.min(innerHeight - m.offsetHeight - 8, r.bottom + 4) + "px"; m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth)) + "px";
+  setTimeout(() => document.addEventListener("click", function h() { m.remove(); document.removeEventListener("click", h); }), 0);
+}

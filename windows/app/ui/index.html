@@ -252,8 +252,10 @@
    <h2>Neuer Song<span class="sub">ACE-Step 1.5 · auf dem Mini-PC</span></h2>
    <div class="seg" id="muMode" style="width:230px;margin-bottom:10px"><button class="on" data-m="simple">Einfach</button><button data-m="custom">Erweitert</button></div>
    <label class="field" id="muTitleF" hidden>Titel (optional)<input id="muTitle" class="inp" placeholder="z. B. Sommerregen"></label>
-   <label class="field">Stil &amp; Stimmung<input id="muCaption" class="inp" placeholder="z. B. deutscher Pop, Sommer, warme Frauenstimme, Gitarre"></label>
-   <div class="chips" id="muChips"><button>Deutscher Pop</button><button>Rock mit E-Gitarre</button><button>Chill Lo-Fi</button><button>Schlager</button><button>Hip-Hop</button><button>Ballade am Klavier</button></div>
+   <div class="field"><span>Stil &amp; Stimmung</span>
+    <div class="stylebox"><textarea id="muCaption" rows="3" placeholder="z. B. deutscher Pop, Sommer, warme Frauenstimme, Gitarre"></textarea>
+     <div class="stylebar"><button class="btn sm" id="muWand" title="Zufälligen Stil würfeln">✨ Würfeln</button><button class="btn sm" id="muShuffle" title="Neue Vorschläge">⟳ Neue Vorschläge</button><button class="btn sm" id="muClear" title="Stil leeren">🗑 Leeren</button></div>
+     <div class="chips scroll" id="muChips"></div></div></div>
    <label class="field" id="muLyrF">Liedtext (leer lassen = KI schreibt selbst)<textarea id="muLyrics" class="inp" style="height:170px;padding:10px 12px;font-family:var(--fb)" placeholder="[Strophe]&#10;…&#10;&#10;[Refrain]&#10;…"></textarea></label>
    <label class="row2" style="padding:6px 0"><div>Nur Instrumental<small>ohne Gesang</small></div><span class="sw" id="muInstr"></span></label>
    <div id="muAdv" hidden>

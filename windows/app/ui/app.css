@@ -584,3 +584,15 @@ input[type=range]{width:100%}
 .splitmenu{position:fixed;top:38px;right:150px;z-index:9999;background:var(--card,#fff);border:1px solid var(--line,#d6e0ee);border-radius:12px;box-shadow:0 10px 30px rgba(20,50,90,.2);padding:6px;display:flex;flex-direction:column;min-width:230px}
 .splitmenu button{text-align:left;background:none;border:0;padding:8px 10px;border-radius:8px;cursor:pointer;font:inherit;color:inherit}
 .splitmenu button:hover{background:rgba(40,120,220,.12)}
+
+.stylebox{border:1px solid var(--line,#d6e0ee);border-radius:14px;background:var(--card,#fff);padding:10px;display:flex;flex-direction:column;gap:8px}
+.stylebox textarea{border:0;outline:0;resize:vertical;background:transparent;font:inherit;color:inherit;min-height:56px}
+.stylebar{display:flex;gap:8px;flex-wrap:wrap}
+.chips.scroll{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;padding-bottom:6px}
+.chips.scroll button{white-space:nowrap;flex:0 0 auto}
+.chips button.on{background:var(--a,#1c7be0);color:#fff;border-color:transparent}
+
+.songmenu{position:fixed;z-index:9999;background:var(--card,#fff);border:1px solid var(--line,#d6e0ee);border-radius:12px;box-shadow:0 10px 30px rgba(20,50,90,.25);padding:6px;display:flex;flex-direction:column;min-width:230px;max-height:80vh;overflow:auto}
+.songmenu button{text-align:left;background:none;border:0;padding:7px 12px;border-radius:8px;cursor:pointer;font:inherit;color:inherit}
+.songmenu button:hover{background:rgba(40,120,220,.12)}
+.songmenu .sh{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.55;padding:8px 12px 2px}
