@@ -512,7 +512,7 @@ async function loadExt() {
 
 // ---------------------------------------------------------------- Bilder (Grafikkarte oder Mini-PC)
 let imgMode = false;
-$("#imgMode").onclick = () => { imgMode = !imgMode; $("#imgMode").classList.toggle("on", imgMode); $("#input").placeholder = imgMode ? "Beschreibe das Bild (am besten auf Englisch) – Enter malt es …" : "Wie kann ich helfen? Bilder und Textdateien einfach hineinziehen …"; $("#input").focus(); };
+$("#imgMode").onclick = () => { imgMode = !imgMode; $("#imgMode").classList.toggle("on", imgMode); $("#input").placeholder = imgMode ? "Beschreibe das Bild – auf Deutsch, ich übersetze für das Bildmodell. Enter malt es …" : "Wie kann ich helfen? Bilder und Textdateien einfach hineinziehen …"; $("#input").focus(); };
 function renderGpu() {
   const g = S.gjob || {}; const box = $("#gpuJob"); if (!box) return;
   const g0 = (S.gpus || []).find((x) => x.dedicated);
@@ -529,10 +529,12 @@ $("#musSetup").onclick = async () => { try { await local("/music_setup", {}); to
 $("#fluxSetup").onclick = async () => { try { await local("/flux_setup", {}); toast("FLUX.2 klein wird geladen (ca. 6 GB) – Fortschritt in den Einstellungen."); poll(); } catch (e) { toast(e.message); } };
 $("#zimgSetup").onclick = async () => { try { await local("/zimage_setup", {}); toast("Z-Image Turbo wird geladen (ca. 6 GB) – Fortschritt in den Einstellungen."); poll(); } catch (e) { toast(e.message); } };
 $("#gpuSetup").onclick = async () => { try { await local("/gpu_setup", {}); toast("Grafikkarte wird eingerichtet – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
-async function makeImage(prompt) {
+async function toEn(text, edit) { try { const r = await mini("/api/images/translate", { text, edit: !!edit }); return (r && r.text) || text; } catch (e) { return text; } }
+async function makeImage(prompt0) {
+  const prompt = await toEn(prompt0);
   let c = curChat();
-  if (!c) { c = { id: uid(), title: "Bild: " + prompt.slice(0, 40), created: Date.now(), messages: [] }; S.chats.unshift(c); S.cur = c.id; }
-  c.messages.push({ role: "user", content: "Bild: " + prompt, display: "🖼 " + prompt });
+  if (!c) { c = { id: uid(), title: "Bild: " + prompt0.slice(0, 40), created: Date.now(), messages: [] }; S.chats.unshift(c); S.cur = c.id; }
+  c.messages.push({ role: "user", content: "Bild: " + prompt0, display: "🖼 " + prompt0 });
   const useGpu = S.gpuReady && S.cfg.gpu_images !== false;
   const m = { role: "assistant", content: "", steps: [{ k: "img", t: useGpu ? "Deine Grafikkarte malt …" : "Der Mini-PC malt …" }], streaming: true, model: useGpu ? ((S.cfg.img_model === "flux" && S.fluxReady ? "FLUX.2 klein" : S.cfg.img_model === "zimage" && S.zimgReady ? "Z-Image Turbo" : "SD Turbo") + " · Grafikkarte") : "SD Turbo · Mini-PC" };
   c.messages.push(m); renderRecent(); renderChat(); setBusy(true);
@@ -551,7 +553,7 @@ async function makeImage(prompt) {
       const list = (await mini("/api/images")).images || []; if (!list.length) throw new Error("Kein Bild erzeugt"); url = "/mini/api/images/file/" + list[0].file + "?t=" + TOKEN;
     }
     m.steps = [{ k: "done", t: m.gpuInfo || "Fertig in " + Math.round((Date.now() - t0) / 1000) + " s auf dem Mini-PC" }];
-    m.content = `![${prompt.replace(/[\[\]]/g, "")}](${url})`;
+    m.content = `![${prompt0.replace(/[\[\]]/g, "")}](${url})`;
   } catch (e) { m.error = e.message.includes("installieren") || e.message.includes("Bildlaufzeit") ? "Bilder erzeugen ist noch nicht eingerichtet: in Einstellungen → Grafikkarte-Helfer „Einrichten“ (dieser PC) oder unter Erweiterungen „Bilder erzeugen“ (Mini-PC)." : e.message; }
   finally { delete m.streaming; setBusy(false); renderChat(true); saveChats(); }
 }
@@ -1338,11 +1340,17 @@ async function lbSaveMarked() { const r = await local("/img_marked", { name: LB.
 $("#lbSaveMark").onclick = async () => { if (!LB.strokes.length) { $("#lbMsg").textContent = "Erst mit „Markieren“ etwas einkreisen."; return; } try { const n = await lbSaveMarked(); $("#lbMsg").textContent = "Markiertes Bild in der Bibliothek gespeichert (" + n + ")."; loadLib(); } catch (e) { $("#lbMsg").textContent = e.message; } };
 async function lbWait(label) { for (;;) { await lbSleep(800); const g = (await local("/state")).gjob; $("#lbMsg").textContent = label + " " + (g.percent || 0) + " %"; if (!g.running) { if (g.error) throw new Error(g.error); return g.result; } } }
 $("#lbApply").onclick = async () => {
-  const txt = $("#lbEdit").value.trim(); if (!txt) { $("#lbMsg").textContent = "Beschreibe die Änderung."; return; }
+  const txt = $("#lbEdit").value.trim(); if (!txt) { $("#lbMsg").textContent = "Beschreibe die Änderung (auf Deutsch)."; return; }
+  if (!S.fluxReady) {
+    if (confirm("Zum Ändern von Bildern braucht dein PC das Bildmodell FLUX.2 klein (einmalig ca. 6 GB, wird automatisch geladen). Jetzt laden?")) { try { await local("/flux_setup", {}); $("#lbMsg").textContent = "FLUX.2 wird geladen – Fortschritt in den Einstellungen unter Grafikkarte-Helfer. Danach nochmal „Änderung anwenden“."; poll(); } catch (e) { $("#lbMsg").textContent = e.message; } }
+    return;
+  }
+  if (S.cfg.img_model !== "flux") { await local("/config", { img_model: "flux" }); S.cfg.img_model = "flux"; }
   const b = $("#lbApply"); b.disabled = true;
   try {
-    let ref = LB.name, prompt = txt;
-    if (LB.strokes.length) { ref = await lbSaveMarked(); prompt = txt + ". Apply the change only where the image is marked in red, and remove the red marking."; }
+    $("#lbMsg").textContent = "Übersetze deinen Wunsch für das Bildmodell …";
+    let ref = LB.name, prompt = await toEn(txt, true);
+    if (LB.strokes.length) { ref = await lbSaveMarked(); prompt = prompt + ". Apply the change only where the image is marked in red, and remove the red marking."; }
     await local("/gpu_image", { prompt, ref }); const n = await lbWait("Bild wird bearbeitet …"); toast("Bearbeitet – steht in der Bibliothek.");
     loadLib(); openImage(bildUrl(n), n);
   } catch (e) { $("#lbMsg").textContent = e.message; } finally { b.disabled = false; }

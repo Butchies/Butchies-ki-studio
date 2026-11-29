@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.43'
+VERSION = '0.8.44'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1657,7 +1657,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/local/gpu_image':
             prompt = str(data.get('prompt', '')).strip()[:1000]
             if not prompt or not gpu_ready():
-                return self._send(400, {'ok': False, 'error': 'Grafikkarte nicht eingerichtet' if prompt else 'Bitte beschreiben, was auf dem Bild sein soll'})
+                return self._send(400, {'ok': False, 'error': 'Die Grafikkarte ist noch nicht für Bilder eingerichtet: Einstellungen → Grafikkarte-Helfer → „Einrichten“ (oder „FLUX.2 einrichten“).' if prompt else 'Bitte beschreiben, was auf dem Bild sein soll'})
             w, h = int(data.get('width') or 512), int(data.get('height') or 512)
             return self._send(200, {'ok': run_gjob('Bild', gpu_image, prompt, w, h, int(data.get('steps') or 4), str(data.get('ref', '')))})
         if path.startswith('/local/bild/'):

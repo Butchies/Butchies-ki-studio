@@ -47,7 +47,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.16"
+VERSION = "0.7.17"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2371,6 +2371,35 @@ def music_prepare(caption, lyrics, engine="ace"):
     return out or None
 
 
+IMG_TRANSLATE_RULES = (
+    "Du übersetzt Bildwünsche für ein Bildmodell ins Englische. Gib NUR den englischen Prompt aus, ohne Anführungszeichen, ohne Erklärung. "
+    "Bleibe nah am Wunsch des Nutzers, ergänze nichts Erfundenes. Bei Änderungswünschen an einem vorhandenen Bild (z. B. „nostalgischer“, "
+    "„Himmel dunkler“) formuliere eine kurze Anweisung auf Englisch, z. B. „Make the image more nostalgic: warm faded colors, soft film grain, vintage look.“ "
+    "Ist der Text schon Englisch, gib ihn unverändert aus."
+)
+
+
+def translate_image_prompt(text, edit=False):
+    text = str(text or "").strip()[:800]
+    if not text or DRYRUN or not LLAMA.healthy():
+        return text
+    try:
+        with ACTIVITY:
+            conn = http.client.HTTPConnection("127.0.0.1", LLAMA.port, timeout=60)
+            try:
+                conn.request("POST", "/v1/chat/completions", body=json.dumps({"messages": [{"role": "system", "content": IMG_TRANSLATE_RULES},
+                             {"role": "user", "content": ("Änderung am Bild: " if edit else "Bild: ") + text}], "temperature": 0.2, "max_tokens": 200, "stream": False}),
+                             headers={"Content-Type": "application/json"})
+                raw = conn.getresponse().read()
+            finally:
+                conn.close()
+        out = (json.loads(raw).get("choices") or [{}])[0].get("message", {}).get("content", "")
+        out = re.sub(r"<think>.*?</think>", "", out, flags=re.S).strip().strip('"„“')
+        return out[:800] if 3 <= len(out) <= 800 else text
+    except Exception:  # noqa: BLE001
+        return text
+
+
 def song_title(caption, lyrics=""):
     """Automatischer Liedname: erste echte Textzeile, sonst die ersten Wörter der Stilbeschreibung."""
     for line in clean_text(lyrics).splitlines():
@@ -4324,6 +4353,8 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:  # noqa: BLE001
                     res.append({"repo": r, "ok": False, "error": str(e)[:120]})
             return self.send_json({"ok": True, "results": res})
+        if path == "/api/images/translate":
+            return self.send_json({"ok": True, "text": translate_image_prompt(data.get("text", ""), bool(data.get("edit")))})
         if path == "/api/music/prepare":
             r = music_prepare(data.get("caption", ""), data.get("lyrics", ""), "yue" if data.get("engine") == "yue" else "ace")
             return self.send_json({"ok": True, "ai": bool(r), "fields": r or {}})
