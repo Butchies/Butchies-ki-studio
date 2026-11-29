@@ -80,7 +80,7 @@ pre{background:var(--code);border-radius:6px;padding:12px;font:12px/1.5 Consolas
 </style></head><body><div class="card" id="card">
 <h1>Butchies KI Studio wird installiert</h1>
 <div class="muted">Du musst nichts tun. Am Ende startet der Mini-PC neu und ist dann unter
-<b>http://BKI_HOST.local</b> erreichbar.</div>
+<b>http://BKI_HOST</b> erreichbar (oder direkt <b>http://BKI_IPADDR</b>).</div>
 <div class="pct" id="pct">0 %</div>
 <div class="blocks" id="blocks" role="progressbar" aria-valuemin="0" aria-valuemax="100"></div>
 <div id="text"></div><div class="muted" id="time"></div>
@@ -96,7 +96,7 @@ document.getElementById("card").className="card "+s.state;
 document.getElementById("time").textContent="Läuft seit "+Math.floor(s.elapsed/60)+" Min.";
 document.getElementById("log").textContent=s.log.join("\\n");
 }catch(e){
-document.getElementById("text").textContent="Mini-PC startet neu … gleich unter http://BKI_HOST.local erreichbar.";}}
+document.getElementById("text").textContent="Mini-PC startet neu … gleich unter http://BKI_HOST bzw. http://BKI_IPADDR erreichbar.";}}
 tick();setInterval(tick,2000);
 </script></body></html>"""
 
@@ -129,7 +129,7 @@ class Handler(BaseHTTPRequestHandler):
                 s = dict(STATE)
             s["elapsed"] = int(time.time() - s.pop("started"))
             return self.send(200, "application/json; charset=utf-8", json.dumps(s).encode())
-        self.send(200, "text/html; charset=utf-8", PAGE.replace("BKI_HOST", host_name()).encode())
+        self.send(200, "text/html; charset=utf-8", PAGE.replace("BKI_IPADDR", my_ip() or "IP-Adresse").replace("BKI_HOST", host_name()).encode())
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)

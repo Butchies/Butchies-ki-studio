@@ -110,6 +110,6 @@ else
   echo "Stick ist schreibgeschützt eingehängt – Protokoll bleibt nur im Speicher"
 fi
 
-status 99 "Fertig! Der Mini-PC startet neu. Danach: http://$BKI_HOSTNAME.local – dort lädt er die KI (ca. 17 GB)." fertig
+status 99 "Fertig! Der Mini-PC startet neu. Danach: http://$BKI_HOSTNAME (oder http://$(hostname -I 2>/dev/null | cut -d" " -f1)) – dort lädt er die KI (ca. 17 GB)." fertig
 echo "late.sh fertig"
 exit 0

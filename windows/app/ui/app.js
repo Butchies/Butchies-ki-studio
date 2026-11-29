@@ -57,7 +57,7 @@ async function poll() {
   try {
     const d = await local("/state");
     S.gpuReady = d.gpu_ready; S.gjob = d.gjob; renderGpu();
-    S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.ver = d.version;
+    S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.ver = d.version; S.appVer = d.app_version; S.appUpd = d.app_update || {};
     if (d.online && d.logged_in === false) showGate(d.needs_password ? "setup" : "login");
     else if (!d.online && !S.st) showGate("offline");
     else hideGate();
@@ -124,11 +124,34 @@ setInterval(async () => { if (!$("#v-cockpit").classList.contains("on")) { try {
 function drawAll() { drawChart(); drawSide(); if ($("#v-tokens").classList.contains("on")) renderCmp(); }
 addEventListener("resize", drawAll);
 
+
+// Bestätigung im eigenen Design (statt Browser-Fenster „127.0.0.1 enthält …“)
+function ask(text, ok = "OK", danger = false) {
+  return new Promise((res) => {
+    let d = document.getElementById("askDlg");
+    if (!d) {
+      d = document.createElement("div"); d.id = "askDlg";
+      d.innerHTML = '<div class="ask-box"><div class="ask-ic">?</div><div class="ask-t"></div><div class="ask-b"><button class="btn ask-no">Abbrechen</button><button class="btn pri ask-ok"></button></div></div>';
+      const st = document.createElement("style");
+      st.textContent = '#askDlg{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(15,30,60,.28);backdrop-filter:blur(3px);animation:askIn .15s}#askDlg[hidden]{display:none}@keyframes askIn{from{opacity:0}}#askDlg .ask-box{background:var(--card,#fff);color:var(--ink,#0f1e3c);border-radius:16px;padding:20px 20px 16px;width:min(340px,88vw);box-shadow:0 20px 50px rgba(15,35,70,.25);text-align:center}#askDlg .ask-ic{width:42px;height:42px;margin:0 auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;color:#fff;background:linear-gradient(135deg,var(--a,#0067c0),var(--b,#38a5f5))}#askDlg.danger .ask-ic{background:linear-gradient(135deg,#c42b1c,#ef4444)}#askDlg .ask-t{font-size:15px;line-height:1.45;margin-bottom:16px}#askDlg .ask-b{display:flex;gap:8px}#askDlg .ask-b .btn{flex:1;justify-content:center}#askDlg.danger .ask-ok{background:#c42b1c;border-color:#c42b1c;color:#fff}';
+      document.head.appendChild(st); document.body.appendChild(d);
+    }
+    d.querySelector(".ask-t").textContent = text; d.querySelector(".ask-ok").textContent = ok;
+    d.classList.toggle("danger", danger); d.hidden = false;
+    const done = (v) => { d.hidden = true; document.removeEventListener("keydown", key); res(v); };
+    const key = (e) => { if (e.key === "Escape") done(false); if (e.key === "Enter") done(true); };
+    document.addEventListener("keydown", key);
+    d.querySelector(".ask-ok").onclick = () => done(true); d.querySelector(".ask-no").onclick = () => done(false);
+    d.onclick = (e) => { if (e.target === d) done(false); };
+    d.querySelector(".ask-ok").focus();
+  });
+}
+
 // ---------------------------------------------------------------- Mini-PC-Befehle
 async function sys(a) {
   if (a === "wake") { await local("/wake", {}); toast("Weck-Signal gesendet – der Mini-PC braucht ca. 10–20 Sekunden."); return; }
   const q = { sleep: "Mini-PC jetzt schlafen legen?", reboot: "Mini-PC neu starten?", shutdown: "Mini-PC herunterfahren? Einschalten geht dann nur per Wake-on-LAN oder am Gerät." }[a];
-  if (!confirm(q)) return;
+  if (!(await ask(q, { sleep: "Schlafen legen", reboot: "Neu starten", shutdown: "Herunterfahren" }[a], a !== "sleep"))) return;
   try { await mini("/api/system/" + a, {}); toast("Befehl gesendet."); } catch (e) { toast(e.message); }
 }
 $$("[data-sys]").forEach((b) => b.onclick = () => sys(b.dataset.sys));
@@ -168,7 +191,7 @@ function renderRecent() {
   const list = S.chats.filter((c) => !q || c.title.toLowerCase().includes(q) || c.messages.some((m) => (m.content || "").toLowerCase().includes(q)));
   $("#recent").innerHTML = list.slice(0, 60).map((c) => `<div class="citem ${c.id === S.cur ? "on" : ""}" data-id="${c.id}"><span>${esc(c.title)}</span><button class="del" title="Löschen">✕</button></div>`).join("") || `<div class="muted" style="font-size:12.5px;padding:6px 10px">${q ? "Nichts gefunden" : "Noch keine Chats"}</div>`;
   $$("#recent .citem").forEach((el) => {
-    el.onclick = (e) => { if (e.target.classList.contains("del")) { if (confirm("Chat löschen?")) { S.chats = S.chats.filter((c) => c.id !== el.dataset.id); if (S.cur === el.dataset.id) S.cur = null; saveChats(); renderRecent(); renderChat(); } return; } S.cur = el.dataset.id; go("chat"); renderChat(); renderRecent(); };
+    el.onclick = async (e) => { if (e.target.classList.contains("del")) { if (await ask("Chat löschen?", "Löschen", true)) { S.chats = S.chats.filter((c) => c.id !== el.dataset.id); if (S.cur === el.dataset.id) S.cur = null; saveChats(); renderRecent(); renderChat(); } return; } S.cur = el.dataset.id; go("chat"); renderChat(); renderRecent(); };
   });
 }
 $("#chatSearch").oninput = renderRecent;
@@ -317,7 +340,7 @@ $("#input").addEventListener("input", () => { const t = $("#input"); t.style.hei
 $("#sendBtn").onclick = () => (S.busy ? stopGen() : send());
 $$(".sugg button").forEach((b) => b.onclick = () => { $("#input").value = b.dataset.q; send(); });
 function stopGen() { if (S.ctrl) S.ctrl.abort(); }
-function setBusy(b) { S.busy = b; $("#sendBtn").innerHTML = b ? '<svg class="ico" style="width:16px;height:16px"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>' : '<svg class="ico" style="width:18px;height:18px"><use href="#i-send"/></svg>'; $("#sendBtn").title = b ? "Stoppen" : "Senden (Enter)"; }
+function setBusy(b) { S.busy = b; $("#sendBtn").innerHTML = b ? '<svg class="ico" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>' : '<svg class="ico" style="width:18px;height:18px"><use href="#i-send"/></svg>'; $("#sendBtn").title = b ? "Stoppen" : "Senden (Enter)"; }
 
 async function send(text, again) {
   if (S.busy) return;
@@ -419,7 +442,7 @@ function renderModels() {
   }).join("") + ins.filter((x) => !(d.catalog || []).some((c) => c.id === x.id)).map((x) => `<div class="card"><h2>${esc(x.name)}</h2><p class="muted" style="font-size:13px">${fmtGB(x.size)} · eigenes Modell</p>${x.active ? '<span class="tag ok">aktiv</span>' : `<button class="btn sm pri" data-act="${esc(x.file)}">Aktivieren</button> <button class="btn sm" data-del="${esc(x.file)}">Löschen</button>`}</div>`).join("");
   $$("[data-dl]").forEach((b) => b.onclick = async () => { const vi = +((document.querySelector(`input[name="v-${b.dataset.dl}"]:checked`) || {}).value || 0); try { await mini("/api/models/download", { id: b.dataset.dl, variant: vi, activate: !ins.length }); toast("Download gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
   $$("[data-act]").forEach((b) => b.onclick = async () => { try { await mini("/api/models/activate", { file: b.dataset.act }); toast("KI wird gewechselt (ca. 20 s) …"); loadModels(); } catch (e) { toast(e.message); } });
-  $$("[data-del]").forEach((b) => b.onclick = async () => { if (!confirm("Modell löschen?")) return; try { await mini("/api/models/delete", { file: b.dataset.del }); loadModels(); } catch (e) { toast(e.message); } });
+  $$("[data-del]").forEach((b) => b.onclick = async () => { if (!(await ask("Modell löschen?", "Löschen", true))) return; try { await mini("/api/models/delete", { file: b.dataset.del }); loadModels(); } catch (e) { toast(e.message); } });
 }
 $("#customDl").onclick = async () => { try { await mini("/api/models/custom", { url: $("#customUrl").value.trim() }); $("#modelMsg").textContent = "Download gestartet – Fortschritt im Cockpit."; } catch (e) { $("#modelMsg").textContent = e.message; } };
 function renderActive() {
@@ -435,7 +458,7 @@ async function loadExt() {
   $("#extCards").innerHTML = S.ext.filter((x) => x.id !== "yue" && x.id !== "vision").map((x) => `<div class="card ext ${x.speed === "coming_soon" ? "soon" : ""}"><div class="eic"><svg><use href="#${EXT_ICON[x.id] || "i-plug"}"/></svg></div><h2>${esc(x.name)}</h2><p>${esc(x.desc || "")}</p><div class="foot">${x.speed === "coming_soon" ? '<span class="tag">Kommt später</span>' : x.installed ? `<span class="tag ok">installiert</span><button class="btn sm" data-rm="${x.id}">Entfernen</button>` : `<button class="btn sm pri" data-in="${x.id}">Installieren</button>`}<span class="muted" style="font-size:12px">${x.size_gb ? de(x.size_gb) + " GB" : ""}</span></div></div>`).join("")
 ;
   $$("[data-in]").forEach((b) => b.onclick = async () => { try { await mini("/api/ext/install", { id: b.dataset.in }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
-  $$("[data-rm]").forEach((b) => b.onclick = async () => { if (!confirm("Erweiterung entfernen?")) return; try { await mini("/api/ext/remove", { id: b.dataset.rm }); loadExt(); } catch (e) { toast(e.message); } });
+  $$("[data-rm]").forEach((b) => b.onclick = async () => { if (!(await ask("Erweiterung entfernen?", "Entfernen", true))) return; try { await mini("/api/ext/remove", { id: b.dataset.rm }); loadExt(); } catch (e) { toast(e.message); } });
 }
 
 // ---------------------------------------------------------------- Bilder (Grafikkarte oder Mini-PC)
@@ -483,7 +506,7 @@ async function loadMusic() {
   if (!d.installed) $("#muInst").onclick = async () => { try { await mini("/api/ext/install", { id: "music" }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } };
   const songs = d.songs || []; $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
   $("#muList").innerHTML = songs.map((x) => `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b title="${esc(x.caption)}">${esc(x.caption)}</b><span class="muted" style="font-size:12px">${Math.round(x.duration)} s · ${new Date(x.created * 1000).toLocaleDateString("de-DE")}</span><button class="btn sm" data-sdel="${x.id}" title="Löschen">✕</button></div><audio controls preload="none" src="/mini/api/music/${x.id}.mp3?t=${TOKEN}"></audio>${x.lyrics ? `<details><summary>Liedtext</summary>${esc(x.lyrics)}</details>` : ""}<div style="margin-top:6px"><a class="btn sm" download="${esc(x.caption.slice(0, 40))}.mp3" href="/mini/api/music/${x.id}.mp3?t=${TOKEN}"><svg class="ico"><use href="#i-dl"/></svg>MP3 speichern</a></div></div>`).join("") || '<p class="muted">Noch keine Songs.</p>';
-  $$("[data-sdel]").forEach((b) => b.onclick = async () => { if (!confirm("Song löschen?")) return; await mini("/api/music/delete", { id: b.dataset.sdel }); loadMusic(); });
+  $$("[data-sdel]").forEach((b) => b.onclick = async () => { if (!(await ask("Song löschen?", "Löschen", true))) return; await mini("/api/music/delete", { id: b.dataset.sdel }); loadMusic(); });
 }
 $$("#muChips button").forEach((b) => b.onclick = () => { const c = $("#muCaption"); c.value = (c.value ? c.value + ", " : "") + b.textContent; });
 $("#muGo").onclick = async () => {
@@ -495,14 +518,19 @@ let lastJobName = "";
 setInterval(() => { const j = (S.st && S.st.job) || {}; if (lastJobName && !j.running && /^Song/.test(lastJobName)) { toast("Song fertig! 🎵"); if ($("#v-music").classList.contains("on")) loadMusic(); } lastJobName = j.running ? j.name : ""; }, 3000);
 
 // ---------------------------------------------------------------- Updates
+function vt(v) { const n = String(v || "0").match(/\d+/g) || [0]; return n.slice(0, 3).map(Number).concat([0, 0, 0]).slice(0, 3); }
+function vNewer(a, b) { const x = vt(a), y = vt(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; }
 async function loadUpdates() {
+  const au = S.appUpd || {}, wu = { cur: S.appVer || S.ver || "", latest: au.latest || "", state: au.state || "" };
   try {
-    const d = await mini("/api/updates"); const newer = d.app_latest && d.app_latest !== d.app, ll = d.llama_latest && d.llama && d.llama_latest !== d.llama;
+    const d = await mini("/api/updates"); const newer = d.app_latest && vNewer(d.app_latest, d.app), ll = d.llama_latest && d.llama && d.llama_latest !== d.llama;
     const html = `<span>Mini-PC (Studio)<br><span class="v">${esc(d.app)}${newer ? " → " + esc(d.app_latest) : ""}</span></span>${newer ? '<button class="btn sm pri" data-up="app">Aktualisieren</button>' : '<span class="tag ok">aktuell</span>'}
       <span>KI-Laufzeit (llama.cpp)<br><span class="v">${esc(d.llama || "–")}${ll ? " → " + esc(d.llama_latest) : ""}</span></span>${ll ? '<button class="btn sm pri" data-up="all">Aktualisieren</button>' : '<span class="tag ok">aktuell</span>'}
       <span>Ubuntu-Pakete<br><span class="v">${d.apt == null ? "unbekannt" : d.apt === 0 ? "keine offen" : d.apt + " verfügbar"}</span></span>${d.apt ? '<button class="btn sm" data-up="all">Installieren</button>' : '<span class="tag ok">aktuell</span>'}
-      <span>Windows-Programm<br><span class="v">${esc(S.ver || "")}</span></span><span class="tag ok">aktuell</span>`;
+      <span>Windows-Programm<br><span class="v">${esc(wu.cur)}${wu.latest ? " → " + esc(wu.latest) : ""}</span></span>${wu.latest ? `<button class="btn sm pri" data-wup>${wu.state === "lädt" || wu.state === "installiert" ? "wird installiert …" : "Jetzt aktualisieren"}</button>` : '<span class="tag ok">aktuell</span>'}
+      <span>Update-Sperre<br><span class="v">ältere Versionen werden nie installiert</span></span><span class="tag ok">an</span>`;
     $("#updBox").innerHTML = html; $("#updList").innerHTML = `<div class="upd">${html}</div>`;
+    $$("[data-wup]").forEach((b) => b.onclick = async () => { try { await local("/app_update", {}); toast("Windows-Programm wird aktualisiert – es startet gleich neu."); } catch (e) { toast(e.message); } });
     $$("[data-up]").forEach((b) => b.onclick = async () => { try { await mini(b.dataset.up === "app" ? "/api/app/update" : "/api/updates/run", { llama: true }); toast("Update gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } });
   } catch (e) { $("#updBox").innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
 }
@@ -565,7 +593,7 @@ function fillSettings() {
   if (NATIVE()) local("/autostart_state", {}).then((d) => $("#swAutostart").classList.toggle("on", !!d.result)).catch(() => {});
   renderThemes(); renderKiLevels();
 }
-$$("[data-cfg]").forEach((el) => el.onchange = () => { let v = el.value; if (el.hasAttribute("data-bool")) v = v === "true"; else if (el.type === "number") v = +v; saveCfg({ [el.dataset.cfg]: v }); if (el.dataset.cfg === "fontsize") document.body.dataset.fontsize = v; });
+$$("[data-cfg]").forEach((el) => el.onchange = () => { let v = el.value; if (el.hasAttribute("data-bool")) v = v === "true"; else if (el.type === "number") v = +v; saveCfg({ [el.dataset.cfg]: v }); if (el.dataset.cfg === "auto_update") mini("/api/updates/auto", { on: v }).catch(() => {}); if (el.dataset.cfg === "fontsize") document.body.dataset.fontsize = v; });
 $$("[data-cfgsw]").forEach((el) => el.onclick = () => { el.classList.toggle("on"); saveCfg({ [el.dataset.cfgsw]: el.classList.contains("on") }); });
 $("#swShowThink").onclick = () => { const on = !$("#swShowThink").classList.contains("on"); $("#swShowThink").classList.toggle("on", on); saveCfg({ show_think: on }); renderChat(); };
 $("#swAutostart").onclick = () => { const on = !$("#swAutostart").classList.contains("on"); $("#swAutostart").classList.toggle("on", on); local("/config", { autostart: on }).catch(() => {}); };
@@ -589,7 +617,7 @@ async function loadDevices() {
   } catch (e) { $("#devs").innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
 }
 $("#pwBtn").onclick = async () => { try { await mini("/api/password", { old: $("#pwOld").value, new: $("#pwNew").value, linux: true }); $("#pwMsg").textContent = "Passwort geändert – andere Geräte müssen sich neu anmelden."; $("#pwOld").value = $("#pwNew").value = ""; } catch (e) { $("#pwMsg").textContent = e.message; } };
-$("#logoutBtn").onclick = async () => { if (!confirm("Auf diesem PC abmelden?")) return; try { await mini("/api/logout", {}); } catch (e) { /* */ } await local("/logout", {}); $("#setDlg").close(); showGate("login"); };
+$("#logoutBtn").onclick = async () => { if (!(await ask("Auf diesem PC abmelden?", "Abmelden"))) return; try { await mini("/api/logout", {}); } catch (e) { /* */ } await local("/logout", {}); $("#setDlg").close(); showGate("login"); };
 
 // ---------------------------------------------------------------- Start
 window.onShown = () => { poll(); };

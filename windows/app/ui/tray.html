@@ -67,6 +67,28 @@ html,body{background:var(--bg);overflow:hidden}
  <div class="muted" id="msg" style="font-size:12px;min-height:16px;margin-top:8px;text-align:center"></div>
 </div>
 <script>
+// Bestätigung im eigenen Design (statt Browser-Fenster „127.0.0.1 enthält …“)
+function ask(text, ok = "OK", danger = false) {
+  return new Promise((res) => {
+    let d = document.getElementById("askDlg");
+    if (!d) {
+      d = document.createElement("div"); d.id = "askDlg";
+      d.innerHTML = '<div class="ask-box"><div class="ask-ic">?</div><div class="ask-t"></div><div class="ask-b"><button class="btn ask-no">Abbrechen</button><button class="btn pri ask-ok"></button></div></div>';
+      const st = document.createElement("style");
+      st.textContent = '#askDlg{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(15,30,60,.28);backdrop-filter:blur(3px);animation:askIn .15s}#askDlg[hidden]{display:none}@keyframes askIn{from{opacity:0}}#askDlg .ask-box{background:var(--card,#fff);color:var(--ink,#0f1e3c);border-radius:16px;padding:20px 20px 16px;width:min(340px,88vw);box-shadow:0 20px 50px rgba(15,35,70,.25);text-align:center}#askDlg .ask-ic{width:42px;height:42px;margin:0 auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;color:#fff;background:linear-gradient(135deg,var(--a,#0067c0),var(--b,#38a5f5))}#askDlg.danger .ask-ic{background:linear-gradient(135deg,#c42b1c,#ef4444)}#askDlg .ask-t{font-size:15px;line-height:1.45;margin-bottom:16px}#askDlg .ask-b{display:flex;gap:8px}#askDlg .ask-b .btn{flex:1;justify-content:center}#askDlg.danger .ask-ok{background:#c42b1c;border-color:#c42b1c;color:#fff}';
+      document.head.appendChild(st); document.body.appendChild(d);
+    }
+    d.querySelector(".ask-t").textContent = text; d.querySelector(".ask-ok").textContent = ok;
+    d.classList.toggle("danger", danger); d.hidden = false;
+    const done = (v) => { d.hidden = true; document.removeEventListener("keydown", key); res(v); };
+    const key = (e) => { if (e.key === "Escape") done(false); if (e.key === "Enter") done(true); };
+    document.addEventListener("keydown", key);
+    d.querySelector(".ask-ok").onclick = () => done(true); d.querySelector(".ask-no").onclick = () => done(false);
+    d.onclick = (e) => { if (e.target === d) done(false); };
+    d.querySelector(".ask-ok").focus();
+  });
+}
+
 "use strict";
 const $=s=>document.querySelector(s),T=location.hash.slice(1);
 const call=(p,b)=>fetch(p,{method:b===undefined?"GET":"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:b===undefined?undefined:JSON.stringify(b)}).then(r=>r.json());
@@ -95,7 +117,7 @@ window.onShown=tick;setInterval(tick,3000);tick();
 $("#open").onclick=()=>call("/local/open",{});
 $("#close").onclick=()=>call("/local/hide_flyout",{});
 $("#sleep").onclick=async()=>{if(online){await call("/mini/api/system/sleep",{});$("#msg").textContent="Mini-PC wird schlafen gelegt …"}else{await call("/local/wake",{});$("#msg").textContent="Weck-Signal gesendet …"}};
-document.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{const a=b.dataset.a;if(!confirm(a==="reboot"?"Mini-PC neu starten?":"Mini-PC herunterfahren?"))return;await call("/mini/api/system/"+a,{});$("#msg").textContent="Befehl gesendet."});
+document.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{const a=b.dataset.a;if(!(await ask(a==="reboot"?"Mini-PC neu starten?":"Mini-PC herunterfahren?",a==="reboot"?"Neu starten":"Herunterfahren",true)))return;await call("/mini/api/system/"+a,{});$("#msg").textContent="Befehl gesendet."});
 addEventListener("keydown",e=>{if(e.key==="Escape")call("/local/hide_flyout",{})});
 addEventListener("blur",()=>setTimeout(()=>{if(!document.hasFocus())call("/local/hide_flyout",{})},150));
 </script>

@@ -25,6 +25,9 @@ WizardStyle=modern
 Compression=lzma2/ultra64
 SolidCompression=yes
 CloseApplications=force
+CloseApplicationsFilter=*.exe,*.dll,*.pyd
+SetupLogging=yes
+UsePreviousTasks=yes
 RestartApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -60,10 +63,11 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Microsoft WebView2 wird eingerichtet …"; Flags: waituntilterminated; Check: NeedsWebView2
-Filename: "{app}\Butchies-KI-Studio.exe"; Description: "Butchies KI Studio jetzt starten"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\Butchies-KI-Studio.exe"; Parameters: "--tray"; Flags: nowait; Check: WizardSilent
+Filename: "{app}\Butchies-KI-Studio.exe"; Description: "Butchies KI Studio starten (Symbol unten rechts)"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Butchies-KI-Studio.exe"; Parameters: "--tray"; Flags: nowait; Check: WizardSilent and not NoStart
 
 [UninstallRun]
+Filename: "{app}\Butchies-KI-Studio.exe"; Parameters: "--quit"; Flags: runhidden waituntilterminated; RunOnceId: "QuitStudio"
 Filename: "{cmd}"; Parameters: "/c taskkill /f /im Butchies-KI-Studio.exe"; Flags: runhidden; RunOnceId: "StopStudio"
 
 [Code]
@@ -82,4 +86,48 @@ begin
   Result := not (HasWV2(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\' + WV2) or
                  HasWV2(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\' + WV2) or
                  HasWV2(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\' + WV2));
+end;
+
+function NoStart: Boolean;
+begin
+  Result := ExpandConstant('{param:nostart|0}') = '1';
+end;
+
+procedure Log2(S: String);
+begin
+  Log('[Butchies] ' + S);
+end;
+
+{ Laufendes Programm + altes PowerShell-Symbol beenden, bevor Dateien ersetzt werden }
+procedure StopRunning;
+var
+  Exe: String;
+  Code, I: Integer;
+begin
+  Exe := ExpandConstant('{localappdata}\Programs\Butchies KI Studio\Butchies-KI-Studio.exe');
+  if FileExists(Exe) then begin
+    Log2('Beende laufendes Programm sanft (--quit)');
+    Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
+  for I := 1 to 3 do begin
+    Exec(ExpandConstant('{cmd}'), '/c taskkill /f /t /im Butchies-KI-Studio.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    if Code <> 0 then Break;   { 128 = nichts mehr gefunden }
+    Sleep(700);
+  end;
+  Log2('Altes PowerShell-Symbol (Butchies-KI.ps1) beenden');
+  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process -Filter \"Name=''powershell.exe''\" | Where-Object { $_.CommandLine -match ''Butchies-KI\.ps1'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"',
+       '', SW_HIDE, ewWaitUntilTerminated, Code);
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Butchies KI');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopRunning;
+  Result := '';
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  StopRunning;
+  Result := True;
 end;

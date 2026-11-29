@@ -59,6 +59,9 @@ jobs:
           $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($zip))
           $src = [IO.File]::ReadAllText("windows\Setup.ps1")
           $src = $src.Replace('"__PAYLOAD__"', '"' + $b64 + '"')
+          $ver = (Get-Content VERSION -Raw).Trim()
+          $src = $src.Replace('$SetupVersion = "0.0.0"', '$SetupVersion = "' + $ver + '"')
+          $src = $src.Replace('$SetupBuild = 0 ', '$SetupBuild = ${{ github.run_number }} ')
           [IO.File]::WriteAllText("$env:RUNNER_TEMP\Setup-komplett.ps1", $src, (New-Object Text.UTF8Encoding($true)))
       - name: Butchies-KI-Setup.exe erstellen
         shell: powershell
@@ -80,6 +83,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           $manifest = @{
             version = (Get-Content VERSION -Raw).Trim()
+            build = ${{ github.run_number }}
             sha256 = (Get-FileHash download/Butchies-KI-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           }
           $manifest | ConvertTo-Json -Compress | Set-Content download/update.json -Encoding ASCII
