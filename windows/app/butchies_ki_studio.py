@@ -13,12 +13,12 @@ Aufbau:
 Start ohne Fenster zum Testen:  python butchies_ki_studio.py --no-window [--port 8765]
 """
 import base64, collections, ctypes, http.client, json, os, re, secrets, socket, sys, threading, time
-import urllib.parse, urllib.request
+import urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.5'
+VERSION = '0.7.6'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -517,6 +517,7 @@ def fast_loop():
 
 
 def hard_exit():
+    sd_server_stop()
     try:
         p = FAST['proc']
         if p and p.poll() is None:
@@ -656,6 +657,65 @@ def game_running():
         return False
 
 
+SDSRV = {'proc': None, 'port': 8790, 'dev': None}
+
+
+def sd_server_stop():
+    p = SDSRV.get('proc')
+    if p and p.poll() is None:
+        try:
+            p.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+    SDSRV['proc'] = None
+
+
+def sd_server_image(prompt, width, height, steps, out, idx):
+    """Schneller Weg: dauerhaft laufender sd-server (Modell bleibt geladen). Gibt True bei Erfolg zurück."""
+    import subprocess, urllib.request, base64
+    exe = None
+    for h in (GPU_DIR / 'sd').rglob('sd-server*') if (GPU_DIR / 'sd').exists() else []:
+        if h.is_file() and h.suffix.lower() in ('.exe', ''):
+            exe = h
+            break
+    if not exe or game_running():
+        return False
+    try:
+        p = SDSRV.get('proc')
+        if not p or p.poll() is not None or SDSRV['dev'] != idx:
+            sd_server_stop()
+            env = dict(os.environ)
+            if idx is not None:
+                env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
+            cmd = [str(exe), '-m', str(sd_model()), '--diffusion-fa', '--listen-port', str(SDSRV['port']), '--listen-ip', '127.0.0.1']
+            taesd = GPU_DIR / 'taesd.safetensors'
+            if taesd.exists():
+                cmd += ['--taesd', str(taesd)]
+            SDSRV['proc'] = subprocess.Popen(cmd, cwd=str(exe.parent), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                             creationflags=0x08000000 if os.name == 'nt' else 0)
+            SDSRV['dev'] = idx
+            for _ in range(120):
+                time.sleep(1)
+                if SDSRV['proc'].poll() is not None:
+                    return False
+                try:
+                    urllib.request.urlopen('http://127.0.0.1:%d/' % SDSRV['port'], timeout=2)
+                    break
+                except urllib.error.HTTPError:
+                    break
+                except Exception:  # noqa: BLE001
+                    continue
+        body = json.dumps({'prompt': '%s<sd_cpp_extra_args>{"steps": %d, "cfg_scale": 1.0}</sd_cpp_extra_args>' % (prompt, steps),
+                           'size': '%dx%d' % (width, height), 'n': 1, 'response_format': 'b64_json'}).encode()
+        req = urllib.request.Request('http://127.0.0.1:%d/v1/images/generations' % SDSRV['port'], body, {'Content-Type': 'application/json'})
+        r = json.load(urllib.request.urlopen(req, timeout=600))
+        out.write_bytes(base64.b64decode(r['data'][0]['b64_json']))
+        return out.exists()
+    except Exception:  # noqa: BLE001
+        sd_server_stop()
+        return False
+
+
 def gpu_image(prompt, width=512, height=512, steps=4):
     import subprocess
     IMG_DIR.mkdir(parents=True, exist_ok=True)
@@ -670,6 +730,9 @@ def gpu_image(prompt, width=512, height=512, steps=4):
     if idx is not None:
         env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
     t0 = time.time()
+    if sd_server_image(prompt, width, height, steps, out, idx):
+        gjob(100, 'Fertig in %.1f s (Bild-Server)' % (time.time() - t0))
+        return name
     taesd = GPU_DIR / 'taesd.safetensors'
     attempts = [['--taesd', str(taesd)] if taesd.exists() else [], []] if taesd.exists() else [[]]
     tail = []
