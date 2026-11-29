@@ -48,7 +48,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.19"
+VERSION = "0.7.20"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -1762,12 +1762,26 @@ def install_images(backend="cpu"):
     ext_mark("images", {"model": pick, "sd": tag, "backend": backend, "bin": os.path.basename(binary_dir)})
 
 
+UNPACK_PKGS = ["binwalk", "p7zip-full", "squashfs-tools", "unzip", "zip", "xz-utils", "lz4", "zstd", "cpio", "file", "binutils", "unar", "xxd", "bzip2", "gzip", "tar"]
+
+
+def install_unpack_tools(p_from, p_to):
+    """Alles zum Auspacken von Paketen/Firmware: binwalk, 7-Zip, SquashFS, ZIP, Archiv-Werkzeuge."""
+    if DRYRUN:
+        return
+    try:
+        apt_install(UNPACK_PKGS, p_from, p_to)
+    except Exception as error:  # noqa: BLE001
+        log("Entpacker konnten nicht alle installiert werden: %s" % error)
+
+
 def install_rea():
     if DRYRUN:
         raise RuntimeError("Die REA-Installation ist im Testmodus deaktiviert.")
     if sys.platform != "linux" or os.uname().machine != "x86_64":
         raise RuntimeError("Das REA-Paket in Studio setzt Linux x86-64 voraus.")
     if ext_installed("rea"):
+        install_unpack_tools(5, 95)          # auch bei schon vorhandenem REA: Entpacker nachrüsten
         return
     node_release = "node-v24.22.3-linux-x64"
     node_sha256 = "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb"
@@ -1805,6 +1819,7 @@ def install_rea():
         with open(os.path.join(bundle, "installed.json"), "w", encoding="utf-8") as handle:
             json.dump({"version": rea_version}, handle)
         os.rename(bundle, ext_path("rea"))
+    install_unpack_tools(88, 99)
 
 
 # ---------------------------------------------------------------------------
@@ -1863,10 +1878,12 @@ class McpClient:
         env = dict(os.environ, NO_COLOR="1")
         if ext_installed("ghidra") and ghidra_dir():
             env["GHIDRA_INSTALL_DIR"] = ghidra_dir()
-            for jh in ("/usr/lib/jvm/java-21-openjdk-amd64", "/usr/lib/jvm/java-21-openjdk-arm64"):
-                if os.path.isdir(jh):
+            env_set = []
+            for jh in (ext_path("ghidra", "jdk25"), "/usr/lib/jvm/java-21-openjdk-amd64", "/usr/lib/jvm/java-21-openjdk-arm64"):
+                if os.path.isdir(jh) and "JAVA_HOME" not in env_set:
                     env["JAVA_HOME"] = jh
                     env["PATH"] = jh + "/bin:" + env.get("PATH", "")
+                    env_set.append("JAVA_HOME")
         os.makedirs(UPLOAD_DIR, exist_ok=True)
         logf = open(os.path.join(DATA_DIR, "rea.log"), "ab")
         self.proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logf,
@@ -1915,7 +1932,22 @@ def install_ghidra():
     d = ext_path("ghidra")
     os.makedirs(d, exist_ok=True)
     JOB.progress(3, "Installiere Java 21 …")
-    apt_install(["openjdk-21-jdk-headless", "unzip"], 3, 25)
+    apt_install(["openjdk-21-jdk-headless", "unzip"], 3, 12)
+    jdk = os.path.join(d, "jdk25")
+    if not os.path.isdir(jdk):                       # neue Ghidra-Versionen brauchen Java 25 -> Temurin 25 dazu (ohne apt)
+        try:
+            JOB.progress(13, "Lade Java 25 (für neue Ghidra-Versionen) …")
+            jtar = os.path.join(d, "jdk25.tar.gz")
+            download("https://api.adoptium.net/v3/binary/latest/25/ga/linux/%s/jdk/hotspot/normal/eclipse" % ("aarch64" if os.uname().machine in ("aarch64", "arm64") else "x64"),
+                     jtar, lambda fraction, received, total: JOB.progress(13 + fraction * 12, "Lade Java 25 …"))
+            os.makedirs(jdk, exist_ok=True)
+            code, out = run(["tar", "xzf", jtar, "-C", jdk, "--strip-components=1"], timeout=300)
+            os.remove(jtar)
+            if code or not os.path.exists(os.path.join(jdk, "bin", "java")):
+                shutil.rmtree(jdk, ignore_errors=True)
+        except Exception as error:  # noqa: BLE001
+            shutil.rmtree(jdk, ignore_errors=True)
+            log("Java 25 konnte nicht geladen werden: %s" % error)
     JOB.progress(26, "Suche die neueste Ghidra-Version …")
     rel = http_json("https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/latest")
     asset = next((a for a in rel.get("assets", []) if re.match(r"ghidra_.*_PUBLIC_.*\.zip$", a["name"])), None)
@@ -1933,9 +1965,127 @@ def install_ghidra():
     JOB.progress(100, "Ghidra ist bereit – REA nutzt es ab jetzt.")
 
 
+DL_DIR = os.path.join(DATA_DIR, "downloads")
+BUILTIN_TOOLS = [
+    {"name": "entpacken", "description": "Packt eine Datei (Paket, Firmware, .bin, Archiv, ZIP, SquashFS, tar …) in einen Ordner aus und zeigt den Inhalt. Probiert 7-Zip, binwalk, tar, unsquashfs nacheinander.", "properties": {"pfad": "Pfad der Datei auf dem Mini-PC"}},
+    {"name": "dateien_zeigen", "description": "Listet den Inhalt eines Ordners (Baum mit Größen).", "properties": {"pfad": "Ordnerpfad"}},
+    {"name": "datei_info", "description": "Zeigt Dateityp, Größe, Prüfsumme und die ersten Bytes (Hex) einer Datei.", "properties": {"pfad": "Dateipfad"}},
+    {"name": "text_lesen", "description": "Liest den Anfang einer Textdatei (Skript, Konfiguration).", "properties": {"pfad": "Dateipfad"}},
+    {"name": "zip_erstellen", "description": "Packt eine Datei oder einen Ordner in eine ZIP-Datei, die der Nutzer herunterladen kann (liefert den Download-Link).", "properties": {"pfad": "Datei oder Ordner"}},
+]
+
+
+def builtin_openai_tools():
+    return [{"type": "function", "function": {"name": "stu_" + t["name"], "description": t["description"],
+             "parameters": {"type": "object", "properties": {k: {"type": "string", "description": v} for k, v in t["properties"].items()}, "required": list(t["properties"])}}}
+            for t in BUILTIN_TOOLS]
+
+
+def _safe_path(p):
+    base = os.path.realpath(UPLOAD_DIR)
+    full = os.path.realpath(os.path.join(base, str(p or "")))
+    if full != base and not full.startswith(base + os.sep):
+        raise RuntimeError("Nur Dateien im Upload-Ordner (%s) sind erlaubt." % base)
+    return full
+
+
+def _tree(root, limit=150):
+    rows = []
+    for dp, dn, fn in os.walk(root):
+        for n in sorted(dn) + sorted(fn):
+            full = os.path.join(dp, n)
+            rel = os.path.relpath(full, root)
+            rows.append(rel + ("/" if os.path.isdir(full) else "  (%d Byte)" % os.path.getsize(full)))
+            if len(rows) >= limit:
+                return "\n".join(rows) + "\n… (weitere Einträge nicht gezeigt)"
+    return "\n".join(rows) or "(leer)"
+
+
+def _count_files(root):
+    return sum(len(f) for _, _, f in os.walk(root))
+
+
+def builtin_call(name, args):
+    name = name[4:] if name.startswith("stu_") else name
+    path = _safe_path(args.get("pfad", ""))
+    if name == "entpacken":
+        if not os.path.isfile(path):
+            return "Datei nicht gefunden: " + path, False
+        out = path + "_entpackt"
+        shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(out)
+        log_lines = ["Dateityp: " + run(["file", "-b", path], 30)[1].strip()]
+        steps = [("7-Zip", ["7z", "x", "-y", "-o" + out, path]),
+                 ("binwalk", ["binwalk", "-e", "-M", "--run-as=root", "-C", out, path]),
+                 ("binwalk (ältere Syntax)", ["binwalk", "-e", "-M", "-C", out, path]),
+                 ("tar", ["tar", "xf", path, "-C", out]),
+                 ("unsquashfs", ["unsquashfs", "-f", "-d", os.path.join(out, "squashfs"), path]),
+                 ("unar", ["unar", "-f", "-o", out, path])]
+        used = ""
+        try:                                           # Python-Bordmittel: klappt auch ohne installierte Werkzeuge
+            import zipfile, tarfile
+            if zipfile.is_zipfile(path):
+                zipfile.ZipFile(path).extractall(out)
+                used = "ZIP (Python)"
+            elif tarfile.is_tarfile(path):
+                tarfile.open(path).extractall(out, filter="data")
+                used = "tar (Python)"
+            if used:
+                log_lines.append("%s: %d Dateien" % (used, _count_files(out)))
+        except Exception as error:  # noqa: BLE001
+            log_lines.append("Python-Entpacken: %s" % str(error)[:120])
+            used = ""
+        for label, cmd in ([] if used else steps):
+            if not shutil.which(cmd[0]):
+                continue
+            code, txt = run(cmd, timeout=900)
+            n = _count_files(out)
+            log_lines.append("%s: Code %s, %d Dateien" % (label, code, n))
+            if n > 1 or (n == 1 and code == 0 and label != "7-Zip"):
+                used = label
+                break
+        if not used:
+            return ("Nichts ausgepackt.\n" + "\n".join(log_lines) + "\nTipp: Die Datei ist evtl. verschlüsselt oder ein reines Programm-Abbild – "
+                    "dann mit den rea_-Werkzeugen untersuchen. Fehlen Werkzeuge, im Studio unter Erweiterungen „Programme analysieren (REA)“ erneut installieren."), False
+        return "Ausgepackt mit %s nach %s\n%s\n\nInhalt:\n%s" % (used, out, "\n".join(log_lines), _tree(out)), True
+    if name == "dateien_zeigen":
+        if not os.path.isdir(path):
+            return "Ordner nicht gefunden: " + path, False
+        return _tree(path, 300), True
+    if name == "datei_info":
+        if not os.path.isfile(path):
+            return "Datei nicht gefunden: " + path, False
+        with open(path, "rb") as f:
+            head = f.read(64)
+            f.seek(0)
+            sha = hashlib.file_digest(f, "sha256").hexdigest()
+        return "Typ: %s\nGröße: %d Byte\nSHA256: %s\nAnfang (Hex): %s" % (run(["file", "-b", path], 30)[1].strip(), os.path.getsize(path), sha, head.hex(" ")), True
+    if name == "text_lesen":
+        if not os.path.isfile(path):
+            return "Datei nicht gefunden: " + path, False
+        with open(path, "rb") as f:
+            return f.read(10000).decode("utf-8", "replace"), True
+    if name == "zip_erstellen":
+        if not os.path.exists(path):
+            return "Pfad nicht gefunden: " + path, False
+        os.makedirs(DL_DIR, exist_ok=True)
+        base = os.path.join(DL_DIR, re.sub(r"[^\w.\-]", "_", os.path.basename(path.rstrip("/"))) + "-" + time.strftime("%H%M%S"))
+        if os.path.isdir(path):
+            shutil.make_archive(base, "zip", path)
+        else:
+            import zipfile
+            with zipfile.ZipFile(base + ".zip", "w", zipfile.ZIP_DEFLATED) as z:
+                z.write(path, os.path.basename(path))
+        fn = os.path.basename(base) + ".zip"
+        return "ZIP erstellt (%d Byte). Download-Link für den Nutzer: /api/dl/%s" % (os.path.getsize(base + ".zip"), fn), True
+    return "Unbekanntes Werkzeug", False
+
+
 REA = McpClient([ext_path("rea", "rea"), "mcp"])
 REA_PROMPT = (
-    "\n\nDu kannst Programme mit REA-Werkzeugen (Namen beginnen mit rea_) untersuchen. Hochgeladene Dateien liegen "
+    "\n\nBei Paketen, Firmware oder .bin-Dateien zuerst stu_entpacken benutzen (packt aus und zeigt den Inhalt), dann stu_dateien_zeigen, "
+    "stu_text_lesen und stu_datei_info. Will der Nutzer die Dateien haben, stu_zip_erstellen aufrufen und den Download-Link ausgeben. "
+    "Du kannst Programme mit REA-Werkzeugen (Namen beginnen mit rea_) untersuchen. Hochgeladene Dateien liegen "
     "unter dem genannten Pfad auf dem Mini-PC. Öffne die Datei zuerst, arbeite dich dann gezielt vor (Texte, Funktionen, "
     "Pseudocode) und erkläre am Ende verständlich auf Deutsch, wie es funktioniert – mit Belegen (Funktionsnamen, "
     "Adressen, Strings). Nutze höchstens 8 Werkzeug-Aufrufe. Analysiere nur Software, die dem Nutzer gehört oder die er "
@@ -3988,6 +4138,19 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if path.startswith("/api/dl/"):
+            fn = os.path.basename(path.rsplit("/", 1)[1])
+            fp = os.path.join(DL_DIR, fn)
+            if not fn.endswith(".zip") or not os.path.isfile(fp):
+                return self.error("Datei nicht gefunden", 404)
+            with open(fp, "rb") as f:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", 'attachment; filename="%s"' % fn)
+                self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+                self.end_headers()
+                shutil.copyfileobj(f, self.wfile)
+            return
         if path == "/api/logs":
             with _log_lock:
                 lines = list(_log_buffer)[-300:]
@@ -4565,10 +4728,10 @@ class Handler(BaseHTTPRequestHandler):
     def rea_loop(self, payload, emit):
         """Werkzeug-Schleife mit REA. True = Antwort komplett gesendet; False = normal weiter streamen."""
         try:
-            tools = REA.openai_tools()
+            tools = REA.openai_tools() + builtin_openai_tools()
         except Exception as error:  # noqa: BLE001
             emit(studio_tool={"name": "REA starten", "state": "err", "info": str(error)[:200]})
-            return False
+            tools = builtin_openai_tools()
         msgs = payload["messages"]
         msgs[0] = dict(msgs[0], content=msgs[0]["content"] + REA_PROMPT)
         for _ in range(8):
@@ -4607,13 +4770,16 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     args = {}
                 short = ", ".join("%s=%s" % (k, str(v)[:40]) for k, v in list(args.items())[:3])
-                emit(studio_tool={"name": name.replace("rea_", "REA: "), "args": short, "state": "run"})
+                emit(studio_tool={"name": name.replace("rea_", "REA: ").replace("stu_", "Entpacker: "), "args": short, "state": "run"})
                 t0 = time.time()
                 try:
-                    out, ok = REA.call_tool(name[4:] if name.startswith("rea_") else name, args)
+                    if name.startswith("stu_"):
+                        out, ok = builtin_call(name, args)
+                    else:
+                        out, ok = REA.call_tool(name[4:] if name.startswith("rea_") else name, args)
                 except Exception as error:  # noqa: BLE001
                     out, ok = "Fehler: %s" % error, False
-                emit(studio_tool={"name": name.replace("rea_", "REA: "), "args": short,
+                emit(studio_tool={"name": name.replace("rea_", "REA: ").replace("stu_", "Entpacker: "), "args": short,
                                   "state": "ok" if ok else "err", "secs": round(time.time() - t0, 1)})
                 msgs.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": out})
                 ACTIVITY.touch()
