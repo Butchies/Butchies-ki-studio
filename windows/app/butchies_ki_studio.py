@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.29'
+VERSION = '0.8.30'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1599,6 +1599,34 @@ def work_area():
         return 0, 0, 1920, 1040
 
 
+def clipboard_text():
+    """Text aus der Windows-Zwischenablage lesen – ohne die Browser-Abfrage („möchte Text und Bilder in der Zwischenablage anzeigen“)."""
+    try:
+        u = ctypes.windll.user32
+        k = ctypes.windll.kernel32
+        u.GetClipboardData.restype = ctypes.c_void_p
+        k.GlobalLock.restype = ctypes.c_void_p
+        k.GlobalLock.argtypes = [ctypes.c_void_p]
+        k.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        if not u.OpenClipboard(None):
+            return ''
+        try:
+            h = u.GetClipboardData(13)          # CF_UNICODETEXT
+            if not h:
+                return ''
+            p = k.GlobalLock(h)
+            if not p:
+                return ''
+            try:
+                return ctypes.wstring_at(p)
+            finally:
+                k.GlobalUnlock(h)
+        finally:
+            u.CloseClipboard()
+    except Exception:  # noqa: BLE001
+        return ''
+
+
 GEO = {}
 
 
@@ -1708,6 +1736,9 @@ def run_native(port, start_hidden=True, open_flyout=False):
 
         def win_min(self):
             webview.active_window().minimize()
+
+        def paste_text(self):
+            return clipboard_text()
 
         def fullscreen(self, sub=False):
             """Vollbild ohne Fensterrahmen – getrennt von „Maximieren“."""

@@ -1089,7 +1089,7 @@ document.addEventListener("contextmenu", (e) => {
   const ins = (txt) => { el.focus(); el.setRangeText(txt, el.selectionStart, el.selectionEnd, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); };
   if (editable) add("Ausschneiden", !!selText, async () => { await navigator.clipboard.writeText(selText); ins(""); });
   add("Kopieren", !!selText, () => navigator.clipboard.writeText(selText));
-  if (editable) add("Einfügen", true, async () => ins(await navigator.clipboard.readText()));
+  if (editable) add("Einfügen", true, async () => ins(NATIVE() && window.pywebview.api.paste_text ? await window.pywebview.api.paste_text() : await navigator.clipboard.readText()));
   if (el) add("Alles auswählen", true, () => { el.focus(); el.select(); });
   document.body.appendChild(m);
   m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 6) + "px"; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 6) + "px";
