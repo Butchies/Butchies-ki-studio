@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.48'
+VERSION = '0.8.49'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -1681,6 +1681,35 @@ class Handler(BaseHTTPRequestHandler):
                     except OSError:
                         pass
             return self._send(200, {'ok': True})
+        if path == '/local/download':
+            url = str(data.get('url', ''))
+            if not re.match(r'^/api/dl/[\w.\-]+\.zip$', url):
+                return self._send(200, {'ok': False, 'error': 'Ungültiger Link.'})
+            dl = Path(os.path.expanduser('~')) / 'Downloads'
+            dl.mkdir(parents=True, exist_ok=True)
+            dest = dl / url.rsplit('/', 1)[1]
+            try:
+                conn, resp = mini_request('GET', url, timeout=300)
+            except ConnectionError:
+                return self._send(200, {'ok': False, 'error': 'Mini-PC nicht erreichbar.'})
+            try:
+                if resp.status != 200:
+                    return self._send(200, {'ok': False, 'error': 'Datei nicht mehr auf dem Mini-PC (Status %s).' % resp.status})
+                with open(dest, 'wb') as f:
+                    while True:
+                        b = resp.read(1 << 20)
+                        if not b:
+                            break
+                        f.write(b)
+            except Exception as e:  # noqa: BLE001
+                return self._send(200, {'ok': False, 'error': str(e)})
+            finally:
+                conn.close()
+            try:
+                subprocess.Popen(['explorer', '/select,', str(dest)])
+            except Exception:  # noqa: BLE001
+                pass
+            return self._send(200, {'ok': True, 'file': str(dest), 'size': dest.stat().st_size})
         if path == '/local/img_folder':
             IMG_DIR.mkdir(parents=True, exist_ok=True)
             try:

@@ -672,3 +672,5 @@ dialog.lib{width:min(980px,96vw)}.libbar{height:8px;border-radius:6px;background
 h4.sub{margin:18px 0 4px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--a,#2b7cff)}
 
 .imgbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 4px;font-size:13px}.imgbar select{padding:4px 8px;border-radius:10px;border:1px solid var(--line,#0002);background:var(--card,#fff);color:var(--text)}
+
+.dlzip{margin:6px 0;gap:8px}.dlzip small{opacity:.7;margin-left:4px}

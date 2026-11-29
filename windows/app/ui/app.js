@@ -256,6 +256,8 @@ function md(src, live) {
     flushL(); para.push(l);
   }
   flushP(); flushL();
+  const dlBtn = (u) => `<button class="btn dlzip" data-dl="${u}"><svg class="ico"><use href="#i-file"/></svg>ZIP herunterladen <small>${u.split("/").pop()}</small></button>`;
+  out = out.replace(/<code>(\/api\/dl\/[\w.-]+\.zip)<\/code>/g, (m, u) => dlBtn(u)).replace(/(^|[\s>(])(\/api\/dl\/[\w.-]+\.zip)(?![\w.\-"<])/g, (m, a, u) => a + dlBtn(u));
   return out.replace(/\u0000(\d+)\u0000/g, (m, n) => {
     const b = blocksOut[+n]; const isPage = /^(html|svg)$/i.test(b.lang) || /^\s*<!doctype html|^\s*<html|^\s*<svg/i.test(b.code);
     const card = isPage && !b.open && !live ? `<div class="artifact" data-art="${n}"><div class="ic"><svg class="ico" style="width:20px;height:20px;color:var(--a)"><use href="#i-file"/></svg></div><div><b>${/svg/i.test(b.lang) ? "Grafik" : "Webseite"}</b><small>In der Vorschau öffnen</small></div></div>` : "";
@@ -307,6 +309,7 @@ function wireMsgs() {
     c.messages.splice(i); send(null, true);
   };
   $$("#msgs [data-regen]").forEach((b) => b.onclick = () => redo(+b.dataset.regen));
+  $$("#msgs [data-dl]").forEach((b) => b.onclick = async () => { const t = b.innerHTML; b.disabled = true; b.textContent = "Lädt herunter … (kann bei großen Dateien etwas dauern)"; const r = await local("/download", { url: b.dataset.dl }); b.disabled = false; b.innerHTML = t; toast(r && r.ok ? "Gespeichert in Downloads: " + r.file : (r && r.error) || "Download fehlgeschlagen"); });
   $$("#msgs [data-retry]").forEach((b) => b.onclick = () => redo(+b.dataset.retry));
   $$("#msgs [data-art]").forEach((b) => b.onclick = () => { const art = b.closest(".m-ai"); const m = c.messages[+art.dataset.i]; const pages = codeBlocks(m.content).filter((x) => /^(html|svg)$/i.test(x.lang) || /^\s*<!doctype html|^\s*<html|^\s*<svg/i.test(x.code)); openPreview(pages); });
 }
