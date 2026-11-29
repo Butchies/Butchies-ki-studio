@@ -57,7 +57,7 @@ async function poll() {
   try {
     const d = await local("/state");
     S.gpuReady = d.gpu_ready; S.gjob = d.gjob; renderGpu();
-    S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.fast = d.fast; S.ver = d.version; S.appVer = d.app_version; S.appUpd = d.app_update || {};
+    S.cfg = d.config; S.st = d.status && d.status.ok ? d.status : S.st; S.online = d.online; S.logged = d.logged_in; S.waking = d.waking; S.events = d.events; S.gpus = d.gpus; S.fast = d.fast; S.music_ready = d.music_ready; S.ver = d.version; S.appVer = d.app_version; S.appUpd = d.app_update || {};
     if (d.online && d.logged_in === false) showGate(d.needs_password ? "setup" : "login");
     else if (!d.online && !S.st) showGate("offline");
     else hideGate();
@@ -515,6 +515,7 @@ function renderGpu() {
   $("#gpuJobName").textContent = g.error ? "Fehler: " + g.error : g.name; $("#gpuJobPct").textContent = g.running ? g.percent + " %" : ""; $("#gpuJobText").textContent = g.text || ""; blocks($("#gpuJobBlocks"), g.percent || 0);
 }
 $("#fastSetup").onclick = async () => { try { await local("/fast_setup", {}); toast("Schnell-KI wird geladen (ca. 12 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
+$("#musSetup").onclick = async () => { try { await local("/music_setup", {}); toast("Musik wird geladen (ca. 6 GB) – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 $("#gpuSetup").onclick = async () => { try { await local("/gpu_setup", {}); toast("Grafikkarte wird eingerichtet – Fortschritt hier."); poll(); } catch (e) { toast(e.message); } };
 async function makeImage(prompt) {
   let c = curChat();
@@ -546,9 +547,11 @@ async function makeImage(prompt) {
 // ---------------------------------------------------------------- Musik
 async function loadMusic() {
   let d; try { d = await mini("/api/music"); } catch (e) { $("#muMsg").textContent = e.message; return; }
-  $("#muGo").disabled = !d.installed;
-  if (!d.installed) $("#muMsg").innerHTML = 'Erst einmal die Erweiterung installieren (ca. 5,7 GB, baut sich auf dem Mini-PC selbst): <button class="btn sm pri" id="muInst">Musik installieren</button>';
-  if (!d.installed) $("#muInst").onclick = async () => { try { await mini("/api/ext/install", { id: "music" }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } };
+  const pcMusic = NATIVE() && S.cfg.gpu_music !== false && S.music_ready;
+  $("#muGo").disabled = !d.installed && !pcMusic;
+  if (!d.installed && !pcMusic) $("#muMsg").innerHTML = 'Erst einmal die Erweiterung installieren (ca. 5,7 GB, baut sich auf dem Mini-PC selbst): <button class="btn sm pri" id="muInst">Musik installieren</button>';
+  else if (pcMusic) $("#muMsg").textContent = "Songs entstehen auf deiner Grafikkarte – bei Spielen im Vollbild übernimmt der Mini-PC.";
+  if (!d.installed && !pcMusic) $("#muInst").onclick = async () => { try { await mini("/api/ext/install", { id: "music" }); toast("Installation gestartet – Fortschritt im Cockpit."); } catch (e) { toast(e.message); } };
   const songs = d.songs || []; $("#muCount").textContent = songs.length ? songs.length + " Songs" : "";
   const favs = JSON.parse(localStorage.getItem("bks-fav") || "[]");
   songs.sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || b.created - a.created);
@@ -561,6 +564,19 @@ $("#muGo").onclick = async () => {
   const custom = $("#muMode .on").dataset.m === "custom";
   const body = { caption: $("#muCaption").value, lyrics: $("#muLyrics").value, duration: +$("#muLen").value, language: "de", instrumental: $("#muInstr").classList.contains("on") };
   if (custom) Object.assign(body, { title: $("#muTitle").value, bpm: +$("#muBpm").value || null, key: $("#muKey").value, timesig: +$("#muSig").value || null, seed: $("#muSeed").value === "" ? null : +$("#muSeed").value, variants: $("#muVar").classList.contains("on") ? 2 : 1 });
+  const pcMusic = NATIVE() && S.cfg.gpu_music !== false && S.music_ready;
+  if (pcMusic) {
+    $("#muGo").disabled = true;
+    try {
+      for (let v = 0; v < (body.variants || 1); v++) {
+        try { await local("/music_song", { caption: body.caption, lyrics: body.lyrics, duration: body.duration, language: body.language, opts: { title: body.title || "", instrumental: body.instrumental, bpm: body.bpm, key: body.key, timesig: body.timesig, seed: body.seed } }); }
+        catch (e) { if (/Spiel/.test(e.message)) { await mini("/api/music/generate", body); $("#muMsg").textContent = "Ein Spiel läuft – der Mini-PC erzeugt den Song (einige Minuten, Fortschritt im Cockpit)."; return; } throw e; }
+        for (;;) { await new Promise((r) => setTimeout(r, 1000)); const d = await local("/state"); const g = d.gjob; $("#muMsg").textContent = (body.variants > 1 ? `Variante ${v + 1}: ` : "") + (g.text || "Grafikkarte arbeitet …") + " " + (g.percent || 0) + " %"; if (!g.running) { if (g.error) { if (/Spiel/.test(g.error)) { await mini("/api/music/generate", body); $("#muMsg").textContent = "Ein Spiel läuft – der Mini-PC erzeugt den Song."; return; } throw new Error(g.error); } break; } }
+      }
+      toast("Song fertig! 🎵"); $("#muMsg").textContent = "Fertig – dein Song steht unten in der Liste."; loadMusic();
+    } catch (e) { $("#muMsg").textContent = e.message; } finally { $("#muGo").disabled = false; }
+    return;
+  }
   try { await mini("/api/music/generate", body); $("#muMsg").textContent = "Song wird erzeugt – das dauert auf dem Mini-PC einige Minuten. Fortschritt im Cockpit unter „Aufgaben“."; }
   catch (e) { $("#muMsg").textContent = e.message; }
 };
@@ -671,6 +687,7 @@ function fillSettings() {
   $("#verInfo").textContent = "Windows-Programm " + (S.ver || "") + (st.version ? " · Mini-PC " + st.version : "");
   const g = (S.gpus || []).find((x) => x.dedicated) || (S.gpus || [])[0];
   { const dv = $("#gpuDev"); const cur = String(S.cfg.gpu_device || "auto"); const opts = '<option value="auto">Automatisch</option>' + (S.gpus || []).map((x) => `<option value="${x.index}">${esc(x.name)}</option>`).join(""); if (dv.dataset.o !== opts) { dv.innerHTML = opts; dv.dataset.o = opts; } dv.value = cur; }
+  $("#musSetup").hidden = !!S.music_ready; $("#musSub").textContent = S.music_ready ? "Songs entstehen auf deiner Grafikkarte – bei Spielen übernimmt der Mini-PC" : "Songs auf deiner Grafikkarte statt auf dem Mini-PC (ca. 6 GB)";
   { const f = S.fast || {}; $("#fastSetup").hidden = !!f.ready; $("#fastSub").textContent = !f.ready ? "Läuft auf deiner Grafikkarte und ist für Mini-PC, Handy und Werkzeuge im Heimnetz abrufbar (ca. 12 GB)" : f.paused ? "Pausiert – ein Spiel läuft" : f.running ? (f.registered ? "Läuft und ist im Heimnetz erreichbar" : "startet …") : "Bereit – Schalter einschalten zum Starten"; }
   $("#gpuName").textContent = g ? g.name : (S.gpus ? "Keine Grafikkarte gefunden" : "suche Grafikkarte …"); $("#gpuSub").textContent = g ? (g.dedicated ? "in diesem PC gefunden" : "Prozessor-Grafik") : "";
   if (NATIVE()) local("/autostart_state", {}).then((d) => $("#swAutostart").classList.toggle("on", !!d.result)).catch(() => {});

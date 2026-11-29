@@ -46,7 +46,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.6.4"
+VERSION = "0.6.5"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -3206,6 +3206,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/api/stt":
             return self.stt()
+        if path == "/api/music/import":
+            return self.music_import()
         data = self.body()
         if path.startswith("/v1/"):
             return gateway_post(self, path, data)
@@ -3627,6 +3629,38 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=later, daemon=True).start()
             return
         return self.error("Nicht gefunden", 404)
+
+    # --- Song, der auf dem Haupt-PC (Grafikkarte) gerechnet wurde: hier nur noch mastern + einsortieren --------
+    def music_import(self):
+        if not self.session():
+            return self.error("Bitte anmelden", 401)
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > 150_000_000:
+            return self.error("Keine oder zu große Datei")
+        try:
+            meta = json.loads(base64.b64decode(self.headers.get("X-Song", "")).decode("utf-8"))
+        except (ValueError, TypeError):
+            return self.error("Song-Angaben unlesbar")
+        raw = self.rfile.read(n)
+        if raw[:4] != b"RIFF":
+            return self.error("Keine WAV-Datei")
+        os.makedirs(SONGS, exist_ok=True)
+        sid = secrets.token_hex(12)
+        wav = os.path.join(SONGS, sid + ".wav")
+        with open(wav, "wb") as f:
+            f.write(raw)
+        code, out = run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", "loudnorm=I=-14:TP=-1.0:LRA=11", "-ar", "44100",
+                         "-codec:a", "libmp3lame", "-b:a", "320k", os.path.join(SONGS, sid + ".mp3")], timeout=300)
+        if code != 0:
+            os.remove(wav)
+            return self.error("Mastering fehlgeschlagen: " + out[:200], 500)
+        rec = {"id": sid, "caption": str(meta.get("caption", ""))[:500], "title": str(meta.get("title", ""))[:80],
+               "lyrics": str(meta.get("lyrics", ""))[:4000], "duration": meta.get("duration", 0), "created": time.time(),
+               "seconds": int(meta.get("seconds", 0) or 0), "wav": True, "gpu": str(meta.get("gpu", ""))[:60]}
+        with open(os.path.join(SONGS, sid + ".json"), "w", encoding="utf-8") as f:
+            json.dump(rec, f, ensure_ascii=False)
+        log("Song vom Haupt-PC übernommen: %s" % rec["caption"][:60])
+        return self.send_json({"ok": True, "id": sid})
 
     # --- Sprache -> Text (Audio als Rohdaten) ---------------------------------
     def stt(self):

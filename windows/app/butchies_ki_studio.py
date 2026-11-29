@@ -12,13 +12,13 @@ Aufbau:
 
 Start ohne Fenster zum Testen:  python butchies_ki_studio.py --no-window [--port 8765]
 """
-import collections, ctypes, http.client, json, os, re, secrets, socket, sys, threading, time
+import base64, collections, ctypes, http.client, json, os, re, secrets, socket, sys, threading, time
 import urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.7.0'
+VERSION = '0.7.1'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -259,7 +259,7 @@ def local_state():
             'needs_password': STATE.get('needs_password', False), 'error': STATE['error'],
             'waking': time.time() - STATE['waking'] < 120, 'status': st,
             'config': {k: CFG.get(k) for k in PUBLIC_KEYS}, 'events': list(EVENTS)[:20],
-            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'fast': fast_state(), 'gjob': dict(GJOB),
+            'native': NATIVE[0], 'gpus': GPUS[0], 'gpu_ready': gpu_ready(), 'fast': fast_state(), 'music_ready': music_ready(), 'gjob': dict(GJOB),
         }
 
 
@@ -379,7 +379,7 @@ def gpu_setup():
 # ---------------------------------------------------------------- Schnell-KI (gpt-oss-20b auf dieser Grafikkarte, für den ganzen Haushalt)
 FAST_DIR = HOME / 'schnell'
 FAST_PORT = 8082
-FAST = {'proc': None, 'registered': False, 'paused': False}
+FAST = {'proc': None, 'registered': False, 'paused': False, 'hold': False}
 
 
 def fast_exe():
@@ -488,7 +488,7 @@ def fast_loop():
             gaming = game_running()
             if fast_running() and (not want or gaming):
                 fast_stop(paused=gaming)
-            elif want and not gaming and not fast_running():
+            elif want and not gaming and not FAST['hold'] and not fast_running():
                 FAST['paused'] = False
                 fast_start()
             elif not want:
@@ -523,6 +523,99 @@ def hard_exit():
 def socket_name():
     import socket
     return socket.gethostname()[:40]
+
+
+# ---------------------------------------------------------------- Musik (ACE-Step auf dieser Grafikkarte)
+MUSIC_DIR = HOME / 'musik'
+ACE_HF = 'Serveurperso/ACE-Step-1.5-GGUF'
+ACE_FILES = ['acestep-5Hz-lm-1.7B-Q8_0.gguf', 'Qwen3-Embedding-0.6B-Q8_0.gguf', 'acestep-v15-turbo-Q8_0.gguf', 'vae-BF16.gguf']
+ACE_ZIP = 'https://github.com/Butchies/Butchies-ki-studio/releases/download/acestep-win/acestep-win-vulkan-x64.zip'
+
+
+def ace_exe(name):
+    hits = list((MUSIC_DIR / 'bin').rglob(name + '.exe')) if (MUSIC_DIR / 'bin').exists() else []
+    return hits[0] if hits else None
+
+
+def music_ready():
+    return bool(ace_exe('ace-lm') and ace_exe('ace-synth') and all((MUSIC_DIR / 'models' / f).exists() for f in ACE_FILES))
+
+
+def music_setup():
+    import zipfile
+    import shutil
+    MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+    gjob(2, 'Lade ACE-Step für Windows …')
+    z = MUSIC_DIR / 'ace.zip'
+    fetch(ACE_ZIP, z, 3, 8, 'ACE-Step')
+    shutil.rmtree(MUSIC_DIR / 'bin', ignore_errors=True)
+    with zipfile.ZipFile(z) as zf:
+        zf.extractall(MUSIC_DIR / 'bin')
+    z.unlink()
+    if not (ace_exe('ace-lm') and ace_exe('ace-synth')):
+        raise RuntimeError('ace-lm / ace-synth nicht im Paket gefunden')
+    (MUSIC_DIR / 'models').mkdir(exist_ok=True)
+    for i, fn in enumerate(ACE_FILES):
+        dest = MUSIC_DIR / 'models' / fn
+        if not dest.exists():
+            fetch('https://huggingface.co/%s/resolve/main/%s' % (ACE_HF, fn), dest, 9 + 90 * i / len(ACE_FILES), 9 + 90 * (i + 1) / len(ACE_FILES), 'Musik-Modell')
+    gjob(100, 'Fertig – Songs entstehen jetzt auf deiner Grafikkarte')
+
+
+def music_song(caption, lyrics, duration, language, opts):
+    import subprocess
+    import tempfile
+    if game_running():
+        raise RuntimeError('Ein Spiel läuft im Vollbild – die Grafikkarte pausiert. Der Song kann auf dem Mini-PC entstehen.')
+    FAST['hold'] = True               # Schnell-KI macht Platz im Grafikspeicher
+    fast_stop(paused=False)
+    t0 = time.time()
+    try:
+        with tempfile.TemporaryDirectory(prefix='song-', dir=str(MUSIC_DIR)) as work:
+            req = {'caption': caption, 'lyrics': '[Instrumental]' if opts.get('instrumental') else lyrics, 'duration': float(duration),
+                   'vocal_language': language, 'output_format': 'wav', 'peak_clip': 10}
+            for k_in, k_out in (('bpm', 'bpm'), ('key', 'keyscale'), ('timesig', 'timesignature'), ('seed', 'seed')):
+                if opts.get(k_in) not in (None, '', 0):
+                    req[k_out] = opts[k_in]
+            r0 = os.path.join(work, 'request.json')
+            with open(r0, 'w', encoding='utf-8') as f:
+                json.dump(req, f, ensure_ascii=False)
+            env = dict(os.environ)
+            idx = gpu_device_index()
+            if idx is not None:
+                env['GGML_VK_VISIBLE_DEVICES'] = str(idx)
+            steps = [(5, 40, 'Plane Melodie und Text …', 'ace-lm', r0), (40, 90, 'Singe und spiele den Song ein …', 'ace-synth', os.path.join(work, 'request0.json'))]
+            for a, b, label, exe, rq in steps:
+                gjob(a, label)
+                p = subprocess.Popen([str(ace_exe(exe)), '--models', str(MUSIC_DIR / 'models'), '--request', rq], cwd=work, env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000 if os.name == 'nt' else 0)
+                ts = time.time()
+                while p.poll() is None:
+                    gjob(a + (b - a) * (1 - 2.718 ** (-(time.time() - ts) / max(20.0, float(duration) / 3))), label)
+                    time.sleep(1)
+                if p.returncode:
+                    raise RuntimeError('ACE-Step ist mit Fehler %s beendet' % p.returncode)
+            wav = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.endswith('.wav')), None)
+            if not wav:
+                raise RuntimeError('ACE-Step hat keine Audiodatei erzeugt')
+            gjob(92, 'Schicke den Song zum Mini-PC (Mastering) …')
+            gname = next((g['name'] for g in (GPUS[0] or []) if g.get('index') == gpu_device_index()), 'Grafikkarte')
+            meta = {'caption': caption, 'lyrics': lyrics, 'title': opts.get('title', ''), 'duration': duration,
+                    'seconds': round(time.time() - t0), 'gpu': gname}
+            with open(wav, 'rb') as f:
+                body = f.read()
+            conn, resp = mini_request('POST', '/api/music/import', body, {
+                'Content-Type': 'application/octet-stream', 'X-Song': base64.b64encode(json.dumps(meta).encode()).decode()}, 600)
+            try:
+                raw = resp.read()
+                if resp.status != 200:
+                    raise RuntimeError('Mini-PC hat den Song nicht angenommen: ' + raw[:200].decode('utf-8', 'replace'))
+            finally:
+                conn.close()
+        gjob(100, 'Fertig in %d s auf %s' % (time.time() - t0, gname))
+        return 'ok'
+    finally:
+        FAST['hold'] = False
 
 
 def gpu_device_index():
@@ -729,6 +822,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {'ok': run_gjob('Grafikkarte einrichten', gpu_setup)})
         if path == '/local/fast_setup':
             return self._send(200, {'ok': run_gjob('Schnell-KI einrichten', fast_setup)})
+        if path == '/local/music_setup':
+            return self._send(200, {'ok': run_gjob('Musik einrichten', music_setup)})
+        if path == '/local/music_song':
+            if not music_ready():
+                return self._send(400, {'ok': False, 'error': 'Musik auf der Grafikkarte ist nicht eingerichtet'})
+            o = data.get('opts') or {}
+            return self._send(200, {'ok': run_gjob('Song', music_song, str(data.get('caption', ''))[:500], str(data.get('lyrics', ''))[:4000],
+                                                   max(10, min(300, int(data.get('duration') or 120))), str(data.get('language', 'de'))[:5], o)})
         if path == '/local/gpu_image':
             prompt = str(data.get('prompt', '')).strip()[:1000]
             if not prompt or not gpu_ready():
