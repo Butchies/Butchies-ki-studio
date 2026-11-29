@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = 'Butchies KI Studio'
-VERSION = '0.8.53'
+VERSION = '0.8.54'
 BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
 UI = BASE / 'ui'
 HOME = Path(os.environ.get('BKS_HOME') or (Path(os.environ.get('APPDATA') or Path.home()) / 'ButchiesKI'))
@@ -955,6 +955,9 @@ def yue_song(caption, lyrics, duration, language, opts):
                 while p.poll() is None:
                     gjob(5 + 85 * (1 - 2.718 ** (-(time.time() - ts) / max(120.0, float(duration) * 3))), 'YuE2 plant und singt den Song (dauert einige Minuten) …')
                     time.sleep(1)
+                if GJOB.get('cancel'):
+                    lg.close()
+                    raise RuntimeError('Abgebrochen.')
                 if not p.returncode or os.path.exists(out):
                     break
                 lg.write(b'\n== Wiederholung ohne --max-seq ==\n')
@@ -1022,6 +1025,8 @@ def music_song(caption, lyrics, duration, language, opts):
                     gjob(a + (b - a) * (1 - 2.718 ** (-(time.time() - ts) / max(20.0, float(duration) / 3))), label)
                     time.sleep(1)
                 lg.close()
+                if GJOB.get('cancel'):
+                    raise RuntimeError('Abgebrochen.')
                 if p.returncode:
                     raise RuntimeError('ACE-Step ist mit Fehler %s beendet (Protokoll: %s)' % (p.returncode, HOME / 'musik.log'))
             wav = next((os.path.join(work, f) for f in sorted(os.listdir(work)) if f.endswith('.wav')), None)
@@ -1477,7 +1482,7 @@ def free_runp():
 def run_gjob(name, fn, *args):
     if GJOB['running']:
         return False
-    GJOB.update(running=True, name=name, percent=0, text='', error='', result=None, started=time.time())
+    GJOB.update(running=True, name=name, percent=0, text='', error='', result=None, started=time.time(), cancel=False)
 
     def go():
         try:
@@ -1741,6 +1746,13 @@ class Handler(BaseHTTPRequestHandler):
             img_meta_set(new, prompt=old.get('prompt', ''), model=old.get('model', ''), parent=n.name, note=str(data.get('note', ''))[:2000])
             img_trim(keep=new)
             return self._send(200, {'ok': True, 'name': new})
+        if path == '/local/gjob_cancel':
+            if not GJOB['running']:
+                return self._send(200, {'ok': False, 'error': 'Es läuft nichts.'})
+            GJOB['cancel'] = True
+            GJOB['text'] = 'Wird abgebrochen …'
+            free_runp()
+            return self._send(200, {'ok': True})
         if path == '/local/gpu_upscale':
             return self._send(200, job_reply('Bild hochskalieren', gpu_upscale, str(data.get('name', ''))))
         if path == '/local/flux_setup':

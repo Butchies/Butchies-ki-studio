@@ -1243,8 +1243,12 @@ function renderMuRun() {
   if (!name) { muRunSince = 0; box.hidden = true; return; }
   const sec = Math.max(0, Math.round((Date.now() - (t0 || Date.now())) / 1000));
   box.hidden = false;
-  box.innerHTML = `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b>${esc(name)} wird erzeugt …</b><span class="muted" style="font-size:12px">gerechnet ${where} · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} min</span><span style="font-weight:700">${pct} %</span></div><div class="blocks" id="muRunBlocks"></div><div class="muted" style="font-size:12px;margin-top:4px">${esc(text)}</div></div>`;
+  box.innerHTML = `<div class="song"><div class="st"><svg class="ico" style="color:var(--a)"><use href="#i-music"/></svg><b>${esc(name)} wird erzeugt …</b><span class="muted" style="font-size:12px">gerechnet ${where} · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} min</span><span style="font-weight:700">${pct} %</span><button class="btn sm" id="muStop" title="Abbrechen">■ Stopp</button></div><div class="blocks" id="muRunBlocks"></div><div class="muted" style="font-size:12px;margin-top:4px">${esc(text)}</div></div>`;
   blocks($("#muRunBlocks"), pct);
+  $("#muStop").onclick = async () => {
+    if (!(await ask("Song abbrechen?", "Abbrechen", true))) return;
+    try { if (g.running && /^Song/.test(g.name || "")) await local("/gjob_cancel", {}); else await mini("/api/jobs/queue", { action: "cancel_running", id: null }); toast("Wird abgebrochen …"); } catch (e) { toast(e.message); }
+  };
 }
 setInterval(renderMuRun, 1000);
 
