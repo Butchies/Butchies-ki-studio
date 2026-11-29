@@ -48,7 +48,7 @@ from collections import deque
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7.24"
+VERSION = "0.7.25"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
@@ -2565,6 +2565,10 @@ YUE_RULES = ("Du bereitest Prompts für das Musikmodell YuE2 vor. Eingabe ist ei
              "\"language\": \"de|en|…\" oder null, \"instrumental\": true|false}. Erfinde nichts, was nicht im Prompt steht.")
 
 
+INFL_RULE = (" Zusätzlich das Feld \"influence\" (Ganzzahl 30 bis 70): wie streng sich das Modell an die Stilvorgabe halten soll – 50 für normale Prompts, "
+             "höher bei sehr genauen, detailreichen Vorgaben, niedriger bei vagen, freien Wünschen. Im JSON-Format ergänzt als \"influence\": Zahl.")
+
+
 def music_prepare(caption, lyrics, engine="ace"):
     """Die lokale KI formt einen Suno-Prompt in saubere ACE-Step-Felder um. Nur Felder, kein Liedtext (der bleibt unangetastet)."""
     if DRYRUN or not LLAMA.healthy():
@@ -2574,7 +2578,7 @@ def music_prepare(caption, lyrics, engine="ace"):
         with ACTIVITY:
             conn = http.client.HTTPConnection("127.0.0.1", LLAMA.port, timeout=120)
             try:
-                conn.request("POST", "/v1/chat/completions", body=json.dumps({"messages": [{"role": "system", "content": YUE_RULES if engine == "yue" else MUSIC_RULES}, {"role": "user", "content": user}],
+                conn.request("POST", "/v1/chat/completions", body=json.dumps({"messages": [{"role": "system", "content": (YUE_RULES if engine == "yue" else MUSIC_RULES) + INFL_RULE}, {"role": "user", "content": user}],
                                                                               "temperature": 0.2, "max_tokens": 700, "stream": False}), headers={"Content-Type": "application/json"})
                 raw = conn.getresponse().read()
             finally:
@@ -2609,6 +2613,12 @@ def music_prepare(caption, lyrics, engine="ace"):
         out["language"] = d["language"]
     if d.get("instrumental") is True:
         out["instrumental"] = True
+    try:
+        inf = int(d.get("influence") or 0)
+        if 30 <= inf <= 70:
+            out["influence"] = inf
+    except (TypeError, ValueError):
+        pass
     return out or None
 
 

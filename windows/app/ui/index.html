@@ -294,8 +294,8 @@
      <label class="field">Stimme<select id="muGender" class="inp"><option value="">Egal</option><option value="f">Weiblich</option><option value="m">Männlich</option></select></label>
      <label data-aceonly class="field">Referenz-Stimme (eigener Song)<select id="muRef" class="inp"><option value="">keine</option></select></label>
      <label class="field">Experimentierfreude <small id="muWeirdV">50</small><input id="muWeird" type="range" min="0" max="100" value="50"></label>
-     <label class="field">Stil-Treue <small id="muInflV">50</small><input id="muInfl" type="range" min="0" max="100" value="50" disabled>
-       <span style="display:flex;gap:8px;align-items:flex-start;margin-top:6px;font-size:12.5px;font-weight:400"><input type="checkbox" id="muInflAuto" checked style="margin-top:2px"><span>Automatisch lassen (50). Über 50 verdoppelt sich der Speicherbedarf auf der Grafikkarte – das stellst du am besten nur beim Mini-PC ein, der hat den Speicher dafür.</span></span></label>
+     <label class="row2" style="padding:6px 0"><div>Stil-Treue automatisch<small>Die KI auf dem Mini-PC stellt sie passend zum Prompt ein. Aus = du bestimmst sie selbst. Über 50 braucht doppelt so viel Grafikspeicher.</small></div><span class="sw on" id="muInflAuto"></span></label>
+     <label class="field">Stil-Treue <small id="muInflV">50</small><input id="muInfl" type="range" min="0" max="100" value="50"></label>
     </div>
     <label class="field">Das soll nicht vorkommen (Stile ausschließen)<input id="muExcl" class="inp" placeholder="z. B. Autotune, Schlagzeug-Solo, Rap"></label>
     <label class="row2" style="padding:6px 0"><div>2 Varianten erzeugen<small>doppelte Rechenzeit, du suchst dir die bessere aus</small></div><span class="sw" id="muVar"></span></label>
